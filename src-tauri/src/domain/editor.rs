@@ -5,6 +5,8 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::graph::OTHER_REFERENCE_TYPES;
+use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
 use super::{
     defaults, Identifier, LocalizedText, NodeBase, NodeClass, NodeId, NodeSet, NodeSetOverview,
     QualifiedName, Reference, UADataType, UAMethod, UANode, UAObject, UAObjectType,
@@ -57,6 +59,20 @@ pub enum Edit {
     },
     /// ノードを削除し、そのノードを指す参照・ParentNodeId も取り除く
     DeleteNode { node_id: NodeId },
+    /// `node_id` のノードに参照を記録する
+    AddReference {
+        node_id: NodeId,
+        reference_type: String,
+        is_forward: bool,
+        target: NodeId,
+    },
+    /// 参照を削除する。両端のどちらに記録されていても（両方に記録されていても）取り除く
+    DeleteReference {
+        node_id: NodeId,
+        reference_type: String,
+        is_forward: bool,
+        target: NodeId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -71,6 +87,22 @@ pub enum EditError {
     NothingToUndo,
     #[error("Nothing to redo")]
     NothingToRedo,
+    #[error("Target node {0} was not found")]
+    TargetNotFound(NodeId),
+    #[error("The reference type is empty")]
+    EmptyReferenceType,
+    #[error("{node_id} already has a {reference_type} reference to {target}")]
+    DuplicateReference {
+        node_id: NodeId,
+        reference_type: String,
+        target: NodeId,
+    },
+    #[error("{node_id} has no {reference_type} reference to {target}")]
+    ReferenceNotFound {
+        node_id: NodeId,
+        reference_type: String,
+        target: NodeId,
+    },
 }
 
 /// 編集中の NodeSet と操作履歴
@@ -192,6 +224,174 @@ fn apply_edit(set: &mut NodeSet, edit: Edit) -> Result<Option<NodeId>, EditError
         Edit::DeleteNode { node_id } => {
             delete_node(set, &node_id)?;
             Ok(None)
+        }
+        Edit::AddReference {
+            node_id,
+            reference_type,
+            is_forward,
+            target,
+        } => {
+            let relation = Relation {
+                source: node_id,
+                reference_type: reference_type.trim().to_string(),
+                is_forward,
+                target,
+            };
+            add_reference(set, relation).map(Some)
+        }
+        Edit::DeleteReference {
+            node_id,
+            reference_type,
+            is_forward,
+            target,
+        } => {
+            let relation = Relation {
+                source: node_id,
+                reference_type,
+                is_forward,
+                target,
+            };
+            delete_reference(set, relation).map(Some)
+        }
+    }
+}
+
+/// 2 つのノード間の参照関係。NodeSet2.xml では `source` 側に順方向で、
+/// または `target` 側に逆方向で（あるいは両方に）記録される
+struct Relation {
+    source: NodeId,
+    reference_type: String,
+    is_forward: bool,
+    target: NodeId,
+}
+
+impl Relation {
+    /// `owner` ノードに記録された `reference` が、この関係を表しているか
+    fn is_recorded_by(&self, set: &NodeSet, owner: &NodeId, reference: &Reference) -> bool {
+        let on_source = owner == &self.source
+            && reference.target == self.target
+            && reference.is_forward == self.is_forward;
+        let on_target = owner == &self.target
+            && reference.target == self.source
+            && reference.is_forward != self.is_forward;
+        (on_source || on_target)
+            && same_reference_type(set, &reference.reference_type, &self.reference_type)
+    }
+
+    /// 関係を表す記録の位置（ノードの位置, 参照の位置）
+    fn records(&self, set: &NodeSet) -> Vec<(usize, usize)> {
+        set.nodes
+            .iter()
+            .enumerate()
+            .flat_map(|(node_index, node)| {
+                node.base()
+                    .references
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| self.is_recorded_by(set, node.node_id(), r))
+                    .map(move |(reference_index, _)| (node_index, reference_index))
+            })
+            .collect()
+    }
+}
+
+/// 参照型の NodeId。Alias・NodeId 文字列のほか、Alias 未定義の標準参照型名も解決する
+fn reference_type_id(set: &NodeSet, reference_type: &str) -> Option<NodeId> {
+    set.resolve_node_id(reference_type).ok().or_else(|| {
+        HIERARCHICAL_REFERENCE_TYPES
+            .iter()
+            .chain(OTHER_REFERENCE_TYPES.iter())
+            .find(|(name, _)| *name == reference_type.trim())
+            .map(|(_, id)| ns0(*id))
+    })
+}
+
+/// 表記が違っても（例: `HasComponent` と `i=47`）同じ参照型か
+fn same_reference_type(set: &NodeSet, a: &str, b: &str) -> bool {
+    a.trim() == b.trim()
+        || matches!(
+            (reference_type_id(set, a), reference_type_id(set, b)),
+            (Some(x), Some(y)) if x == y
+        )
+}
+
+fn add_reference(set: &mut NodeSet, relation: Relation) -> Result<NodeId, EditError> {
+    let source_index = set
+        .nodes
+        .iter()
+        .position(|n| n.node_id() == &relation.source)
+        .ok_or_else(|| EditError::NodeNotFound(relation.source.clone()))?;
+    if relation.reference_type.is_empty() {
+        return Err(EditError::EmptyReferenceType);
+    }
+    // この NodeSet が定義している名前空間のノードは実在するものだけを参照先にできる（validate と同じ基準）
+    let target = &relation.target;
+    let is_local = set
+        .nodes
+        .iter()
+        .any(|n| n.node_id().namespace_index == target.namespace_index);
+    if is_local && set.find_node(target).is_none() {
+        return Err(EditError::TargetNotFound(target.clone()));
+    }
+    if !relation.records(set).is_empty() {
+        return Err(EditError::DuplicateReference {
+            node_id: relation.source,
+            reference_type: relation.reference_type,
+            target: relation.target,
+        });
+    }
+    let source = relation.source;
+    set.nodes[source_index]
+        .base_mut()
+        .references
+        .push(Reference {
+            reference_type: relation.reference_type,
+            is_forward: relation.is_forward,
+            target: relation.target,
+        });
+    Ok(source)
+}
+
+fn delete_reference(set: &mut NodeSet, relation: Relation) -> Result<NodeId, EditError> {
+    if set.find_node(&relation.source).is_none() {
+        return Err(EditError::NodeNotFound(relation.source));
+    }
+    let records = relation.records(set);
+    if records.is_empty() {
+        return Err(EditError::ReferenceNotFound {
+            node_id: relation.source,
+            reference_type: relation.reference_type,
+            target: relation.target,
+        });
+    }
+    // 後ろから消して、残りの記録の位置をずらさない
+    for (node_index, reference_index) in records.into_iter().rev() {
+        set.nodes[node_index]
+            .base_mut()
+            .references
+            .remove(reference_index);
+    }
+    clear_parent_without_link(set, &relation.source, &relation.target);
+    clear_parent_without_link(set, &relation.target, &relation.source);
+    Ok(relation.source)
+}
+
+/// `child` の ParentNodeId が `parent` を指しているのに、両者をつなぐ参照が残っていなければ外す
+fn clear_parent_without_link(set: &mut NodeSet, child: &NodeId, parent: &NodeId) {
+    let refers_to =
+        |node: &UANode, target: &NodeId| node.base().references.iter().any(|r| &r.target == target);
+    let linked = set.nodes.iter().any(|node| {
+        (node.node_id() == child && refers_to(node, parent))
+            || (node.node_id() == parent && refers_to(node, child))
+    });
+    if linked {
+        return;
+    }
+    for node in set.nodes.iter_mut().filter(|n| n.node_id() == child) {
+        if let Some(parent_node_id) = parent_node_id_mut(node) {
+            if parent_node_id.as_ref() == Some(parent) {
+                *parent_node_id = None;
+            }
         }
     }
 }
@@ -759,6 +959,27 @@ mod tests {
                 node_id: NodeId::numeric(0, 1)
             }
         );
+
+        for (kind, expected) in [
+            (
+                "addReference",
+                add_reference(&device(), "Organizes", false, NodeId::numeric(0, 85)),
+            ),
+            (
+                "deleteReference",
+                delete_reference(&device(), "Organizes", false, NodeId::numeric(0, 85)),
+            ),
+        ] {
+            let edit: Edit = serde_json::from_value(serde_json::json!({
+                "type": kind,
+                "nodeId": "ns=1;i=1001",
+                "referenceType": "Organizes",
+                "isForward": false,
+                "target": "i=85"
+            }))
+            .unwrap();
+            assert_eq!(edit, expected);
+        }
     }
 
     #[test]
@@ -795,6 +1016,32 @@ mod tests {
         );
         assert_eq!(EditError::NothingToUndo.to_string(), "Nothing to undo");
         assert_eq!(EditError::NothingToRedo.to_string(), "Nothing to redo");
+        assert_eq!(
+            EditError::TargetNotFound(device()).to_string(),
+            "Target node ns=1;i=1001 was not found"
+        );
+        assert_eq!(
+            EditError::EmptyReferenceType.to_string(),
+            "The reference type is empty"
+        );
+        assert_eq!(
+            EditError::DuplicateReference {
+                node_id: device(),
+                reference_type: "HasComponent".into(),
+                target: temperature(),
+            }
+            .to_string(),
+            "ns=1;i=1001 already has a HasComponent reference to ns=1;i=1002"
+        );
+        assert_eq!(
+            EditError::ReferenceNotFound {
+                node_id: device(),
+                reference_type: "HasComponent".into(),
+                target: temperature(),
+            }
+            .to_string(),
+            "ns=1;i=1001 has no HasComponent reference to ns=1;i=1002"
+        );
     }
 
     #[test]
@@ -841,5 +1088,236 @@ mod tests {
         let json = serde_json::to_value(&view).unwrap();
         assert_eq!(json["dirty"], true);
         assert_eq!(json["droppedContent"], serde_json::json!(["UAView"]));
+    }
+
+    fn add_reference(
+        node_id: &NodeId,
+        reference_type: &str,
+        is_forward: bool,
+        target: NodeId,
+    ) -> Edit {
+        Edit::AddReference {
+            node_id: node_id.clone(),
+            reference_type: reference_type.into(),
+            is_forward,
+            target,
+        }
+    }
+
+    fn delete_reference(
+        node_id: &NodeId,
+        reference_type: &str,
+        is_forward: bool,
+        target: NodeId,
+    ) -> Edit {
+        Edit::DeleteReference {
+            node_id: node_id.clone(),
+            reference_type: reference_type.into(),
+            is_forward,
+            target,
+        }
+    }
+
+    fn pump() -> NodeId {
+        NodeId::numeric(1, 1003)
+    }
+
+    /// SampleDevice の下に Pump（Object）を足したエディタ
+    fn editor_with_pump() -> NodeSetEditor {
+        let mut editor = editor();
+        editor
+            .apply(add(
+                NodeClass::Object,
+                "1:Pump",
+                Some((&device(), "Organizes")),
+            ))
+            .unwrap();
+        editor
+    }
+
+    #[test]
+    fn adds_a_reference_to_the_source_node() {
+        let mut editor = editor_with_pump();
+        let focus = editor
+            .apply(add_reference(&pump(), "HasComponent", true, temperature()))
+            .unwrap();
+        assert_eq!(focus, Some(pump()));
+        assert_eq!(
+            find(&editor, &pump()).base().references.last(),
+            Some(&reference("HasComponent", true, temperature()))
+        );
+
+        editor
+            .apply(add_reference(
+                &temperature(),
+                "HasEventSource",
+                false,
+                pump(),
+            ))
+            .unwrap();
+        assert_eq!(
+            find(&editor, &temperature()).base().references.last(),
+            Some(&reference("HasEventSource", false, pump()))
+        );
+    }
+
+    #[test]
+    fn adds_references_to_nodes_outside_the_nodeset() {
+        let mut editor = editor();
+        let objects = NodeId::numeric(0, 85);
+        editor
+            .apply(add_reference(
+                &temperature(),
+                "Organizes",
+                false,
+                objects.clone(),
+            ))
+            .unwrap();
+        assert_eq!(
+            find(&editor, &temperature()).base().references.last(),
+            Some(&reference("Organizes", false, objects))
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_references_without_changing_state() {
+        let mut editor = editor();
+        let missing = NodeId::numeric(1, 9999);
+        let cases = [
+            (
+                add_reference(&missing, "Organizes", true, device()),
+                EditError::NodeNotFound(missing.clone()),
+            ),
+            (
+                add_reference(&device(), "Organizes", true, missing.clone()),
+                EditError::TargetNotFound(missing.clone()),
+            ),
+            (
+                add_reference(&device(), "  ", true, temperature()),
+                EditError::EmptyReferenceType,
+            ),
+            // Temperature が記録している逆方向の HasComponent と同じ関係
+            (
+                add_reference(&device(), "HasComponent", true, temperature()),
+                EditError::DuplicateReference {
+                    node_id: device(),
+                    reference_type: "HasComponent".into(),
+                    target: temperature(),
+                },
+            ),
+            // 同じノードにすでにある参照（標準参照型は名前と NodeId のどちらでも同じとみなす）
+            (
+                add_reference(&device(), "i=40", true, NodeId::numeric(0, 58)),
+                EditError::DuplicateReference {
+                    node_id: device(),
+                    reference_type: "i=40".into(),
+                    target: NodeId::numeric(0, 58),
+                },
+            ),
+            (
+                delete_reference(&missing, "Organizes", true, device()),
+                EditError::NodeNotFound(missing.clone()),
+            ),
+            (
+                delete_reference(&device(), "HasProperty", true, temperature()),
+                EditError::ReferenceNotFound {
+                    node_id: device(),
+                    reference_type: "HasProperty".into(),
+                    target: temperature(),
+                },
+            ),
+        ];
+        for (edit, expected) in cases {
+            assert_eq!(editor.apply(edit.clone()), Err(expected), "{edit:?}");
+        }
+        assert_eq!(editor.set().nodes.len(), 2);
+        assert!(!editor.can_undo());
+    }
+
+    #[test]
+    fn deletes_a_reference_recorded_on_either_end() {
+        // Temperature が記録している参照を、Temperature 側から消す
+        let mut editor = editor();
+        let focus = editor
+            .apply(delete_reference(
+                &temperature(),
+                "HasComponent",
+                false,
+                device(),
+            ))
+            .unwrap();
+        assert_eq!(focus, Some(temperature()));
+        assert_eq!(
+            find(&editor, &temperature()).base().references,
+            vec![reference("HasTypeDefinition", true, NodeId::numeric(0, 63))]
+        );
+
+        // 同じ関係を、記録していない SampleDevice 側から消す
+        let mut editor = self::editor();
+        editor
+            .apply(delete_reference(
+                &device(),
+                "HasComponent",
+                true,
+                temperature(),
+            ))
+            .unwrap();
+        assert_eq!(
+            find(&editor, &temperature()).base().references,
+            vec![reference("HasTypeDefinition", true, NodeId::numeric(0, 63))]
+        );
+    }
+
+    #[test]
+    fn deletes_both_records_of_a_reference() {
+        // 両端に記録された同じ関係（NodeSet2.xml ではよくある）をまとめて消す
+        let mut set = editor().set().clone();
+        set.nodes[0]
+            .base_mut()
+            .references
+            .push(reference("i=47", true, temperature()));
+        let mut editor = NodeSetEditor::new(set);
+        editor
+            .apply(delete_reference(&device(), "i=47", true, temperature()))
+            .unwrap();
+        assert_eq!(
+            find(&editor, &device()).base().references,
+            vec![
+                reference("Organizes", false, NodeId::numeric(0, 85)),
+                reference("HasTypeDefinition", true, NodeId::numeric(0, 58)),
+            ]
+        );
+        assert_eq!(
+            find(&editor, &temperature()).base().references,
+            vec![reference("HasTypeDefinition", true, NodeId::numeric(0, 63))]
+        );
+    }
+
+    #[test]
+    fn clears_the_parent_node_id_when_no_reference_to_the_parent_remains() {
+        let mut editor = editor_with_pump();
+        editor
+            .apply(add_reference(&device(), "HasNotifier", true, pump()))
+            .unwrap();
+        editor
+            .apply(delete_reference(&pump(), "Organizes", false, device()))
+            .unwrap();
+        let parent_of_pump = |editor: &NodeSetEditor| match find(editor, &pump()) {
+            UANode::Object(object) => object.parent_node_id.clone(),
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            parent_of_pump(&editor),
+            Some(device()),
+            "HasNotifier still links them"
+        );
+
+        editor
+            .apply(delete_reference(&device(), "HasNotifier", true, pump()))
+            .unwrap();
+        assert_eq!(parent_of_pump(&editor), None);
+
+        editor.undo().unwrap();
+        assert_eq!(parent_of_pump(&editor), Some(device()));
     }
 }

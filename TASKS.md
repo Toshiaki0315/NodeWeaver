@@ -26,3 +26,9 @@
 - [x] `Models` / `RequiredModel`、`Definition` / `Field`、`Value`、`SymbolicName`、`Documentation`、`Category`、`MethodDeclarationId`、`ReleaseStatus`、`UserAccessLevel`、`Historizing`、`RolePermissions`、複数ロケールの `DisplayName` / `Description` / `InverseName` をドメインモデルに取り込み、書き戻す
 - [x] それ以外の未対応の属性・要素（`Extensions`、`UAView`、ルートの名前空間宣言など）を XML のまま保持して書き戻す
 - [x] `UA-Nodeset/` 配下の全 NodeSet で失われる内容を集計する `cargo run --example nodeset_survey -- <dir>` を用意する
+
+## Phase 6: 設計作業のための編集機能と仕上げ
+- [x] 既存ノード間のリファレンス（HasComponent、Organizes など）を追加・削除できるようにする（Undo/Redo 対応）
+- [ ] 名前空間 URI を指定して空の NodeSet を新規作成できるようにする
+- [ ] Variable / VariableType の DataType、ValueRank、AccessLevel、Value などを詳細パネルで表示・編集できるようにする
+- [ ] UI の仕上げ: バックエンドのエラーメッセージの日本語/英語切り替え、長いファイル名でのツールバーの折り返し修正、ネイティブメニューのテスト追加

@@ -1,6 +1,6 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { renderInEnglish, renderInJapanese } from './i18n';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { NodeDetails } from '../components/NodeDetails';
 import { sampleOverview } from './fixtures';
 
@@ -44,6 +44,26 @@ describe('NodeDetails', () => {
     expect(rows[1]).toHaveTextContent('i=58');
   });
 
+  it('removes a reference with its button', () => {
+    const onDeleteReference = vi.fn();
+    renderInEnglish(
+      <NodeDetails node={sampleOverview.nodes[0]} onDeleteReference={onDeleteReference} />,
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove the HasTypeDefinition reference to i=58' }),
+    );
+    expect(onDeleteReference).toHaveBeenCalledWith({
+      referenceType: 'HasTypeDefinition',
+      isForward: true,
+      target: 'i=58',
+    });
+  });
+
+  it('has no remove buttons when references cannot be removed', () => {
+    renderInEnglish(<NodeDetails node={sampleOverview.nodes[0]} />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('shows a placeholder when the node has no references', () => {
     renderInEnglish(<NodeDetails node={sampleOverview.nodes[3]} />);
     expect(screen.getByText('No references')).toBeInTheDocument();
@@ -57,6 +77,14 @@ describe('NodeDetails', () => {
     expect(within(table).getByRole('columnheader', { name: '方向' })).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '参照先' })).toBeInTheDocument();
     expect(within(table).getAllByText('逆方向').length).toBeGreaterThan(0);
+  });
+
+  it('labels the remove buttons in Japanese', () => {
+    renderInJapanese(<NodeDetails node={sampleOverview.nodes[1]} onDeleteReference={vi.fn()} />);
+    const button = screen.getByRole('button', {
+      name: 'ns=1;i=1001 への HasComponent 参照を削除',
+    });
+    expect(button).toHaveTextContent('削除');
   });
 
   it('prompts for a selection in Japanese', () => {
