@@ -11,3 +11,6 @@ src-tauri/gen/schemas/
 .DS_Store
 *.log
 .claude/settings.local.json
+
+# 外部から取得した OPC UA 情報モデル（OPCFoundation/UA-Nodeset のクローン）
+/UA-Nodeset/
