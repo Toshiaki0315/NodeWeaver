@@ -108,6 +108,16 @@ export type ValidationIssue = { message: string } & (
       referenceType: string;
       target: string;
     }
+  | { kind: 'missingTypeDefinition'; nodeId: string }
+  | { kind: 'invalidTypeDefinition'; nodeId: string; typeDefinition: string }
+  | { kind: 'unknownDataType'; nodeId: string; dataType: string; field?: string }
+  | {
+      kind: 'missingMandatoryChild';
+      nodeId: string;
+      typeDefinition: string;
+      browseName: string;
+    }
+  | { kind: 'duplicateBrowseName'; nodeId: string; browseName: string; count: number }
 );
 
 export interface NodeSetOverview {

@@ -564,7 +564,15 @@ export function App() {
           <h2>{t.validationIssues(issues.length)}</h2>
           <ul>
             {issues.map((issue, i) => (
-              <li key={i}>{t.issue(issue)}</li>
+              <li key={i}>
+                <button
+                  type="button"
+                  className="issue-link"
+                  onClick={() => setSelectedNodeId(issue.nodeId)}
+                >
+                  {t.issue(issue)}
+                </button>
+              </li>
             ))}
           </ul>
         </section>

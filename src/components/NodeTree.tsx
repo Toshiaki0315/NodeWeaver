@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { TreeItem, UANode } from '../types/nodeset';
 import { nodeLabel } from './format';
 import { allIndexes, filterTree, matchRange } from './treeFilter';
@@ -42,7 +42,7 @@ function HighlightedLabel({ label, query }: { label: string; query: string }) {
 }
 
 /**
- * 階層参照に基づくノードツリー。ルートのみ初期展開し、選択ノードの祖先は自動で展開する。
+ * 階層参照に基づくノードツリー。ルートのみ初期展開し、選択ノードの祖先は自動で展開してその行までスクロールする。
  * 検索語を入れると、一致したノードとその祖先だけを展開して表示する
  */
 export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps) {
@@ -53,10 +53,15 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
     () => new Set(tree.map((item) => item.index)),
   );
 
+  const treeRef = useRef<HTMLUListElement>(null);
+  /** 選択が変わってから、その行をまだスクロールして見せていない */
+  const revealPending = useRef(false);
+
   useEffect(() => {
     if (selectedIndex === null) {
       return;
     }
+    revealPending.current = true;
     const ancestors = pathTo(tree, selectedIndex).slice(0, -1);
     setExpanded((current) =>
       ancestors.every((index) => current.has(index))
@@ -64,6 +69,15 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
         : new Set([...current, ...ancestors]),
     );
   }, [selectedIndex, tree]);
+
+  // 祖先を展開して選択した行が描かれたら、その行が見えるようにスクロールする
+  useEffect(() => {
+    const row = treeRef.current?.querySelector('[aria-selected="true"] > .tree-row');
+    if (revealPending.current && row) {
+      revealPending.current = false;
+      row.scrollIntoView({ block: 'nearest' });
+    }
+  });
 
   if (tree.length === 0) {
     return <p className="placeholder">{t.noNodes}</p>;
@@ -164,7 +178,7 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
         )}
       </div>
       {filtered.tree.length > 0 && (
-        <ul role="tree" aria-label={t.nodes} className="node-tree">
+        <ul ref={treeRef} role="tree" aria-label={t.nodes} className="node-tree">
           {filtered.tree.map((item) => renderItem(item, 1))}
         </ul>
       )}
