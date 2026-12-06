@@ -118,6 +118,32 @@ button {
   background: #ffffff;
 }
 
+.node-search {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.node-search input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid #bcccdc;
+  border-radius: 4px;
+}
+
+.search-result {
+  margin: 0;
+  color: #627d98;
+  font-size: 12px;
+}
+
+.node-tree mark {
+  border-radius: 2px;
+  background: #ffe8a3;
+  color: inherit;
+}
+
 .node-tree,
 .node-tree ul {
   list-style: none;
@@ -158,6 +184,12 @@ button {
 [role='treeitem'][aria-selected='true'] > .tree-row > .tree-label {
   background: #2f6fbf;
   color: #ffffff;
+}
+
+/* 選択行の青い背景の上でも一致部分が読めるようにする */
+[role='treeitem'][aria-selected='true'] > .tree-row > .tree-label mark {
+  background: #ffffff;
+  color: #1f4f8f;
 }
 
 .node-class {

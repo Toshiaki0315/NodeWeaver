@@ -132,4 +132,101 @@ describe('NodeTree', () => {
     renderInJapanese(<NodeTree nodes={[]} tree={[]} selectedIndex={null} onSelect={vi.fn()} />);
     expect(screen.getByText('ノードがありません')).toBeInTheDocument();
   });
+
+  describe('search', () => {
+    function search(text: string) {
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search nodes' }), {
+        target: { value: text },
+      });
+    }
+
+    it('shows only matching nodes and their ancestors, expanded', () => {
+      renderTree();
+      search('unit');
+      const items = screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label'));
+      expect(items).toEqual(['SampleDevice', 'Temperature', 'Unit']);
+      expect(screen.getByRole('treeitem', { name: 'Temperature' })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      expect(screen.getByRole('status')).toHaveTextContent('1 match');
+      expect(screen.getByText('Unit', { selector: 'mark' })).toBeInTheDocument();
+    });
+
+    it('does not autocorrect or capitalize what is typed', () => {
+      renderTree();
+      const box = screen.getByRole('searchbox', { name: 'Search nodes' });
+      expect(box).toHaveAttribute('autocorrect', 'off');
+      expect(box).toHaveAttribute('autocapitalize', 'off');
+      expect(box).toHaveAttribute('autocomplete', 'off');
+      expect(box).toHaveAttribute('spellcheck', 'false');
+    });
+
+    it('marks the matching part of each label', () => {
+      renderTree();
+      search('dev');
+      const label = screen.getByRole('button', { name: 'Select SampleDevice' });
+      expect(within(label).getByText('Dev', { selector: 'mark' })).toBeInTheDocument();
+      expect(label).toHaveTextContent('SampleDevice');
+    });
+
+    it('counts several matches and says when there are none', () => {
+      renderTree();
+      search('i=100');
+      expect(screen.getByRole('status')).toHaveTextContent('3 matches');
+      search('pump');
+      expect(screen.queryByRole('tree')).toBeNull();
+      expect(screen.getByRole('status')).toHaveTextContent('No matching nodes');
+    });
+
+    it('selects the first match with Enter', () => {
+      const onSelect = renderTree();
+      search('e');
+      fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' });
+      expect(onSelect).toHaveBeenCalledWith(0);
+      search('pump');
+      fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' });
+      expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+
+    it('clears the search with Escape and goes back to the normal tree', () => {
+      renderTree(3);
+      search('unit');
+      const box = screen.getByRole('searchbox');
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(box).toHaveValue('');
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByRole('treeitem', { name: 'Reset' })).toBeInTheDocument();
+      expect(screen.getByRole('treeitem', { name: 'SampleDevice' })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      fireEvent.keyDown(box, { key: 'a' });
+      expect(box).toHaveValue('');
+    });
+
+    it('lets matching nodes be selected', () => {
+      const onSelect = renderTree();
+      search('unit');
+      fireEvent.click(screen.getByRole('button', { name: 'Select Unit' }));
+      expect(onSelect).toHaveBeenCalledWith(2);
+    });
+
+    it('shows the search in Japanese', () => {
+      renderInJapanese(
+        <NodeTree
+          nodes={sampleOverview.nodes}
+          tree={sampleOverview.tree}
+          selectedIndex={null}
+          onSelect={vi.fn()}
+        />,
+      );
+      const box = screen.getByRole('searchbox', { name: 'ノードを検索' });
+      expect(box).toHaveAttribute('placeholder', '名前または NodeId');
+      fireEvent.change(box, { target: { value: 'i=100' } });
+      expect(screen.getByRole('status')).toHaveTextContent('3 件');
+      fireEvent.change(box, { target: { value: 'pump' } });
+      expect(screen.getByRole('status')).toHaveTextContent('一致するノードはありません');
+    });
+  });
 });

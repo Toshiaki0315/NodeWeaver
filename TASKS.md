@@ -32,3 +32,9 @@
 - [x] 名前空間 URI を指定して空の NodeSet を新規作成できるようにする
 - [x] Variable / VariableType の DataType、ValueRank、AccessLevel、Value などを詳細パネルで表示・編集できるようにする
 - [x] UI の仕上げ: バックエンドのエラーメッセージの日本語/英語切り替え、長いファイル名でのツールバーの折り返し修正、ネイティブメニューのテスト追加
+
+## Phase 7: 大きな情報モデルの設計を支える機能
+- [x] BrowseName・DisplayName・NodeId でノードを検索・絞り込みし、該当ノードへ移動できるようにする
+- [ ] ObjectType / VariableType からインスタンスを生成できるようにする（Mandatory な子ノードと HasTypeDefinition を含む、Undo/Redo 対応）
+- [ ] Method の InputArguments / OutputArguments（引数名・DataType・ValueRank・説明）を表示・編集できるようにする
+- [ ] DataType の Definition（Structure の Field、Enumeration の値）を表示・編集できるようにする
