@@ -28,11 +28,13 @@ import {
   createNodeSet,
   getAppVersion,
   getReferenceGraph,
+  loadReferenceNodeSet,
   onCloseRequested,
   openNodeSet,
   pickNodeSetFile,
   pickSavePath,
   redo,
+  removeReferenceNodeSet,
   saveNodeSet,
   saveNodeSetAs,
   setMenuLanguage,
@@ -173,6 +175,21 @@ describe('tauriClient', () => {
     expect(invokeMock).toHaveBeenLastCalledWith('undo');
     await expect(redo()).resolves.toBe(sampleView);
     expect(invokeMock).toHaveBeenLastCalledWith('redo');
+  });
+
+  it('loadReferenceNodeSet and removeReferenceNodeSet invoke their commands', async () => {
+    invokeMock.mockResolvedValue(sampleView);
+
+    await expect(loadReferenceNodeSet('/ua/Opc.Ua.Di.NodeSet2.xml')).resolves.toBe(sampleView);
+    expect(invokeMock).toHaveBeenLastCalledWith('load_reference_nodeset', {
+      path: '/ua/Opc.Ua.Di.NodeSet2.xml',
+    });
+    await expect(removeReferenceNodeSet('http://opcfoundation.org/UA/DI/')).resolves.toBe(
+      sampleView,
+    );
+    expect(invokeMock).toHaveBeenLastCalledWith('remove_reference_nodeset', {
+      namespaceUri: 'http://opcfoundation.org/UA/DI/',
+    });
   });
 
   it('getReferenceGraph invokes get_reference_graph with the node id', async () => {

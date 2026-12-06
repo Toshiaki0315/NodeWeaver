@@ -8,11 +8,13 @@ import {
   confirm,
   createNodeSet,
   getReferenceGraph,
+  loadReferenceNodeSet,
   onCloseRequested,
   openNodeSet,
   pickNodeSetFile,
   pickSavePath,
   redo,
+  removeReferenceNodeSet,
   saveNodeSet,
   saveNodeSetAs,
   setMenuLanguage,
@@ -20,7 +22,7 @@ import {
 } from '../services/tauriClient';
 import { messages } from '../i18n/messages';
 import { sampleGraph, sampleOverview, sampleView } from './fixtures';
-import { boilerType } from './typeFixtures';
+import { boilerType, DI_URI, diReferences } from './typeFixtures';
 import type { EditorView, ReferenceGraph, UANode } from '../types/nodeset';
 
 vi.mock('../services/tauriClient', () => ({
@@ -37,6 +39,8 @@ vi.mock('../services/tauriClient', () => ({
   saveNodeSetAs: vi.fn(),
   pickSavePath: vi.fn(),
   onCloseRequested: vi.fn(),
+  loadReferenceNodeSet: vi.fn(),
+  removeReferenceNodeSet: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -70,6 +74,8 @@ const saveMock = vi.mocked(saveNodeSet);
 const saveAsMock = vi.mocked(saveNodeSetAs);
 const pickSaveMock = vi.mocked(pickSavePath);
 const onCloseMock = vi.mocked(onCloseRequested);
+const loadReferenceMock = vi.mocked(loadReferenceNodeSet);
+const removeReferenceMock = vi.mocked(removeReferenceNodeSet);
 const unlistenClose = vi.fn();
 
 /** App が登録したウィンドウクローズ要求のハンドラ */
@@ -364,6 +370,97 @@ describe('App', () => {
     });
   });
 
+  describe('reference NodeSets', () => {
+    const withReferences: EditorView = { ...sampleView, references: diReferences };
+
+    function datalistValues(input: HTMLElement): string[] {
+      const list = document.getElementById(input.getAttribute('list') ?? '');
+      return Array.from(list?.querySelectorAll('option') ?? []).map((option) => option.value);
+    }
+
+    it('loads NodeSets for reference and offers their types', async () => {
+      renderInEnglish(<App />);
+      expect(screen.getByRole('button', { name: 'Reference NodeSets…' })).toBeDisabled();
+      await openFile();
+      fireEvent.click(screen.getByRole('button', { name: 'Reference NodeSets…' }));
+      const dialog = screen.getByRole('dialog', { name: 'Reference NodeSets' });
+      expect(within(dialog).getByText('No reference NodeSets are loaded')).toBeInTheDocument();
+
+      pickMock.mockResolvedValueOnce('/ua/Opc.Ua.Di.NodeSet2.xml');
+      loadReferenceMock.mockResolvedValueOnce(withReferences);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Load NodeSet…' }));
+      expect(
+        await within(dialog).findByRole('cell', { name: 'Opc.Ua.Di.NodeSet2.xml' }),
+      ).toBeInTheDocument();
+      expect(loadReferenceMock).toHaveBeenCalledWith('/ua/Opc.Ua.Di.NodeSet2.xml');
+      expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      select('Temperature');
+      expect(datalistValues(screen.getByLabelText('DataType'))).toContain('ns=2;i=6244');
+      const reference = screen.getByRole('form', { name: 'Add reference' });
+      expect(datalistValues(within(reference).getByLabelText('Target'))).toContain('ns=2;i=1002');
+      expect(
+        within(within(reference).getByLabelText('ReferenceType')).getByRole('option', {
+          name: 'ConnectsTo (ns=2;i=6031)',
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it('does nothing when no file is chosen', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      fireEvent.click(screen.getByRole('button', { name: 'Reference NodeSets…' }));
+      pickMock.mockResolvedValueOnce(null);
+      fireEvent.click(screen.getByRole('button', { name: 'Load NodeSet…' }));
+      await waitFor(() => expect(pickMock).toHaveBeenCalledTimes(2));
+      expect(loadReferenceMock).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog', { name: 'Reference NodeSets' })).toBeInTheDocument();
+    });
+
+    it('removes NodeSets and shows failures in the dialog', async () => {
+      renderInJapanese(<App />);
+      pickMock.mockResolvedValueOnce('/models/model.xml');
+      openMock.mockResolvedValueOnce(withReferences);
+      fireEvent.click(screen.getByRole('button', { name: 'NodeSet を開く…' }));
+      await screen.findByRole('tree', { name: 'ノード' });
+      fireEvent.click(screen.getByRole('button', { name: '参照 NodeSet…' }));
+      const dialog = screen.getByRole('dialog', { name: '参照 NodeSet' });
+
+      removeReferenceMock.mockRejectedValueOnce({
+        code: 'referenceNotLoaded',
+        uri: DI_URI,
+        message: `No reference NodeSet defines ${DI_URI}`,
+      });
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Opc.Ua.Di.NodeSet2.xml を外す' }),
+      );
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        `${DI_URI} を定義する参照 NodeSet は読み込まれていません`,
+      );
+      expect(removeReferenceMock).toHaveBeenCalledWith(DI_URI);
+
+      removeReferenceMock.mockResolvedValueOnce(sampleView);
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Opc.Ua.Di.NodeSet2.xml を外す' }),
+      );
+      expect(
+        await within(dialog).findByText('参照 NodeSet はまだ読み込まれていません'),
+      ).toBeInTheDocument();
+      expect(within(dialog).queryByRole('alert')).toBeNull();
+
+      pickMock.mockResolvedValueOnce('/ua/broken.xml');
+      loadReferenceMock.mockRejectedValueOnce({
+        code: 'unexpectedRoot',
+        element: 'Foo',
+        message: 'Root element must be UANodeSet, found Foo',
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'NodeSet を読み込む…' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Foo');
+    });
+  });
+
   it('hides the issue panel when there are no issues', async () => {
     renderInEnglish(<App />);
     await openFile();
@@ -462,6 +559,7 @@ describe('App', () => {
       dirty: true,
       droppedContent: [],
       focusNodeId: 'ns=1;i=1004',
+      references: { nodesets: [], nodes: [] },
     });
     fireEvent.change(screen.getByLabelText('Child BrowseName'), {
       target: { value: '1:Offset' },
