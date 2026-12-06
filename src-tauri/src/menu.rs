@@ -4,7 +4,7 @@ use tauri::menu::{
     AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID,
     WINDOW_SUBMENU_ID,
 };
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 
 /// 未保存の確認を経てから終了する「終了」メニュー項目の ID
 pub const QUIT_ID: &str = "nodeweaver-quit";
@@ -106,9 +106,7 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Resul
 /// 最後のウィンドウが閉じるとアプリは終了する
 pub fn handle_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     if event.id() == QUIT_ID {
-        for window in app.webview_windows().values() {
-            let _ = window.close();
-        }
+        crate::quit_guard::request_close_all_windows(app);
     }
 }
 
