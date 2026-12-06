@@ -19,3 +19,51 @@ export function namespacePrefix(browseName: string): string {
 export function hasQualifiedName(value: string): boolean {
   return !/^(\d+:)?\s*$/.test(value);
 }
+
+/** ValueRank の名前付きの値（OPC UA Part 3） */
+export const VALUE_RANKS: [number, string][] = [
+  [-3, 'ScalarOrOneDimension'],
+  [-2, 'Any'],
+  [-1, 'Scalar'],
+  [0, 'OneOrMoreDimensions'],
+  [1, 'OneDimension'],
+  [2, 'TwoDimensions'],
+  [3, 'ThreeDimensions'],
+];
+
+/** ValueRank の表示（例: "Scalar (-1)"。名前のない値は数値のみ） */
+export function valueRankLabel(valueRank: number): string {
+  const name = VALUE_RANKS.find(([rank]) => rank === valueRank)?.[1];
+  return name ? `${name} (${valueRank})` : String(valueRank);
+}
+
+/** AccessLevel のビットのうち編集画面で扱うもの */
+export const ACCESS_LEVEL_BITS: [number, string][] = [
+  [1, 'CurrentRead'],
+  [2, 'CurrentWrite'],
+  [4, 'HistoryRead'],
+  [8, 'HistoryWrite'],
+];
+
+/** AccessLevel の表示（例: "3 (CurrentRead, CurrentWrite)"） */
+export function accessLevelLabel(accessLevel: number): string {
+  const names = ACCESS_LEVEL_BITS.filter(([bit]) => accessLevel & bit).map(([, name]) => name);
+  return names.length ? `${accessLevel} (${names.join(', ')})` : String(accessLevel);
+}
+
+/** 値を編集できる組み込みスカラー型（Rust 側 `xml::variant::SCALAR_TYPES` と同じ） */
+export const BUILT_IN_SCALAR_TYPES = [
+  'Boolean',
+  'SByte',
+  'Byte',
+  'Int16',
+  'UInt16',
+  'Int32',
+  'UInt32',
+  'Int64',
+  'UInt64',
+  'Float',
+  'Double',
+  'String',
+  'DateTime',
+];

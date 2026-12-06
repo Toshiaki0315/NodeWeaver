@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use super::{build_tree, validate, NodeSet, TreeItem, UANode, ValidationIssue};
+use crate::xml::variant::scalar_value_text;
 
 /// メッセージ付きのバリデーション結果
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -19,6 +20,8 @@ pub struct NodeSetOverview {
     pub nodes: Vec<UANode>,
     pub tree: Vec<TreeItem>,
     pub issues: Vec<ReportedIssue>,
+    /// `nodes` と同じ並びで、Value が組み込みスカラー型ならその文字列表現
+    pub scalar_values: Vec<Option<String>>,
 }
 
 impl NodeSetOverview {
@@ -31,11 +34,24 @@ impl NodeSetOverview {
                 issue,
             })
             .collect();
+        let scalar_values = set
+            .nodes
+            .iter()
+            .map(|node| {
+                let value = match node {
+                    UANode::Variable(var) => var.value.as_deref(),
+                    UANode::VariableType(var_type) => var_type.value.as_deref(),
+                    _ => None,
+                };
+                value.and_then(scalar_value_text)
+            })
+            .collect();
         Self {
             namespace_uris: set.namespace_uris,
             nodes: set.nodes,
             tree,
             issues,
+            scalar_values,
         }
     }
 }
@@ -85,5 +101,18 @@ mod tests {
             json["issues"][0]["message"],
             "NodeId ns=1;i=1001 is defined 2 times"
         );
+    }
+
+    #[test]
+    fn exposes_scalar_values_as_text() {
+        let xml = include_str!("../../tests/fixtures/minimal_nodeset2.xml");
+        let mut set = crate::xml::read_nodeset(xml).unwrap();
+        if let UANode::Variable(var) = &mut set.nodes[1] {
+            var.value = Some("<uax:Double>21.5</uax:Double>".into());
+        }
+        let overview = NodeSetOverview::new(set);
+        assert_eq!(overview.scalar_values, [None, Some("21.5".to_string())]);
+        let json = serde_json::to_value(&overview).unwrap();
+        assert_eq!(json["scalarValues"], serde_json::json!([null, "21.5"]));
     }
 }

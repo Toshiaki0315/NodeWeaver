@@ -174,7 +174,8 @@ button {
   border-bottom: 1px solid #d9e2ec;
 }
 
-.add-reference {
+.add-reference,
+.variable-attributes {
   margin-top: 16px;
   padding-top: 8px;
   border-top: 1px solid #d9e2ec;
@@ -210,7 +211,8 @@ button {
 }
 
 .node-actions form,
-.add-reference {
+.add-reference,
+.variable-attributes {
   display: grid;
   grid-template-columns: max-content minmax(0, 360px);
   gap: 6px 12px;
@@ -218,21 +220,67 @@ button {
 }
 
 .node-actions h3,
-.add-reference h3 {
+.add-reference h3,
+.variable-attributes h3 {
   grid-column: 1 / -1;
   margin: 0;
   font-size: 13px;
 }
 
 .node-actions label,
-.add-reference label {
+.add-reference label,
+.variable-attributes label {
   color: #486581;
 }
 
 .node-actions button[type='submit'],
-.add-reference button[type='submit'] {
+.add-reference button[type='submit'],
+.variable-attributes button[type='submit'] {
   grid-column: 2;
   justify-self: start;
+}
+
+.variable-attributes fieldset,
+.variable-attributes .checkbox,
+.variable-attributes .hint {
+  grid-column: 2;
+}
+
+.variable-attributes fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 4px 8px 6px;
+  border: 1px solid #d9e2ec;
+  border-radius: 4px;
+}
+
+.variable-attributes legend {
+  padding: 0 4px;
+  color: #486581;
+}
+
+.variable-attributes .checkbox {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.variable-attributes textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.variable-attributes .hint {
+  margin: 0;
+  color: #829ab1;
+  font-size: 12px;
+}
+
+.raw-value {
+  font-size: 12px;
+  word-break: break-all;
 }
 
 .node-actions .danger {

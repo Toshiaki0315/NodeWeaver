@@ -1,4 +1,5 @@
 pub mod reader;
+pub mod variant;
 pub mod writer;
 
 use thiserror::Error;

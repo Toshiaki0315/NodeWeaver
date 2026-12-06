@@ -1,15 +1,18 @@
+import type { ReactNode } from 'react';
 import type { Reference, UANode } from '../types/nodeset';
-import { formatLocalizedText, nodeLabel } from './format';
+import { accessLevelLabel, formatLocalizedText, nodeLabel, valueRankLabel } from './format';
 import { useI18n } from '../i18n/I18nProvider';
 
 interface NodeDetailsProps {
   node: UANode | null;
   /** 指定すると参照ごとに削除ボタンを表示する */
   onDeleteReference?: (reference: Reference) => void;
+  /** Variable / VariableType の値が組み込み型のスカラーなら、その文字列表現 */
+  scalarValue?: string | null;
 }
 
 /** 選択ノードの属性と参照一覧 */
-export function NodeDetails({ node, onDeleteReference }: NodeDetailsProps) {
+export function NodeDetails({ node, onDeleteReference, scalarValue }: NodeDetailsProps) {
   const { t } = useI18n();
   if (!node) {
     return <p className="placeholder">{t.selectNodePrompt}</p>;
@@ -33,6 +36,7 @@ export function NodeDetails({ node, onDeleteReference }: NodeDetailsProps) {
             <dd>{formatLocalizedText(node.description)}</dd>
           </>
         )}
+        <VariableAttributes node={node} scalarValue={scalarValue} />
       </dl>
 
       <h3>{t.references}</h3>
@@ -71,5 +75,40 @@ export function NodeDetails({ node, onDeleteReference }: NodeDetailsProps) {
         </table>
       )}
     </article>
+  );
+}
+
+function Field({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <>
+      <dt>{term}</dt>
+      <dd>{children}</dd>
+    </>
+  );
+}
+
+/** Variable / VariableType 固有の属性（それ以外のノードでは何も表示しない） */
+function VariableAttributes({ node, scalarValue }: { node: UANode; scalarValue?: string | null }) {
+  if (node.nodeClass !== 'Variable' && node.nodeClass !== 'VariableType') {
+    return null;
+  }
+  return (
+    <>
+      <Field term="DataType">{node.dataType}</Field>
+      <Field term="ValueRank">{valueRankLabel(node.valueRank)}</Field>
+      {node.arrayDimensions && <Field term="ArrayDimensions">{node.arrayDimensions}</Field>}
+      {node.nodeClass === 'Variable' ? (
+        <>
+          <Field term="AccessLevel">{accessLevelLabel(node.accessLevel)}</Field>
+          <Field term="UserAccessLevel">{accessLevelLabel(node.userAccessLevel)}</Field>
+          <Field term="Historizing">{String(node.historizing)}</Field>
+        </>
+      ) : (
+        <Field term="IsAbstract">{String(node.isAbstract)}</Field>
+      )}
+      {node.value !== undefined && (
+        <Field term="Value">{scalarValue ?? <code className="raw-value">{node.value}</code>}</Field>
+      )}
+    </>
   );
 }

@@ -27,7 +27,10 @@ export const sampleOverview: NodeSetOverview = {
       ],
       dataType: 'Double',
       valueRank: -1,
-      accessLevel: 1,
+      accessLevel: 3,
+      userAccessLevel: 1,
+      historizing: false,
+      value: '<uax:Double>21.5</uax:Double>',
     },
     {
       nodeClass: 'Variable',
@@ -38,6 +41,8 @@ export const sampleOverview: NodeSetOverview = {
       dataType: 'String',
       valueRank: -1,
       accessLevel: 1,
+      userAccessLevel: 1,
+      historizing: false,
     },
     {
       nodeClass: 'Method',
@@ -56,6 +61,7 @@ export const sampleOverview: NodeSetOverview = {
     { index: 3, children: [] },
   ],
   issues: [],
+  scalarValues: [null, '21.5', null, null],
 };
 
 export const sampleView: EditorView = {

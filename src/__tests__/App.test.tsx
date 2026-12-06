@@ -125,7 +125,13 @@ async function openFile(path = '/models/model.xml', view: EditorView = sampleVie
 /** 空の NodeSet（新規作成直後の Rust 出力相当） */
 const emptyView: EditorView = {
   ...sampleView,
-  overview: { namespaceUris: ['urn:example:boiler'], nodes: [], tree: [], issues: [] },
+  overview: {
+    namespaceUris: ['urn:example:boiler'],
+    nodes: [],
+    tree: [],
+    issues: [],
+    scalarValues: [],
+  },
 };
 
 async function createNew(uri = 'urn:example:boiler', view: EditorView = emptyView) {
@@ -310,6 +316,8 @@ describe('App', () => {
       dataType: 'i=24',
       valueRank: -1,
       accessLevel: 1,
+      userAccessLevel: 1,
+      historizing: false,
     };
     applyMock.mockResolvedValueOnce({
       overview: {
@@ -494,6 +502,38 @@ describe('App', () => {
       }),
     );
     expect(await screen.findByRole('heading', { level: 2, name: 'Reset' })).toBeInTheDocument();
+  });
+
+  it('updates the attributes of the selected variable', async () => {
+    renderInEnglish(<App />);
+    await openFile();
+    select('Temperature');
+
+    applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true, focusNodeId: 'ns=1;i=1002' });
+    const form = screen.getByRole('form', { name: 'Variable attributes' });
+    expect(within(form).getByLabelText('Value')).toHaveValue('21.5');
+    fireEvent.change(within(form).getByLabelText('Value'), { target: { value: '22' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'updateVariable',
+        nodeId: 'ns=1;i=1002',
+        dataType: 'Double',
+        valueRank: -1,
+        accessLevel: 3,
+        userAccessLevel: 1,
+        historizing: false,
+        value: { kind: 'scalar', text: '22' },
+      }),
+    );
+  });
+
+  it('has no variable form for other node classes', async () => {
+    renderInEnglish(<App />);
+    await openFile();
+    select('SampleDevice');
+    expect(screen.queryByRole('form', { name: /^(Variable|VariableType) attributes$/ })).toBeNull();
   });
 
   it('adds a reference to the selected node', async () => {

@@ -4,6 +4,7 @@ import { AddTopLevelNodeForm, type NewTopLevelNode } from './components/AddTopLe
 import { NewNodeSetDialog } from './components/NewNodeSetDialog';
 import { NodeActions, type NewChild, type NodeAttributesUpdate } from './components/NodeActions';
 import { NodeDetails } from './components/NodeDetails';
+import { VariableAttributesForm } from './components/VariableAttributesForm';
 import { NodeTree } from './components/NodeTree';
 import { ReferenceGraphView } from './components/ReferenceGraphView';
 import { nodeLabel } from './components/format';
@@ -24,7 +25,13 @@ import {
 } from './services/tauriClient';
 import { useI18n } from './i18n/I18nProvider';
 import { LANGUAGES, type Language, type Messages } from './i18n/messages';
-import type { EditorView, Reference, ReferenceGraph, UANode } from './types/nodeset';
+import type {
+  EditorView,
+  Reference,
+  ReferenceGraph,
+  UANode,
+  VariableUpdate,
+} from './types/nodeset';
 
 interface OpenedFile {
   /** 新規作成して一度も保存していなければ null */
@@ -281,6 +288,8 @@ export function App() {
   const nodes = view?.overview.nodes ?? [];
   const selectedIndex = nodes.findIndex((node) => node.nodeId === selectedNodeId);
   const selectedNode = selectedIndex >= 0 ? nodes[selectedIndex] : null;
+  const selectedScalarValue =
+    selectedIndex >= 0 ? (view?.overview.scalarValues[selectedIndex] ?? null) : null;
   const issues = view?.overview.issues ?? [];
   const graphNodeId = selectedNode?.nodeId ?? null;
   const graphKey = `${graphNodeId}:${viewVersion}`;
@@ -325,6 +334,9 @@ export function App() {
 
   const handleAddReference = (node: UANode, reference: Reference) =>
     runEdit(() => applyEdit({ type: 'addReference', nodeId: node.nodeId, ...reference }));
+
+  const handleUpdateVariable = (node: UANode, update: VariableUpdate) =>
+    runEdit(() => applyEdit({ type: 'updateVariable', nodeId: node.nodeId, ...update }));
 
   const handleDeleteReference = (node: UANode, reference: Reference) =>
     runEdit(() => applyEdit({ type: 'deleteReference', nodeId: node.nodeId, ...reference }));
@@ -440,7 +452,18 @@ export function App() {
                       onDeleteReference={(reference) =>
                         handleDeleteReference(selectedNode, reference)
                       }
+                      scalarValue={selectedScalarValue}
                     />
+                    {(selectedNode.nodeClass === 'Variable' ||
+                      selectedNode.nodeClass === 'VariableType') && (
+                      <VariableAttributesForm
+                        key={`variable:${selectedNode.nodeId}:${viewVersion}`}
+                        node={selectedNode}
+                        scalarValue={selectedScalarValue}
+                        dataTypes={nodes.filter((node) => node.nodeClass === 'DataType')}
+                        onUpdate={(update) => handleUpdateVariable(selectedNode, update)}
+                      />
+                    )}
                     <AddReferenceForm
                       key={`reference:${selectedNode.nodeId}:${viewVersion}`}
                       node={selectedNode}

@@ -13,7 +13,7 @@ pub mod validation;
 use thiserror::Error;
 
 pub use data_type::{DataTypeDefinition, DataTypeField};
-pub use editor::{Edit, EditError, EditorView, NodeSetEditor, ParentLink};
+pub use editor::{Edit, EditError, EditorView, NodeSetEditor, ParentLink, ValueEdit};
 pub use graph::{reference_graph, reference_type_name, GraphEdge, GraphNode, ReferenceGraph};
 pub use hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
 pub use new_nodeset::{new_nodeset, NewNodeSetError};
