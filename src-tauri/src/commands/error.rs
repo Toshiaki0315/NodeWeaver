@@ -1,0 +1,416 @@
+//! Frontend へ渡すコマンドエラー。
+//! 表示言語に合わせて Frontend が文を組み立てられるよう、エラーの種類（`code`）と埋め込む値を渡す。
+//! `message` は英語の文で、Frontend が知らない `code` のときに使う
+
+use serde::ser::SerializeMap;
+use serde::{Serialize, Serializer};
+use thiserror::Error;
+
+use crate::domain::{DomainError, EditError, NewNodeSetError, NodeId, OPC_UA_NAMESPACE_URI};
+use crate::xml::variant::VariantError;
+use crate::xml::XmlError;
+
+#[derive(Debug, Error)]
+pub enum CommandError {
+    #[error("Failed to read {path}: {source}")]
+    Io {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("Failed to write {path}: {source}")]
+    Write {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error(transparent)]
+    Xml(#[from] XmlError),
+    #[error("No NodeSet is open")]
+    NoDocument,
+    #[error(transparent)]
+    Edit(#[from] EditError),
+    #[error("Node {0} was not found")]
+    NodeNotFound(NodeId),
+    #[error("Failed to update the menu: {0}")]
+    Menu(String),
+    #[error(transparent)]
+    NewNodeSet(#[from] NewNodeSetError),
+    #[error("This NodeSet has not been saved yet. Choose where to save it")]
+    NotSavedYet,
+}
+
+/// エラーの種類と、文に埋め込む値（名前と文字列）
+type Details = (&'static str, Vec<(&'static str, String)>);
+
+impl Serialize for CommandError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (code, values) = self.details();
+        let mut map = serializer.serialize_map(Some(values.len() + 2))?;
+        map.serialize_entry("code", code)?;
+        for (name, value) in &values {
+            map.serialize_entry(name, value)?;
+        }
+        map.serialize_entry("message", &self.to_string())?;
+        map.end()
+    }
+}
+
+impl CommandError {
+    fn details(&self) -> Details {
+        match self {
+            Self::Io { path, source } => ("readFailed", file_values(path, source)),
+            Self::Write { path, source } => ("writeFailed", file_values(path, source)),
+            Self::Xml(err) => xml_details(err),
+            Self::NoDocument => ("noDocument", vec![]),
+            Self::Edit(err) => edit_details(err),
+            Self::NodeNotFound(node_id) => ("nodeNotFound", node(node_id)),
+            Self::Menu(detail) => ("menuFailed", vec![("detail", detail.clone())]),
+            Self::NewNodeSet(NewNodeSetError::EmptyNamespaceUri) => ("emptyNamespaceUri", vec![]),
+            Self::NewNodeSet(NewNodeSetError::ReservedNamespaceUri) => (
+                "reservedNamespaceUri",
+                vec![("uri", OPC_UA_NAMESPACE_URI.to_string())],
+            ),
+            Self::NotSavedYet => ("notSavedYet", vec![]),
+        }
+    }
+}
+
+fn node(node_id: &NodeId) -> Vec<(&'static str, String)> {
+    vec![("nodeId", node_id.to_string())]
+}
+
+/// ファイルの読み書きに失敗した理由（よくあるものは Frontend が訳す）と OS のメッセージ
+fn file_values(path: &str, source: &std::io::Error) -> Vec<(&'static str, String)> {
+    let reason = match source.kind() {
+        std::io::ErrorKind::NotFound => "notFound",
+        std::io::ErrorKind::PermissionDenied => "permissionDenied",
+        _ => "other",
+    };
+    vec![
+        ("path", path.to_string()),
+        ("reason", reason.to_string()),
+        ("detail", source.to_string()),
+    ]
+}
+
+fn xml_details(err: &XmlError) -> Details {
+    match err {
+        XmlError::EmptyContent => ("emptyContent", vec![]),
+        XmlError::Malformed(detail) => ("malformedXml", vec![("detail", detail.clone())]),
+        XmlError::UnexpectedRoot(element) => ("unexpectedRoot", vec![("element", element.clone())]),
+        XmlError::MissingAttribute { element, attribute } => (
+            "missingAttribute",
+            vec![
+                ("element", element.clone()),
+                ("attribute", attribute.clone()),
+            ],
+        ),
+        XmlError::InvalidAttribute {
+            element,
+            attribute,
+            value,
+        } => (
+            "invalidAttribute",
+            vec![
+                ("element", element.clone()),
+                ("attribute", attribute.clone()),
+                ("value", value.clone()),
+            ],
+        ),
+        XmlError::Domain(DomainError::InvalidNodeId(value)) => {
+            ("invalidNodeId", vec![("value", value.clone())])
+        }
+        XmlError::Domain(DomainError::InvalidQualifiedName(value)) => {
+            ("invalidQualifiedName", vec![("value", value.clone())])
+        }
+    }
+}
+
+fn edit_details(err: &EditError) -> Details {
+    let reference = |code, node_id: &NodeId, reference_type: &String, target: &NodeId| {
+        (
+            code,
+            vec![
+                ("nodeId", node_id.to_string()),
+                ("referenceType", reference_type.clone()),
+                ("target", target.to_string()),
+            ],
+        )
+    };
+    match err {
+        EditError::DuplicateNodeId(id) => ("duplicateNodeId", node(id)),
+        EditError::NodeNotFound(id) => ("nodeNotFound", node(id)),
+        EditError::ParentNotFound(id) => ("parentNotFound", node(id)),
+        EditError::NothingToUndo => ("nothingToUndo", vec![]),
+        EditError::NothingToRedo => ("nothingToRedo", vec![]),
+        EditError::NoTopLevelPlacement(node_class) => (
+            "noTopLevelPlacement",
+            vec![("nodeClass", format!("{node_class:?}"))],
+        ),
+        EditError::NotAVariable(id) => ("notAVariable", node(id)),
+        EditError::EmptyDataType => ("emptyDataType", vec![]),
+        EditError::InvalidValueRank(rank) => {
+            ("invalidValueRank", vec![("valueRank", rank.to_string())])
+        }
+        EditError::InvalidArrayDimensions(value) => {
+            ("invalidArrayDimensions", vec![("value", value.clone())])
+        }
+        EditError::UnsupportedValue(data_type)
+        | EditError::InvalidValue(VariantError::UnsupportedType(data_type)) => {
+            ("unsupportedValue", vec![("dataType", data_type.clone())])
+        }
+        EditError::InvalidValue(VariantError::InvalidValue { type_name, value }) => (
+            "invalidValue",
+            vec![("typeName", type_name.clone()), ("value", value.clone())],
+        ),
+        EditError::TargetNotFound(id) => ("targetNotFound", node(id)),
+        EditError::EmptyReferenceType => ("emptyReferenceType", vec![]),
+        EditError::DuplicateReference {
+            node_id,
+            reference_type,
+            target,
+        } => reference("duplicateReference", node_id, reference_type, target),
+        EditError::ReferenceNotFound {
+            node_id,
+            reference_type,
+            target,
+        } => reference("referenceNotFound", node_id, reference_type, target),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{DomainError, NodeClass};
+    use crate::xml::variant::VariantError;
+    use serde_json::{json, Value};
+    use std::io::ErrorKind;
+
+    fn id(text: &str) -> NodeId {
+        text.parse().unwrap()
+    }
+
+    fn payload(err: impl Into<CommandError>) -> Value {
+        serde_json::to_value(err.into()).unwrap()
+    }
+
+    #[test]
+    fn carries_a_code_the_values_and_the_english_message() {
+        assert_eq!(
+            payload(EditError::DuplicateReference {
+                node_id: id("ns=1;i=1"),
+                reference_type: "Organizes".into(),
+                target: id("ns=1;i=2"),
+            }),
+            json!({
+                "code": "duplicateReference",
+                "nodeId": "ns=1;i=1",
+                "referenceType": "Organizes",
+                "target": "ns=1;i=2",
+                "message": "ns=1;i=1 already has a Organizes reference to ns=1;i=2",
+            })
+        );
+        assert_eq!(
+            payload(CommandError::NoDocument),
+            json!({ "code": "noDocument", "message": "No NodeSet is open" })
+        );
+    }
+
+    #[test]
+    fn file_errors_tell_why_they_failed() {
+        let io = |kind| CommandError::Io {
+            path: "/tmp/a.xml".into(),
+            source: std::io::Error::new(kind, "boom"),
+        };
+        assert_eq!(
+            payload(io(ErrorKind::NotFound)),
+            json!({
+                "code": "readFailed",
+                "path": "/tmp/a.xml",
+                "reason": "notFound",
+                "detail": "boom",
+                "message": "Failed to read /tmp/a.xml: boom",
+            })
+        );
+        assert_eq!(
+            payload(io(ErrorKind::PermissionDenied))["reason"],
+            "permissionDenied"
+        );
+        assert_eq!(payload(io(ErrorKind::Other))["reason"], "other");
+        let write = CommandError::Write {
+            path: "/tmp/b.xml".into(),
+            source: std::io::Error::new(ErrorKind::PermissionDenied, "denied"),
+        };
+        assert_eq!(
+            payload(write),
+            json!({
+                "code": "writeFailed",
+                "path": "/tmp/b.xml",
+                "reason": "permissionDenied",
+                "detail": "denied",
+                "message": "Failed to write /tmp/b.xml: denied",
+            })
+        );
+    }
+
+    /// `code` と、`message` 以外に渡す値
+    fn code_and_values(err: impl Into<CommandError>) -> (String, Value) {
+        let mut value = payload(err);
+        let object = value.as_object_mut().unwrap();
+        assert!(object.remove("message").unwrap().is_string());
+        let code = object.remove("code").unwrap().as_str().unwrap().to_string();
+        (code, value)
+    }
+
+    #[test]
+    fn every_error_has_its_own_code() {
+        let node = || id("ns=1;i=7");
+        let cases: Vec<(CommandError, &str, Value)> = vec![
+            (CommandError::NotSavedYet, "notSavedYet", json!({})),
+            (
+                CommandError::NodeNotFound(node()),
+                "nodeNotFound",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                CommandError::Menu("gone".into()),
+                "menuFailed",
+                json!({ "detail": "gone" }),
+            ),
+            (XmlError::EmptyContent.into(), "emptyContent", json!({})),
+            (
+                XmlError::Malformed("bad".into()).into(),
+                "malformedXml",
+                json!({ "detail": "bad" }),
+            ),
+            (
+                XmlError::UnexpectedRoot("X".into()).into(),
+                "unexpectedRoot",
+                json!({ "element": "X" }),
+            ),
+            (
+                XmlError::MissingAttribute {
+                    element: "UAObject".into(),
+                    attribute: "NodeId".into(),
+                }
+                .into(),
+                "missingAttribute",
+                json!({ "element": "UAObject", "attribute": "NodeId" }),
+            ),
+            (
+                XmlError::InvalidAttribute {
+                    element: "UAVariable".into(),
+                    attribute: "ValueRank".into(),
+                    value: "x".into(),
+                }
+                .into(),
+                "invalidAttribute",
+                json!({ "element": "UAVariable", "attribute": "ValueRank", "value": "x" }),
+            ),
+            (
+                XmlError::Domain(DomainError::InvalidNodeId("q".into())).into(),
+                "invalidNodeId",
+                json!({ "value": "q" }),
+            ),
+            (
+                XmlError::Domain(DomainError::InvalidQualifiedName("q".into())).into(),
+                "invalidQualifiedName",
+                json!({ "value": "q" }),
+            ),
+            (
+                EditError::DuplicateNodeId(node()).into(),
+                "duplicateNodeId",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NodeNotFound(node()).into(),
+                "nodeNotFound",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::ParentNotFound(node()).into(),
+                "parentNotFound",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (EditError::NothingToUndo.into(), "nothingToUndo", json!({})),
+            (EditError::NothingToRedo.into(), "nothingToRedo", json!({})),
+            (
+                EditError::NoTopLevelPlacement(NodeClass::Method).into(),
+                "noTopLevelPlacement",
+                json!({ "nodeClass": "Method" }),
+            ),
+            (
+                EditError::NotAVariable(node()).into(),
+                "notAVariable",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (EditError::EmptyDataType.into(), "emptyDataType", json!({})),
+            (
+                EditError::InvalidValueRank(-9).into(),
+                "invalidValueRank",
+                json!({ "valueRank": "-9" }),
+            ),
+            (
+                EditError::InvalidArrayDimensions("a".into()).into(),
+                "invalidArrayDimensions",
+                json!({ "value": "a" }),
+            ),
+            (
+                EditError::UnsupportedValue("Guid".into()).into(),
+                "unsupportedValue",
+                json!({ "dataType": "Guid" }),
+            ),
+            (
+                EditError::InvalidValue(VariantError::InvalidValue {
+                    type_name: "Int32".into(),
+                    value: "x".into(),
+                })
+                .into(),
+                "invalidValue",
+                json!({ "typeName": "Int32", "value": "x" }),
+            ),
+            (
+                EditError::InvalidValue(VariantError::UnsupportedType("Guid".into())).into(),
+                "unsupportedValue",
+                json!({ "dataType": "Guid" }),
+            ),
+            (
+                EditError::TargetNotFound(node()).into(),
+                "targetNotFound",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::EmptyReferenceType.into(),
+                "emptyReferenceType",
+                json!({}),
+            ),
+            (
+                EditError::ReferenceNotFound {
+                    node_id: node(),
+                    reference_type: "HasComponent".into(),
+                    target: id("ns=1;i=8"),
+                }
+                .into(),
+                "referenceNotFound",
+                json!({ "nodeId": "ns=1;i=7", "referenceType": "HasComponent", "target": "ns=1;i=8" }),
+            ),
+            (
+                NewNodeSetError::EmptyNamespaceUri.into(),
+                "emptyNamespaceUri",
+                json!({}),
+            ),
+            (
+                NewNodeSetError::ReservedNamespaceUri.into(),
+                "reservedNamespaceUri",
+                json!({ "uri": "http://opcfoundation.org/UA/" }),
+            ),
+        ];
+        for (err, code, values) in cases {
+            let message = err.to_string();
+            assert_eq!(
+                code_and_values(err),
+                (code.to_string(), values),
+                "{message}"
+            );
+        }
+    }
+}

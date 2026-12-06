@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { renderInEnglish } from './i18n';
+import { renderInEnglish, renderInJapanese } from './i18n';
 import { I18nProvider, LANGUAGE_STORAGE_KEY } from '../i18n/I18nProvider';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import App from '../App';
@@ -202,6 +202,36 @@ describe('App', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Failed to open bad.xml: Root element must be UANodeSet, found Foo',
+    );
+  });
+
+  it('shows backend errors in the display language and follows language changes', async () => {
+    pickMock.mockResolvedValueOnce('/models/bad.xml');
+    openMock.mockRejectedValueOnce({
+      code: 'unexpectedRoot',
+      element: 'Foo',
+      message: 'Root element must be UANodeSet, found Foo',
+    });
+    renderInJapanese(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'NodeSet を開く…' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'bad.xml を開けませんでした: NodeSet2.xml ではありません（ルート要素が UANodeSet ではなく Foo です）',
+    );
+    fireEvent.change(screen.getByRole('combobox', { name: '言語' }), { target: { value: 'en' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Failed to open bad.xml: This is not a NodeSet2.xml file (the root element is Foo, not UANodeSet)',
+    );
+  });
+
+  it('shows the full path of the open file as a tooltip on its name', async () => {
+    renderInEnglish(<App />);
+    const path = '/models/a-very-long-information-model-name-for-the-boiler-plant.NodeSet2.xml';
+    await openFile(path);
+    expect(screen.getByTestId('file-name')).toHaveAttribute('title', path);
+    expect(screen.getByTestId('status-text')).toHaveAttribute(
+      'title',
+      'Loaded 4 nodes from a-very-long-information-model-name-for-the-boiler-plant.NodeSet2.xml',
     );
   });
 
@@ -417,6 +447,25 @@ describe('App', () => {
         'The namespace URI is empty',
       );
       expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('shows why creation failed in the display language', async () => {
+      renderInJapanese(<App />);
+      createMock.mockRejectedValueOnce({
+        code: 'reservedNamespaceUri',
+        uri: 'http://opcfoundation.org/UA/',
+        message: 'http://opcfoundation.org/UA/ is the namespace of the OPC UA base model',
+      });
+      fireEvent.click(screen.getByRole('button', { name: '新規作成…' }));
+      const dialog = screen.getByRole('dialog', { name: '新しい NodeSet' });
+      fireEvent.change(within(dialog).getByLabelText('名前空間 URI'), {
+        target: { value: 'http://opcfoundation.org/UA/' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: '作成' }));
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'http://opcfoundation.org/UA/ は OPC UA の基本モデルの名前空間のため使えません',
+      );
     });
 
     it('asks before discarding unsaved changes', async () => {
@@ -726,7 +775,11 @@ describe('App', () => {
     renderInEnglish(<App />);
     await openFile();
     select('SampleDevice');
-    graphMock.mockRejectedValueOnce('Node ns=1;i=1001 was not found');
+    graphMock.mockRejectedValueOnce({
+      code: 'nodeNotFound',
+      nodeId: 'ns=1;i=1001',
+      message: 'Node ns=1;i=1001 was not found',
+    });
     fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
 
     expect(

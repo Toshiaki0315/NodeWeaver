@@ -19,3 +19,12 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 quick-xml = { version = "0.37", features = ["serialize"] }
 thiserror = "2.0"
+
+[dev-dependencies]
+# メニューなどネイティブ API と接続する部分を Tauri のモック実行環境でテストする
+tauri = { version = "2.0", features = ["test"] }
+
+# macOS のメニュー（muda）はメインスレッドでしか作れないため、テストハーネスを使わずに main から実行する
+[[test]]
+name = "native_menu"
+harness = false

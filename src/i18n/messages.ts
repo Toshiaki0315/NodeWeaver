@@ -1,4 +1,5 @@
 import type { Reference, ValidationIssue } from '../types/nodeset';
+import type { CommandError } from '../types/errors';
 
 /** UI の表示言語 */
 export type Language = 'ja' | 'en';
@@ -22,6 +23,9 @@ export interface ConfirmDialog {
 }
 
 const bulletList = (items: string[]) => items.map((item) => `• ${item}`).join('\n');
+
+/** 新しい Backend が未知の `code` を返したときは英語の文をそのまま使う */
+const untranslated = (error: never) => (error as CommandError).message;
 
 /**
  * 英語の文言。OPC UA の属性名（NodeClass, BrowseName など）は仕様上の用語のため、
@@ -83,6 +87,80 @@ const en = {
   removeReferenceLabel: ({ referenceType, target }: Reference) =>
     `Remove the ${referenceType} reference to ${target}`,
   referenceGraph: 'Reference graph',
+  commandError: (error: CommandError): string => {
+    switch (error.code) {
+      case 'readFailed':
+        return error.reason === 'notFound'
+          ? `${error.path} was not found`
+          : error.reason === 'permissionDenied'
+            ? `You do not have permission to read ${error.path}`
+            : `Failed to read ${error.path}: ${error.detail}`;
+      case 'writeFailed':
+        return error.reason === 'notFound'
+          ? `The folder to save ${error.path} in was not found`
+          : error.reason === 'permissionDenied'
+            ? `You do not have permission to write ${error.path}`
+            : `Failed to write ${error.path}: ${error.detail}`;
+      case 'noDocument':
+        return 'No NodeSet is open';
+      case 'notSavedYet':
+        return 'This NodeSet has not been saved yet. Choose where to save it';
+      case 'emptyContent':
+        return 'The file is empty';
+      case 'nothingToUndo':
+        return 'Nothing to undo';
+      case 'nothingToRedo':
+        return 'Nothing to redo';
+      case 'emptyDataType':
+        return 'The DataType is empty';
+      case 'emptyReferenceType':
+        return 'The reference type is empty';
+      case 'emptyNamespaceUri':
+        return 'The namespace URI is empty';
+      case 'nodeNotFound':
+        return `Node ${error.nodeId} was not found`;
+      case 'duplicateNodeId':
+        return `NodeId ${error.nodeId} already exists`;
+      case 'parentNotFound':
+        return `Parent node ${error.nodeId} was not found`;
+      case 'notAVariable':
+        return `Node ${error.nodeId} is not a Variable or VariableType`;
+      case 'targetNotFound':
+        return `Target node ${error.nodeId} was not found`;
+      case 'menuFailed':
+        return `Failed to update the menu: ${error.detail}`;
+      case 'malformedXml':
+        return `The XML is malformed: ${error.detail}`;
+      case 'unexpectedRoot':
+        return `This is not a NodeSet2.xml file (the root element is ${error.element}, not UANodeSet)`;
+      case 'missingAttribute':
+        return `<${error.element}> is missing the required attribute ${error.attribute}`;
+      case 'invalidAttribute':
+        return `<${error.element}> has an invalid ${error.attribute}: ${error.value}`;
+      case 'invalidNodeId':
+        return `${error.value} is not a valid NodeId`;
+      case 'invalidQualifiedName':
+        return `${error.value} is not a valid QualifiedName`;
+      case 'invalidArrayDimensions':
+        return `ArrayDimensions ${error.value} is not valid`;
+      case 'noTopLevelPlacement':
+        return `${error.nodeClass} nodes cannot be added at the top level`;
+      case 'invalidValueRank':
+        return `ValueRank ${error.valueRank} is not valid`;
+      case 'unsupportedValue':
+        return `Only scalar values of built-in types can be edited (DataType ${error.dataType})`;
+      case 'invalidValue':
+        return `${error.value} is not a valid ${error.typeName} value`;
+      case 'duplicateReference':
+        return `${error.nodeId} already has a ${error.referenceType} reference to ${error.target}`;
+      case 'referenceNotFound':
+        return `${error.nodeId} has no ${error.referenceType} reference to ${error.target}`;
+      case 'reservedNamespaceUri':
+        return `${error.uri} is the namespace of the OPC UA base model`;
+      default:
+        return untranslated(error);
+    }
+  },
   variableAttributes: (nodeClass: string) => `${nodeClass} attributes`,
   valueNotEditable: 'This value is not a scalar of a built-in type, so it cannot be edited here',
   deleteDialog: (label: string): ConfirmDialog => ({
@@ -168,6 +246,80 @@ const ja: Messages = {
   removeReference: '削除',
   removeReferenceLabel: ({ referenceType, target }) => `${target} への ${referenceType} 参照を削除`,
   referenceGraph: '参照関係図',
+  commandError: (error) => {
+    switch (error.code) {
+      case 'readFailed':
+        return error.reason === 'notFound'
+          ? `${error.path} が見つかりません`
+          : error.reason === 'permissionDenied'
+            ? `${error.path} を読み込む権限がありません`
+            : `${error.path} を読み込めませんでした: ${error.detail}`;
+      case 'writeFailed':
+        return error.reason === 'notFound'
+          ? `${error.path} の保存先のフォルダが見つかりません`
+          : error.reason === 'permissionDenied'
+            ? `${error.path} に書き込む権限がありません`
+            : `${error.path} に書き込めませんでした: ${error.detail}`;
+      case 'noDocument':
+        return 'NodeSet が開かれていません';
+      case 'notSavedYet':
+        return 'この NodeSet はまだ保存されていません。保存先を選んでください';
+      case 'emptyContent':
+        return 'ファイルが空です';
+      case 'nothingToUndo':
+        return '取り消す操作はありません';
+      case 'nothingToRedo':
+        return 'やり直す操作はありません';
+      case 'emptyDataType':
+        return 'DataType が空です';
+      case 'emptyReferenceType':
+        return '参照の種類が空です';
+      case 'emptyNamespaceUri':
+        return '名前空間 URI が空です';
+      case 'nodeNotFound':
+        return `ノード ${error.nodeId} が見つかりません`;
+      case 'duplicateNodeId':
+        return `NodeId ${error.nodeId} はすでに存在します`;
+      case 'parentNotFound':
+        return `親ノード ${error.nodeId} が見つかりません`;
+      case 'notAVariable':
+        return `ノード ${error.nodeId} は Variable でも VariableType でもありません`;
+      case 'targetNotFound':
+        return `参照先のノード ${error.nodeId} が見つかりません`;
+      case 'menuFailed':
+        return `メニューを更新できませんでした: ${error.detail}`;
+      case 'malformedXml':
+        return `XML の形式が正しくありません: ${error.detail}`;
+      case 'unexpectedRoot':
+        return `NodeSet2.xml ではありません（ルート要素が UANodeSet ではなく ${error.element} です）`;
+      case 'missingAttribute':
+        return `<${error.element}> に必須の属性 ${error.attribute} がありません`;
+      case 'invalidAttribute':
+        return `<${error.element}> の ${error.attribute} が正しくありません: ${error.value}`;
+      case 'invalidNodeId':
+        return `${error.value} は NodeId として正しくありません`;
+      case 'invalidQualifiedName':
+        return `${error.value} は QualifiedName として正しくありません`;
+      case 'invalidArrayDimensions':
+        return `ArrayDimensions ${error.value} は正しくありません`;
+      case 'noTopLevelPlacement':
+        return `${error.nodeClass} ノードは最上位に追加できません`;
+      case 'invalidValueRank':
+        return `ValueRank ${error.valueRank} は正しくありません`;
+      case 'unsupportedValue':
+        return `値を編集できるのは組み込み型のスカラーだけです（DataType ${error.dataType}）`;
+      case 'invalidValue':
+        return `${error.value} は ${error.typeName} の値として正しくありません`;
+      case 'duplicateReference':
+        return `${error.nodeId} には ${error.target} への ${error.referenceType} 参照がすでにあります`;
+      case 'referenceNotFound':
+        return `${error.nodeId} には ${error.target} への ${error.referenceType} 参照がありません`;
+      case 'reservedNamespaceUri':
+        return `${error.uri} は OPC UA の基本モデルの名前空間のため使えません`;
+      default:
+        return untranslated(error);
+    }
+  },
   variableAttributes: (nodeClass) => `${nodeClass} の属性`,
   valueNotEditable: 'この値は組み込み型のスカラーではないため、ここでは編集できません',
   deleteDialog: (label) => ({

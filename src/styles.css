@@ -38,12 +38,30 @@ button {
   font-size: 16px;
 }
 
+/* ウィンドウが狭くても 1 行に収め、長いファイル名やステータスは末尾を省略する */
+.toolbar > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.toolbar > .file-name,
+.toolbar > .status {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 .file-name {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-weight: 600;
   color: #243b53;
+}
+
+.file-name-text,
+.status {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dirty-indicator {
@@ -54,6 +72,10 @@ button {
 .status {
   margin-left: auto;
   color: #627d98;
+}
+
+.file-name-text {
+  min-width: 0;
 }
 
 .language-select {

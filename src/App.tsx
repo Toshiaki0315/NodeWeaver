@@ -24,6 +24,7 @@ import {
   undo,
 } from './services/tauriClient';
 import { useI18n } from './i18n/I18nProvider';
+import { describeError, type Localized } from './i18n/describeError';
 import { LANGUAGES, type Language, type Messages } from './i18n/messages';
 import type {
   EditorView,
@@ -43,22 +44,15 @@ interface OpenedFile {
 
 type DetailsTab = 'attributes' | 'graph';
 
-/** 表示言語に合わせて組み立てる文言（言語を切り替えると表示中の文言も切り替わる） */
-type Localized = (t: Messages) => string;
-
 /** どの選択・どの版の View に対するグラフ取得結果か（古い応答を捨てるためのキー付き） */
 interface GraphResult {
   key: string;
   graph?: ReferenceGraph;
-  error?: string;
+  error?: Localized;
 }
 
 function baseName(path: string): string {
   return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /** テキスト入力欄（フォーム要素・編集可能領域）の中か */
@@ -81,8 +75,8 @@ export function App() {
   // 関数を state に入れるため、更新関数として解釈されないよう包んで渡す
   const setStatus = useCallback((next: Localized) => setStatusState(() => next), []);
   const setError = useCallback((next: Localized | null) => setErrorState(() => next), []);
-  /** Backend などから届いた、翻訳されないメッセージを表示する */
-  const showError = useCallback((err: unknown) => setError(() => errorMessage(err)), [setError]);
+  /** 失敗の理由を表示する（Backend のエラーは表示言語で） */
+  const showError = useCallback((err: unknown) => setError(describeError(err)), [setError]);
 
   useEffect(() => {
     // Tauri 外（ブラウザでの表示確認など）では切り替えられないが、画面の表示には影響しない
@@ -90,7 +84,7 @@ export function App() {
   }, [language]);
   const [detailsTab, setDetailsTab] = useState<DetailsTab>('attributes');
   /** 新規作成ダイアログの状態（閉じていれば null） */
-  const [newDialog, setNewDialog] = useState<{ error?: string } | null>(null);
+  const [newDialog, setNewDialog] = useState<{ error?: Localized } | null>(null);
   /** ファイル名（未保存の新規 NodeSet は「無題」） */
   const fileLabel = file ? (file.fileName ?? t.untitled) : null;
   const [graphResult, setGraphResult] = useState<GraphResult | null>(null);
@@ -146,9 +140,9 @@ export function App() {
       const count = next.overview.nodes.length;
       setStatus((m) => m.loaded(count, name));
     } catch (err) {
-      const message = errorMessage(err);
+      const reason = describeError(err);
       const failedFile = fileName;
-      setError((m) => (failedFile ? m.failedToOpen(failedFile, message) : message));
+      setError((m) => (failedFile ? m.failedToOpen(failedFile, reason(m)) : reason(m)));
       setStatus((m) => m.ready);
     }
   };
@@ -178,7 +172,7 @@ export function App() {
       setSelectedNodeId(null);
       setStatus((m) => m.created);
     } catch (err) {
-      setNewDialog({ error: errorMessage(err) });
+      setNewDialog({ error: describeError(err) });
     }
   };
 
@@ -307,7 +301,7 @@ export function App() {
       },
       (err: unknown) => {
         if (current) {
-          setGraphResult({ key: graphKey, error: errorMessage(err) });
+          setGraphResult({ key: graphKey, error: describeError(err) });
         }
       },
     );
@@ -371,8 +365,12 @@ export function App() {
           {t.redo}
         </button>
         {file && (
-          <span className="file-name" data-testid="file-name">
-            {fileLabel}
+          <span
+            className="file-name"
+            data-testid="file-name"
+            title={file.path ?? fileLabel ?? undefined}
+          >
+            <span className="file-name-text">{fileLabel}</span>
             {canSave && (
               <span
                 className="dirty-indicator"
@@ -385,7 +383,7 @@ export function App() {
             )}
           </span>
         )}
-        <span className="status" data-testid="status-text">
+        <span className="status" data-testid="status-text" title={status(t)}>
           {status(t)}
         </span>
         <select
@@ -488,7 +486,9 @@ export function App() {
                         onSelectNode={setSelectedNodeId}
                       />
                     ) : (
-                      <p className="error-text">{t.failedToLoadGraph(graphResult.error ?? '')}</p>
+                      <p className="error-text">
+                        {t.failedToLoadGraph(graphResult.error?.(t) ?? '')}
+                      </p>
                     )}
                   </div>
                 )}
@@ -517,7 +517,7 @@ export function App() {
 
       {newDialog && (
         <NewNodeSetDialog
-          error={newDialog.error}
+          error={newDialog.error?.(t)}
           onCreate={handleCreate}
           onCancel={() => setNewDialog(null)}
         />

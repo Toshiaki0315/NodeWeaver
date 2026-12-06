@@ -4,45 +4,16 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use serde::{Serialize, Serializer};
 use tauri::{AppHandle, State};
-use thiserror::Error;
 
 use crate::domain::{
-    new_nodeset, reference_graph, Edit, EditError, EditorView, NewNodeSetError, NodeId,
-    NodeSetEditor, ReferenceGraph,
+    new_nodeset, reference_graph, Edit, EditorView, NodeId, NodeSetEditor, ReferenceGraph,
 };
 use crate::menu::{self, Language};
-use crate::xml::{read_nodeset_with_report, write_nodeset, XmlError};
+use crate::xml::{read_nodeset_with_report, write_nodeset};
 
-/// Frontend へはメッセージ文字列として渡すコマンドエラー
-#[derive(Debug, Error)]
-pub enum CommandError {
-    #[error("Failed to read {path}: {message}")]
-    Io { path: String, message: String },
-    #[error("Failed to write {path}: {message}")]
-    Write { path: String, message: String },
-    #[error(transparent)]
-    Xml(#[from] XmlError),
-    #[error("No NodeSet is open")]
-    NoDocument,
-    #[error(transparent)]
-    Edit(#[from] EditError),
-    #[error("Node {0} was not found")]
-    NodeNotFound(NodeId),
-    #[error("Failed to update the menu: {0}")]
-    Menu(String),
-    #[error(transparent)]
-    NewNodeSet(#[from] NewNodeSetError),
-    #[error("This NodeSet has not been saved yet. Choose where to save it")]
-    NotSavedYet,
-}
-
-impl Serialize for CommandError {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
-    }
-}
+mod error;
+pub use error::CommandError;
 
 /// 開いているドキュメント（エディタと保存先。新規作成して未保存なら保存先なし）
 #[derive(Debug)]
@@ -61,8 +32,8 @@ impl AppState {
     /// NodeSet2.xml を開いて編集対象にする。失敗時は現在のドキュメントを維持する
     pub fn open(&self, path: String) -> Result<EditorView, CommandError> {
         let xml = std::fs::read_to_string(&path).map_err(|err| CommandError::Io {
-            message: err.to_string(),
             path: path.clone(),
+            source: err,
         })?;
         let (set, report) = read_nodeset_with_report(&xml)?;
         let editor = NodeSetEditor::new(set).with_dropped_content(report.dropped);
@@ -121,7 +92,7 @@ impl AppState {
         let xml = write_nodeset(document.editor.set());
         write_atomically(&path, &xml).map_err(|err| CommandError::Write {
             path: path.to_string_lossy().into_owned(),
-            message: err.to_string(),
+            source: err,
         })?;
         document.path = Some(path);
         document.editor.mark_saved();
@@ -241,6 +212,8 @@ pub fn get_reference_graph(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::EditError;
+    use crate::xml::XmlError;
     use std::path::PathBuf;
 
     fn fixture(name: &str) -> String {
@@ -309,7 +282,11 @@ mod tests {
         ));
         assert_eq!(
             serde_json::to_value(&err).unwrap(),
-            serde_json::json!("Root element must be UANodeSet, found NotANodeSet")
+            serde_json::json!({
+                "code": "unexpectedRoot",
+                "element": "NotANodeSet",
+                "message": "Root element must be UANodeSet, found NotANodeSet",
+            })
         );
     }
 
@@ -345,7 +322,7 @@ mod tests {
     fn menu_errors_are_reported_as_messages() {
         let err = CommandError::Menu("main thread is gone".into());
         assert_eq!(
-            serde_json::to_value(&err).unwrap(),
+            serde_json::to_value(&err).unwrap()["message"],
             "Failed to update the menu: main thread is gone"
         );
     }
@@ -355,7 +332,7 @@ mod tests {
         let state = opened();
         let err = state.redo().unwrap_err();
         assert!(matches!(err, CommandError::Edit(EditError::NothingToRedo)));
-        assert_eq!(serde_json::to_value(&err).unwrap(), "Nothing to redo");
+        assert_eq!(serde_json::to_value(&err).unwrap()["code"], "nothingToRedo");
     }
 
     #[test]

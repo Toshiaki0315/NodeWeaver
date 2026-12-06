@@ -1,0 +1,54 @@
+/**
+ * Rust 側 `commands::CommandError` のシリアライズ結果。
+ * `code` ごとの値から Frontend が表示言語の文を組み立てる。`message` は英語の文（未知の `code` 用）
+ */
+export type CommandError = { message: string } & (
+  | {
+      code: 'readFailed' | 'writeFailed';
+      path: string;
+      reason: 'notFound' | 'permissionDenied' | 'other';
+      detail: string;
+    }
+  | {
+      code:
+        | 'noDocument'
+        | 'notSavedYet'
+        | 'emptyContent'
+        | 'nothingToUndo'
+        | 'nothingToRedo'
+        | 'emptyDataType'
+        | 'emptyReferenceType'
+        | 'emptyNamespaceUri';
+    }
+  | {
+      code:
+        'nodeNotFound' | 'duplicateNodeId' | 'parentNotFound' | 'notAVariable' | 'targetNotFound';
+      nodeId: string;
+    }
+  | { code: 'menuFailed' | 'malformedXml'; detail: string }
+  | { code: 'unexpectedRoot'; element: string }
+  | { code: 'missingAttribute'; element: string; attribute: string }
+  | { code: 'invalidAttribute'; element: string; attribute: string; value: string }
+  | { code: 'invalidNodeId' | 'invalidQualifiedName' | 'invalidArrayDimensions'; value: string }
+  | { code: 'noTopLevelPlacement'; nodeClass: string }
+  | { code: 'invalidValueRank'; valueRank: string }
+  | { code: 'unsupportedValue'; dataType: string }
+  | { code: 'invalidValue'; typeName: string; value: string }
+  | {
+      code: 'duplicateReference' | 'referenceNotFound';
+      nodeId: string;
+      referenceType: string;
+      target: string;
+    }
+  | { code: 'reservedNamespaceUri'; uri: string }
+);
+
+/** Backend から届いたエラーか（Tauri の引数エラーなどは文字列で届く） */
+export function isCommandError(value: unknown): value is CommandError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { code?: unknown }).code === 'string' &&
+    typeof (value as { message?: unknown }).message === 'string'
+  );
+}
