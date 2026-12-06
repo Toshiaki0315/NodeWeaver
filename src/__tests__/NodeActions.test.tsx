@@ -9,8 +9,16 @@ import type { UANode } from '../types/nodeset';
 const temperature = sampleOverview.nodes[1];
 
 function renderActions(node: UANode = temperature) {
-  const handlers = { onUpdate: vi.fn(), onAddChild: vi.fn(), onDelete: vi.fn() };
-  renderInEnglish(<NodeActions node={node} {...handlers} />);
+  const handlers = {
+    onUpdate: vi.fn(),
+    onAddChild: vi.fn(),
+    onDelete: vi.fn(),
+    onDuplicate: vi.fn(),
+    onMove: vi.fn(),
+  };
+  renderInEnglish(
+    <NodeActions node={node} parentCandidates={sampleOverview.nodes} {...handlers} />,
+  );
   return handlers;
 }
 
@@ -83,7 +91,10 @@ describe('NodeActions', () => {
 
     change('Child BrowseName', '1:Unit');
     fireEvent.change(screen.getByLabelText('NodeClass'), { target: { value: 'Object' } });
-    fireEvent.change(screen.getByLabelText('ReferenceType'), { target: { value: 'HasProperty' } });
+    const childForm = screen.getByRole('form', { name: 'Add child' });
+    fireEvent.change(within(childForm).getByLabelText('ReferenceType'), {
+      target: { value: 'HasProperty' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Add child' }));
 
     expect(onAddChild).toHaveBeenCalledWith({
@@ -119,7 +130,14 @@ describe('NodeActions', () => {
 
   it('shows its labels in Japanese', () => {
     renderInJapanese(
-      <NodeActions node={temperature} onUpdate={vi.fn()} onAddChild={vi.fn()} onDelete={vi.fn()} />,
+      <NodeActions
+        node={temperature}
+        onUpdate={vi.fn()}
+        onAddChild={vi.fn()}
+        onDelete={vi.fn()}
+        onDuplicate={vi.fn()}
+        onMove={vi.fn()}
+      />,
     );
     expect(screen.getByRole('form', { name: '属性の編集' })).toBeInTheDocument();
     expect(screen.getByLabelText('ロケール')).toBeInTheDocument();
@@ -127,10 +145,20 @@ describe('NodeActions', () => {
     expect(screen.getByRole('button', { name: '適用' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '子ノードを追加' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'ノードを削除' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ノードを複製' })).toBeInTheDocument();
+    const form = screen.getByRole('form', { name: '別の親へ移動' });
+    expect(within(form).getByLabelText('移動先の親')).toBeInTheDocument();
+    expect(within(form).getByRole('button', { name: '移動' })).toBeInTheDocument();
   });
 
   it('adds a child instance of a type chosen from the NodeSet', () => {
-    const handlers = { onUpdate: vi.fn(), onAddChild: vi.fn(), onDelete: vi.fn() };
+    const handlers = {
+      onUpdate: vi.fn(),
+      onAddChild: vi.fn(),
+      onDelete: vi.fn(),
+      onDuplicate: vi.fn(),
+      onMove: vi.fn(),
+    };
     renderInEnglish(<NodeActions node={sampleOverview.nodes[0]} types={types} {...handlers} />);
     const select = screen.getByLabelText('TypeDefinition');
     expect(
@@ -151,5 +179,44 @@ describe('NodeActions', () => {
     expect(screen.getByLabelText('TypeDefinition')).toHaveValue('');
     change('NodeClass', 'Method');
     expect(screen.queryByLabelText('TypeDefinition')).toBeNull();
+  });
+
+  it('duplicates the node', () => {
+    const { onDuplicate } = renderActions();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate node' }));
+    expect(onDuplicate).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the node under another parent', () => {
+    const { onMove } = renderActions();
+    const form = screen.getByRole('form', { name: 'Move to another parent' });
+    const input = within(form).getByLabelText('New parent');
+    const list = document.getElementById(input.getAttribute('list') ?? '');
+    const options = Array.from(list?.querySelectorAll('option') ?? []);
+    expect(options.map((option) => [option.value, option.label])).toEqual([
+      ['i=85', 'Objects'],
+      ['ns=1;i=1001', 'SampleDevice'],
+      ['ns=1;i=1003', 'Unit'],
+    ]);
+
+    const submit = within(form).getByRole('button', { name: 'Move' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(input, { target: { value: ' ns=1;i=1001 ' } });
+    fireEvent.change(within(form).getByLabelText('ReferenceType'), {
+      target: { value: 'HasProperty' },
+    });
+    fireEvent.click(submit);
+    expect(onMove).toHaveBeenCalledWith({ parent: 'ns=1;i=1001', referenceType: 'HasProperty' });
+    expect(
+      within(within(form).getByLabelText('ReferenceType')).queryByRole('option', {
+        name: 'HasSubtype',
+      }),
+    ).toBeNull();
+  });
+
+  it('offers moving only for instances', () => {
+    renderActions(types[0]);
+    expect(screen.queryByRole('form', { name: 'Move to another parent' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Duplicate node' })).toBeInTheDocument();
   });
 });

@@ -15,6 +15,7 @@ pub mod nodeset;
 pub mod overview;
 pub mod property;
 pub mod references;
+pub mod subtree;
 pub mod validation;
 
 use thiserror::Error;

@@ -12,6 +12,7 @@ use super::instantiate::instantiate;
 use super::method_arguments::{update_method_arguments, ArgumentDirection};
 use super::model_info::update_model_info;
 use super::references::{ReferenceLibrary, ReferenceView};
+use super::subtree::{duplicate_node, move_node};
 use super::{
     defaults, Argument, DataTypeField, Identifier, LocalizedText, ModelTableEntry, NewNodeSetError,
     NodeBase, NodeClass, NodeId, NodeSet, NodeSetOverview, QualifiedName, Reference, UADataType,
@@ -130,6 +131,10 @@ pub enum Edit {
     },
     /// ノードを削除し、そのノードを指す参照・ParentNodeId も取り除く
     DeleteNode { node_id: NodeId },
+    /// ノードを子孫ごと複製し、同じ親の下に置く
+    DuplicateNode { node_id: NodeId },
+    /// ノード（Object・Variable・Method）を子孫ごと別の親の下へ移す
+    MoveNode { node_id: NodeId, parent: ParentLink },
     /// `node_id` のノードに参照を記録する
     AddReference {
         node_id: NodeId,
@@ -202,6 +207,10 @@ pub enum EditError {
     TargetNotFound(NodeId),
     #[error("The reference type is empty")]
     EmptyReferenceType,
+    #[error("Only Objects, Variables and Methods can be moved ({0})")]
+    CannotMove(NodeId),
+    #[error("{0} cannot be moved under itself or one of its children")]
+    MoveIntoOwnSubtree(NodeId),
     #[error("{node_id} already has a {reference_type} reference to {target}")]
     DuplicateReference {
         node_id: NodeId,
@@ -399,6 +408,11 @@ fn apply_edit(set: &mut NodeSet, edit: Edit) -> Result<Option<NodeId>, EditError
         Edit::DeleteNode { node_id } => {
             delete_node(set, &node_id)?;
             Ok(None)
+        }
+        Edit::DuplicateNode { node_id } => duplicate_node(set, &node_id).map(Some),
+        Edit::MoveNode { node_id, parent } => {
+            move_node(set, &node_id, parent)?;
+            Ok(Some(node_id))
         }
         Edit::AddReference {
             node_id,
@@ -862,7 +876,7 @@ fn new_node(class: NodeClass, base: NodeBase, parent_node_id: Option<NodeId>) ->
     }
 }
 
-fn parent_node_id_mut(node: &mut UANode) -> Option<&mut Option<NodeId>> {
+pub(super) fn parent_node_id_mut(node: &mut UANode) -> Option<&mut Option<NodeId>> {
     match node {
         UANode::Object(n) => Some(&mut n.parent_node_id),
         UANode::Variable(n) => Some(&mut n.parent_node_id),
@@ -1823,6 +1837,43 @@ mod tests {
             EditError::AbstractType(pump_type.clone()).to_string(),
             format!("{pump_type} is an abstract type and cannot be instantiated")
         );
+    }
+
+    #[test]
+    fn duplicates_and_moves_nodes_and_can_undo_it() {
+        let mut editor = editor();
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "duplicateNode", "nodeId": "ns=1;i=1001"
+        }))
+        .unwrap();
+        let copy = editor.apply(edit).unwrap().unwrap();
+        assert_eq!(copy, NodeId::numeric(1, 1003));
+        assert_eq!(
+            find(&editor, &copy).base().browse_name.to_string(),
+            "1:SampleDevice_Copy"
+        );
+        assert_eq!(editor.set().nodes.len(), 4, "the device and its variable");
+
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "moveNode", "nodeId": "ns=1;i=1002",
+            "parent": { "nodeId": "ns=1;i=1003", "referenceType": "HasComponent" }
+        }))
+        .unwrap();
+        assert_eq!(editor.apply(edit).unwrap(), Some(temperature()));
+        assert!(find(&editor, &temperature())
+            .base()
+            .references
+            .iter()
+            .any(|r| !r.is_forward && r.target == copy));
+
+        editor.undo().unwrap();
+        assert!(find(&editor, &temperature())
+            .base()
+            .references
+            .iter()
+            .any(|r| !r.is_forward && r.target == device()));
+        editor.undo().unwrap();
+        assert_eq!(editor.set().nodes.len(), 2);
     }
 
     #[test]
