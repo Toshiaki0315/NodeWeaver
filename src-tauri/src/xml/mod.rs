@@ -28,6 +28,13 @@ pub enum XmlError {
     Domain(#[from] DomainError),
 }
 
+/// 書き出す `UANodeSet` に必ず付ける名前空間宣言
+pub(crate) const ROOT_ATTRIBUTES: [(&str, &str); 3] = [
+    ("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance"),
+    ("xmlns:xsd", "http://www.w3.org/2001/XMLSchema"),
+    ("xmlns", "http://opcfoundation.org/UA/2011/03/UANodeSet.xsd"),
+];
+
 pub fn validate_non_empty_xml(xml: &str) -> Result<(), XmlError> {
     if xml.trim().is_empty() {
         return Err(XmlError::EmptyContent);

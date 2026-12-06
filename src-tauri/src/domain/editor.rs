@@ -276,11 +276,15 @@ fn new_node(class: NodeClass, base: NodeBase, parent_node_id: Option<NodeId>) ->
             value_rank: defaults::VALUE_RANK,
             array_dimensions: None,
             access_level: defaults::ACCESS_LEVEL,
+            user_access_level: defaults::ACCESS_LEVEL,
+            historizing: false,
+            value: None,
         }),
         NodeClass::Method => UANode::Method(UAMethod {
             base,
             parent_node_id,
             executable: defaults::EXECUTABLE,
+            method_declaration_id: None,
         }),
         NodeClass::ObjectType => UANode::ObjectType(UAObjectType {
             base,
@@ -292,16 +296,19 @@ fn new_node(class: NodeClass, base: NodeBase, parent_node_id: Option<NodeId>) ->
             value_rank: defaults::VALUE_RANK,
             array_dimensions: None,
             is_abstract: defaults::IS_ABSTRACT,
+            value: None,
         }),
         NodeClass::DataType => UANode::DataType(UADataType {
             base,
             is_abstract: defaults::IS_ABSTRACT,
+            definition: None,
         }),
         NodeClass::ReferenceType => UANode::ReferenceType(UAReferenceType {
             base,
             is_abstract: defaults::IS_ABSTRACT,
             symmetric: defaults::SYMMETRIC,
             inverse_name: None,
+            additional_inverse_names: Vec::new(),
         }),
     }
 }

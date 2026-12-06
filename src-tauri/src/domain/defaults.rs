@@ -9,3 +9,4 @@ pub const EXECUTABLE: bool = true;
 pub const IS_ABSTRACT: bool = false;
 pub const SYMMETRIC: bool = false;
 pub const IS_FORWARD: bool = true;
+pub const HISTORIZING: bool = false;

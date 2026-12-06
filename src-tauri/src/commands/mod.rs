@@ -461,18 +461,25 @@ mod tests {
             .unwrap()
             .replace(
                 "</UANodeSet>",
-                "<Extensions><Vendor/></Extensions></UANodeSet>",
+                "<Extensions><Vendor/></Extensions><Aliases><Note/></Aliases></UANodeSet>",
             );
         std::fs::write(&path, xml).unwrap();
-        let path = path.to_string_lossy().into_owned();
+        let path_string = path.to_string_lossy().into_owned();
 
         let state = AppState::default();
-        let view = state.open(path).unwrap();
-        assert_eq!(view.dropped_content, vec!["Extensions".to_string()]);
+        let view = state.open(path_string).unwrap();
+        // Extensions は XML のまま保持され、Aliases 内の未知の要素のみ失われる
+        assert_eq!(view.dropped_content, vec!["Note".to_string()]);
         assert!(!view.dirty);
 
         let view = state.save().unwrap();
         assert!(view.dropped_content.is_empty());
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            saved.contains("<Extensions><Vendor/></Extensions>"),
+            "{saved}"
+        );
+        assert!(!saved.contains("<Note"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

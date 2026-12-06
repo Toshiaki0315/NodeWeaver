@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UANodeSet xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd" xmlns:xsd="http://www.w3.org/2001/XMLSchema" LastModified="2025-01-01T00:00:00Z" xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris>
+    <Uri>http://example.com/NodeWeaver/Rich/</Uri>
+  </NamespaceUris>
+  <ServerUris>
+    <Uri>urn:server</Uri>
+  </ServerUris>
+  <Models>
+    <Model ModelUri="http://example.com/NodeWeaver/Rich/" XmlSchemaUri="http://example.com/NodeWeaver/Rich/Types.xsd" Version="1.0.0" PublicationDate="2025-01-01T00:00:00Z" ModelVersion="1.0.0" AccessRestrictions="1">
+      <RolePermissions>
+        <RolePermission Permissions="1">i=15656</RolePermission>
+      </RolePermissions>
+      <RequiredModel ModelUri="http://opcfoundation.org/UA/" Version="1.05.04" PublicationDate="2025-01-08T00:00:00Z" />
+    </Model>
+  </Models>
+  <Aliases>
+    <Alias Alias="Boolean">i=1</Alias>
+    <Alias Alias="Int32">i=6</Alias>
+    <Alias Alias="Double">i=11</Alias>
+    <Alias Alias="String">i=12</Alias>
+    <Alias Alias="Organizes">i=35</Alias>
+    <Alias Alias="HasModellingRule">i=37</Alias>
+    <Alias Alias="HasTypeDefinition">i=40</Alias>
+    <Alias Alias="HasSubtype">i=45</Alias>
+    <Alias Alias="HasProperty">i=46</Alias>
+    <Alias Alias="HasComponent">i=47</Alias>
+  </Aliases>
+  <Extensions>
+    <Extension>
+      <ModelInfo Tool="UnitTest" Hash="abc" />
+    </Extension>
+  </Extensions>
+  <UADataType NodeId="ns=1;i=3001" BrowseName="1:PumpMode" SymbolicName="PumpModeEnum" Purpose="Normal">
+    <DisplayName>PumpMode</DisplayName>
+    <Category>Pump Base</Category>
+    <Documentation>https://reference.opcfoundation.org/</Documentation>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=29</Reference>
+    </References>
+    <Definition Name="1:PumpMode" BaseType="Enumeration">
+      <Field Name="Off" Value="0">
+        <DisplayName Locale="en">Off</DisplayName>
+        <DisplayName Locale="ja">停止</DisplayName>
+        <Description>The pump is off &amp; idle.</Description>
+      </Field>
+      <Field Name="On" Value="1" SymbolicName="On_" />
+    </Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=3002" BrowseName="1:PumpSettings" ReleaseStatus="Draft">
+    <DisplayName>PumpSettings</DisplayName>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference>
+    </References>
+    <Definition Name="1:PumpSettings" SymbolicName="Settings" IsUnion="true">
+      <Field Name="Speed" DataType="Double" ValueRank="1" ArrayDimensions="3" IsOptional="true" />
+      <Field Name="Label" DataType="String" MaxStringLength="32" AllowSubTypes="true" />
+      <Field Name="Mode" DataType="ns=1;i=3001" />
+    </Definition>
+  </UADataType>
+  <UAObjectType NodeId="ns=1;i=1001" BrowseName="1:PumpType" IsAbstract="true" WriteMask="4">
+    <DisplayName Locale="en">PumpType</DisplayName>
+    <DisplayName Locale="de">Pumpentyp</DisplayName>
+    <Description Locale="en">A pump.</Description>
+    <Description Locale="de">Eine Pumpe.</Description>
+    <Category>Pump Base</Category>
+    <Category>Pump Extended</Category>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference>
+    </References>
+    <RolePermissions>
+      <RolePermission Permissions="3">i=15656</RolePermission>
+      <RolePermission Permissions="1">i=15668</RolePermission>
+    </RolePermissions>
+    <Extensions>
+      <Extension>
+        <Vendor xmlns="urn:vendor">Pump &lt;Data&gt;</Vendor>
+      </Extension>
+    </Extensions>
+  </UAObjectType>
+  <UAVariableType NodeId="ns=1;i=1002" BrowseName="1:RangeType" DataType="Double" SymbolicName="Range_Type">
+    <DisplayName>RangeType</DisplayName>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=63</Reference>
+    </References>
+    <Value>
+      <uax:Double>0.5</uax:Double>
+    </Value>
+  </UAVariableType>
+  <UAReferenceType NodeId="ns=1;i=1003" BrowseName="1:Drives">
+    <DisplayName>Drives</DisplayName>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=33</Reference>
+    </References>
+    <InverseName Locale="en">DrivenBy</InverseName>
+    <InverseName Locale="de">AngetriebenVon</InverseName>
+  </UAReferenceType>
+  <UAObject NodeId="ns=1;i=5001" BrowseName="1:Pump1" SymbolicName="Pump_1" ReleaseStatus="Deprecated" DesignToolOnly="true">
+    <DisplayName>Pump1</DisplayName>
+    <References>
+      <Reference ReferenceType="Organizes" IsForward="false">i=85</Reference>
+      <Reference ReferenceType="HasTypeDefinition">ns=1;i=1001</Reference>
+    </References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=5002" BrowseName="1:Speed" ParentNodeId="ns=1;i=5001" DataType="Double" AccessLevel="3" UserAccessLevel="3" Historizing="true" MinimumSamplingInterval="100" AccessRestrictions="2">
+    <DisplayName>Speed</DisplayName>
+    <References>
+      <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=5001</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+    </References>
+    <Value>
+      <uax:ListOfDouble>
+        <uax:Double>1.5</uax:Double>
+        <uax:Double>2.5</uax:Double>
+      </uax:ListOfDouble>
+    </Value>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=5003" BrowseName="1:Settings" ParentNodeId="ns=1;i=5001" DataType="ns=1;i=3002">
+    <DisplayName>Settings</DisplayName>
+    <References>
+      <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=5001</Reference>
+    </References>
+    <Value>
+      <ExtensionObject xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">
+        <TypeId>
+          <Identifier>ns=1;i=5005</Identifier>
+        </TypeId>
+        <Body>
+          <PumpSettings xmlns="http://example.com/NodeWeaver/Rich/Types.xsd">
+            <Label>main &amp; backup</Label>
+          </PumpSettings>
+        </Body>
+      </ExtensionObject>
+    </Value>
+  </UAVariable>
+  <UAMethod NodeId="ns=1;i=5004" BrowseName="1:Start" ParentNodeId="ns=1;i=5001" MethodDeclarationId="ns=1;i=7001" UserExecutable="false">
+    <DisplayName>Start</DisplayName>
+    <References>
+      <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=5001</Reference>
+    </References>
+  </UAMethod>
+  <UAView NodeId="ns=1;i=6001" BrowseName="1:PumpView" ContainsNoLoops="true">
+    <DisplayName>PumpView</DisplayName>
+    <References>
+      <Reference ReferenceType="Organizes" IsForward="false">i=87</Reference>
+    </References>
+  </UAView>
+</UANodeSet>
