@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import type { TreeItem, UANode } from '../types/nodeset';
 import { nodeLabel } from './format';
+import { allIndexes, filterTree, matchRange } from './treeFilter';
 import { useI18n } from '../i18n/I18nProvider';
 
 interface NodeTreeProps {
@@ -24,9 +25,30 @@ function pathTo(items: TreeItem[], target: number): number[] {
   return [];
 }
 
-/** 階層参照に基づくノードツリー。ルートのみ初期展開し、選択ノードの祖先は自動で展開する。 */
+/** 表示名のうち検索語に一致した部分を強調する */
+function HighlightedLabel({ label, query }: { label: string; query: string }) {
+  const range = matchRange(label, query);
+  if (!range) {
+    return <>{label}</>;
+  }
+  const [start, end] = range;
+  return (
+    <>
+      {label.slice(0, start)}
+      <mark>{label.slice(start, end)}</mark>
+      {label.slice(end)}
+    </>
+  );
+}
+
+/**
+ * 階層参照に基づくノードツリー。ルートのみ初期展開し、選択ノードの祖先は自動で展開する。
+ * 検索語を入れると、一致したノードとその祖先だけを展開して表示する
+ */
 export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps) {
   const { t } = useI18n();
+  const id = useId();
+  const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(
     () => new Set(tree.map((item) => item.index)),
   );
@@ -47,6 +69,20 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
     return <p className="placeholder">{t.noNodes}</p>;
   }
 
+  const filtered = filterTree(nodes, tree, query);
+  const searching = query.trim() !== '';
+  const shownExpanded: ReadonlySet<number> = searching
+    ? new Set(allIndexes(filtered.tree))
+    : expanded;
+
+  const handleSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter' && filtered.matches.length > 0) {
+      onSelect(filtered.matches[0]);
+    } else if (event.key === 'Escape') {
+      setQuery('');
+    }
+  };
+
   const toggle = (index: number) => {
     setExpanded((current) => {
       const next = new Set(current);
@@ -61,7 +97,7 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
     const node = nodes[item.index];
     const label = nodeLabel(node);
     const hasChildren = item.children.length > 0;
-    const isExpanded = expanded.has(item.index);
+    const isExpanded = shownExpanded.has(item.index);
 
     return (
       <li
@@ -78,6 +114,7 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
               type="button"
               className="tree-toggle"
               aria-label={isExpanded ? t.collapse(label) : t.expand(label)}
+              disabled={searching}
               onClick={() => toggle(item.index)}
             >
               {isExpanded ? '▾' : '▸'}
@@ -92,7 +129,9 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
             onClick={() => onSelect(item.index)}
           >
             <span className="node-class">{node.nodeClass}</span>
-            {label}
+            <span className="tree-label-text">
+              <HighlightedLabel label={label} query={query} />
+            </span>
           </button>
         </div>
         {hasChildren && isExpanded && (
@@ -103,8 +142,32 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
   };
 
   return (
-    <ul role="tree" aria-label={t.nodes} className="node-tree">
-      {tree.map((item) => renderItem(item, 1))}
-    </ul>
+    <div className="node-tree-pane">
+      <div className="node-search">
+        <input
+          id={`${id}-search`}
+          type="search"
+          aria-label={t.searchNodes}
+          placeholder={t.searchPlaceholder}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={handleSearchKey}
+        />
+        {searching && (
+          <p role="status" className="search-result">
+            {filtered.matches.length > 0 ? t.matchCount(filtered.matches.length) : t.noMatches}
+          </p>
+        )}
+      </div>
+      {filtered.tree.length > 0 && (
+        <ul role="tree" aria-label={t.nodes} className="node-tree">
+          {filtered.tree.map((item) => renderItem(item, 1))}
+        </ul>
+      )}
+    </div>
   );
 }
