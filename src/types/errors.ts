@@ -35,7 +35,9 @@ export type CommandError = { message: string } & (
         | 'notAMethod'
         | 'notADataType'
         | 'noDefinition'
-        | 'targetNotFound';
+        | 'targetNotFound'
+        | 'cannotMove'
+        | 'moveIntoOwnSubtree';
       nodeId: string;
     }
   | { code: 'menuFailed' | 'malformedXml'; detail: string }

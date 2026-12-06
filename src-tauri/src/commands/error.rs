@@ -183,6 +183,8 @@ fn edit_details(err: &EditError) -> Details {
         ),
         EditError::TargetNotFound(id) => ("targetNotFound", node(id)),
         EditError::EmptyReferenceType => ("emptyReferenceType", vec![]),
+        EditError::CannotMove(id) => ("cannotMove", node(id)),
+        EditError::MoveIntoOwnSubtree(id) => ("moveIntoOwnSubtree", node(id)),
         EditError::DuplicateReference {
             node_id,
             reference_type,
@@ -500,6 +502,16 @@ mod tests {
                 EditError::EmptyReferenceType.into(),
                 "emptyReferenceType",
                 json!({}),
+            ),
+            (
+                EditError::CannotMove(node()).into(),
+                "cannotMove",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::MoveIntoOwnSubtree(node()).into(),
+                "moveIntoOwnSubtree",
+                json!({ "nodeId": "ns=1;i=7" }),
             ),
             (
                 EditError::ReferenceNotFound {

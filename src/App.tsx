@@ -4,7 +4,12 @@ import { AddTopLevelNodeForm, type NewTopLevelNode } from './components/AddTopLe
 import { NewNodeSetDialog } from './components/NewNodeSetDialog';
 import { ModelInfoDialog } from './components/ModelInfoDialog';
 import { ReferenceNodeSetsDialog } from './components/ReferenceNodeSetsDialog';
-import { NodeActions, type NewChild, type NodeAttributesUpdate } from './components/NodeActions';
+import {
+  NodeActions,
+  type NewChild,
+  type NewParent,
+  type NodeAttributesUpdate,
+} from './components/NodeActions';
 import { MethodArgumentsForm } from './components/MethodArgumentsForm';
 import { DataTypeDefinitionForm } from './components/DataTypeDefinitionForm';
 import { NodeDetails } from './components/NodeDetails';
@@ -410,6 +415,18 @@ export function App() {
   const handleUpdateDefinition = (node: UANode, fields: DataTypeField[]) =>
     runEdit(() => applyEdit({ type: 'updateDataTypeDefinition', nodeId: node.nodeId, fields }));
 
+  const handleDuplicate = (node: UANode) =>
+    runEdit(() => applyEdit({ type: 'duplicateNode', nodeId: node.nodeId }));
+
+  const handleMove = (node: UANode, { parent, referenceType }: NewParent) =>
+    runEdit(() =>
+      applyEdit({
+        type: 'moveNode',
+        nodeId: node.nodeId,
+        parent: { nodeId: parent, referenceType },
+      }),
+    );
+
   const handleDeleteReference = (node: UANode, reference: Reference) =>
     runEdit(() => applyEdit({ type: 'deleteReference', nodeId: node.nodeId, ...reference }));
 
@@ -581,6 +598,9 @@ export function App() {
                       onUpdate={(update) => handleUpdate(selectedNode, update)}
                       onAddChild={(child) => handleAddChild(selectedNode, child)}
                       onDelete={() => handleDelete(selectedNode)}
+                      parentCandidates={nodes}
+                      onDuplicate={() => handleDuplicate(selectedNode)}
+                      onMove={(parent) => handleMove(selectedNode, parent)}
                     />
                   </div>
                 ) : (

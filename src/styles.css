@@ -358,8 +358,12 @@ button {
   word-break: break-all;
 }
 
+.node-buttons {
+  display: flex;
+  gap: 8px;
+}
+
 .node-actions .danger {
-  justify-self: start;
   color: #b42318;
 }
 

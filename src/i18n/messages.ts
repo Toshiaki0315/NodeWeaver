@@ -97,6 +97,10 @@ const en = {
   addChild: 'Add child',
   childBrowseName: 'Child BrowseName',
   deleteNode: 'Delete node',
+  duplicateNode: 'Duplicate node',
+  moveNode: 'Move to another parent',
+  newParent: 'New parent',
+  move: 'Move',
   addReference: 'Add reference',
   newNodeSet: 'New…',
   newNodeSetTitle: 'New NodeSet',
@@ -178,6 +182,10 @@ const en = {
         return 'EnumStrings can only hold the values 0, 1, 2, … in order';
       case 'targetNotFound':
         return `Target node ${error.nodeId} was not found`;
+      case 'cannotMove':
+        return `Only Objects, Variables and Methods can be moved (${error.nodeId})`;
+      case 'moveIntoOwnSubtree':
+        return `${error.nodeId} cannot be moved under itself or one of its children`;
       case 'menuFailed':
         return `Failed to update the menu: ${error.detail}`;
       case 'malformedXml':
@@ -364,6 +372,10 @@ const ja: Messages = {
   addChild: '子ノードを追加',
   childBrowseName: '子の BrowseName',
   deleteNode: 'ノードを削除',
+  duplicateNode: 'ノードを複製',
+  moveNode: '別の親へ移動',
+  newParent: '移動先の親',
+  move: '移動',
   addReference: '参照を追加',
   newNodeSet: '新規作成…',
   newNodeSetTitle: '新しい NodeSet',
@@ -444,6 +456,10 @@ const ja: Messages = {
         return 'EnumStrings を持つ列挙型の値は 0, 1, 2, … と順に並べる必要があります';
       case 'targetNotFound':
         return `参照先のノード ${error.nodeId} が見つかりません`;
+      case 'cannotMove':
+        return `移動できるのは Object・Variable・Method だけです（${error.nodeId}）`;
+      case 'moveIntoOwnSubtree':
+        return `${error.nodeId} を自分自身やその子孫の下へは移動できません`;
       case 'menuFailed':
         return `メニューを更新できませんでした: ${error.detail}`;
       case 'malformedXml':

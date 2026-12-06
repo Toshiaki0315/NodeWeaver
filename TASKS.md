@@ -44,4 +44,4 @@
 - [x] 名前空間 URI とモデル情報（ModelUri・Version・PublicationDate・RequiredModel）を編集できるようにする（Undo/Redo 対応）
 - [x] RequiredModel の NodeSet を参照用に読み込み、他の名前空間の型・DataType を選択肢や表示名に使えるようにする（編集・保存の対象にはしない）
 - [x] 参照用 NodeSet の ObjectType・VariableType からインスタンスを作れるようにする（上位の型の Mandatory な子ノードも、名前空間番号を直して複製する）
-- [ ] 子ノードを含むノードの複製と、別の親への移動をできるようにする（Undo/Redo 対応）
+- [x] 子ノードを含むノードの複製と、別の親への移動をできるようにする（Undo/Redo 対応）
