@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { LANGUAGES, messages, type Messages } from '../i18n/messages';
+import type { CommandError } from '../types/errors';
 
 type AnyMessage = string | ((...args: unknown[]) => unknown);
 
@@ -18,12 +19,80 @@ describe('messages', () => {
   it('translates every message', () => {
     const keys = Object.keys(messages.en) as (keyof Messages)[];
     expect(Object.keys(messages.ja).sort()).toEqual([...keys].sort());
-    for (const key of keys) {
+    // エラーの文は種類ごとに下のテストで確かめる
+    for (const key of keys.filter((key) => key !== 'commandError')) {
       const en = render(messages.en[key] as AnyMessage);
       const ja = render(messages.ja[key] as AnyMessage);
       expect(en, key).not.toBe('');
       expect(ja, key).not.toBe(en);
     }
+  });
+
+  it('describes every backend error in each language', () => {
+    const file = { path: '/m/a.xml', detail: 'os error' };
+    const reference = { nodeId: 'ns=1;i=1', referenceType: 'Organizes', target: 'ns=1;i=2' };
+    const errors: CommandError[] = [
+      { code: 'readFailed', ...file, reason: 'notFound', message: '' },
+      { code: 'readFailed', ...file, reason: 'permissionDenied', message: '' },
+      { code: 'readFailed', ...file, reason: 'other', message: '' },
+      { code: 'writeFailed', ...file, reason: 'notFound', message: '' },
+      { code: 'writeFailed', ...file, reason: 'permissionDenied', message: '' },
+      { code: 'writeFailed', ...file, reason: 'other', message: '' },
+      { code: 'noDocument', message: '' },
+      { code: 'notSavedYet', message: '' },
+      { code: 'emptyContent', message: '' },
+      { code: 'nothingToUndo', message: '' },
+      { code: 'nothingToRedo', message: '' },
+      { code: 'emptyDataType', message: '' },
+      { code: 'emptyReferenceType', message: '' },
+      { code: 'emptyNamespaceUri', message: '' },
+      { code: 'nodeNotFound', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'duplicateNodeId', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'parentNotFound', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'notAVariable', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'targetNotFound', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'menuFailed', detail: 'gone', message: '' },
+      { code: 'malformedXml', detail: 'bad tag', message: '' },
+      { code: 'unexpectedRoot', element: 'Foo', message: '' },
+      { code: 'missingAttribute', element: 'UAObject', attribute: 'NodeId', message: '' },
+      {
+        code: 'invalidAttribute',
+        element: 'UAVariable',
+        attribute: 'ValueRank',
+        value: 'x',
+        message: '',
+      },
+      { code: 'invalidNodeId', value: 'q', message: '' },
+      { code: 'invalidQualifiedName', value: 'q', message: '' },
+      { code: 'invalidArrayDimensions', value: 'a', message: '' },
+      { code: 'noTopLevelPlacement', nodeClass: 'Method', message: '' },
+      { code: 'invalidValueRank', valueRank: '-9', message: '' },
+      { code: 'unsupportedValue', dataType: 'Guid', message: '' },
+      { code: 'invalidValue', typeName: 'Double', value: 'abc', message: '' },
+      { code: 'duplicateReference', ...reference, message: '' },
+      { code: 'referenceNotFound', ...reference, message: '' },
+      { code: 'reservedNamespaceUri', uri: 'http://opcfoundation.org/UA/', message: '' },
+    ];
+    const seen = new Set<string>();
+    for (const error of errors) {
+      const en = messages.en.commandError(error);
+      const ja = messages.ja.commandError(error);
+      expect(en, error.code).toMatch(/\S/);
+      expect(ja, error.code).not.toBe(en);
+      seen.add(en);
+    }
+    expect(seen.size, 'each error has its own sentence').toBe(errors.length);
+
+    expect(
+      messages.ja.commandError({
+        code: 'invalidValue',
+        typeName: 'Double',
+        value: 'abc',
+        message: '',
+      }),
+    ).toBe('abc は Double の値として正しくありません');
+    expect(messages.en.commandError(errors[1])).toBe('You do not have permission to read /m/a.xml');
+    expect(messages.ja.commandError(errors[2])).toBe('/m/a.xml を読み込めませんでした: os error');
   });
 
   it('describes validation issues in each language', () => {

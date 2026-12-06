@@ -16,7 +16,7 @@ pub use data_type::{DataTypeDefinition, DataTypeField};
 pub use editor::{Edit, EditError, EditorView, NodeSetEditor, ParentLink, ValueEdit};
 pub use graph::{reference_graph, reference_type_name, GraphEdge, GraphNode, ReferenceGraph};
 pub use hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
-pub use new_nodeset::{new_nodeset, NewNodeSetError};
+pub use new_nodeset::{new_nodeset, NewNodeSetError, OPC_UA_NAMESPACE_URI};
 pub use node::{
     LocalizedText, NodeBase, NodeClass, QualifiedName, Reference, ReleaseStatus, RolePermission,
     UADataType, UAMethod, UANode, UAObject, UAObjectType, UAReferenceType, UAVariable,

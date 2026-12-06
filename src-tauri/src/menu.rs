@@ -7,7 +7,7 @@ use tauri::menu::{
 use tauri::{AppHandle, Manager, Runtime};
 
 /// 未保存の確認を経てから終了する「終了」メニュー項目の ID
-const QUIT_ID: &str = "nodeweaver-quit";
+pub const QUIT_ID: &str = "nodeweaver-quit";
 
 /// 指定した言語のメニュー。
 /// 「終了」(Cmd+Q) は標準の項目ではなく、ウィンドウを閉じる要求を送る独自の項目にする。
