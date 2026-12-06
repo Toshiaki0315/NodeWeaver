@@ -1,5 +1,6 @@
 import type { UANode } from '../types/nodeset';
 import { formatLocalizedText, nodeLabel } from './format';
+import { useI18n } from '../i18n/I18nProvider';
 
 interface NodeDetailsProps {
   node: UANode | null;
@@ -7,8 +8,9 @@ interface NodeDetailsProps {
 
 /** 選択ノードの属性と参照一覧 */
 export function NodeDetails({ node }: NodeDetailsProps) {
+  const { t } = useI18n();
   if (!node) {
-    return <p className="placeholder">Select a node to see its attributes</p>;
+    return <p className="placeholder">{t.selectNodePrompt}</p>;
   }
 
   return (
@@ -31,23 +33,23 @@ export function NodeDetails({ node }: NodeDetailsProps) {
         )}
       </dl>
 
-      <h3>References</h3>
+      <h3>{t.references}</h3>
       {node.references.length === 0 ? (
-        <p className="placeholder">No references</p>
+        <p className="placeholder">{t.noReferences}</p>
       ) : (
-        <table aria-label="References">
+        <table aria-label={t.references}>
           <thead>
             <tr>
               <th>ReferenceType</th>
-              <th>Direction</th>
-              <th>Target</th>
+              <th>{t.direction}</th>
+              <th>{t.target}</th>
             </tr>
           </thead>
           <tbody>
             {node.references.map((reference, i) => (
               <tr key={i}>
                 <td>{reference.referenceType}</td>
-                <td>{reference.isForward ? 'Forward' : 'Inverse'}</td>
+                <td>{reference.isForward ? t.forward : t.inverse}</td>
                 <td>{reference.target}</td>
               </tr>
             ))}

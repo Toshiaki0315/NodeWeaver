@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Serialize, Serializer};
-use tauri::State;
+use tauri::{AppHandle, State};
 use thiserror::Error;
 
 use crate::domain::{
     reference_graph, Edit, EditError, EditorView, NodeId, NodeSetEditor, ReferenceGraph,
 };
+use crate::menu::{self, Language};
 use crate::xml::{read_nodeset_with_report, write_nodeset, XmlError};
 
 /// Frontend へはメッセージ文字列として渡すコマンドエラー
@@ -28,6 +29,8 @@ pub enum CommandError {
     Edit(#[from] EditError),
     #[error("Node {0} was not found")]
     NodeNotFound(NodeId),
+    #[error("Failed to update the menu: {0}")]
+    Menu(String),
 }
 
 impl Serialize for CommandError {
@@ -199,6 +202,12 @@ pub fn save_nodeset_as(
     state.save_as(path)
 }
 
+/// メニューの表示言語を切り替える
+#[tauri::command]
+pub fn set_menu_language(app: AppHandle, language: Language) -> Result<(), CommandError> {
+    menu::apply(&app, language).map_err(|err| CommandError::Menu(err.to_string()))
+}
+
 #[tauri::command]
 pub fn get_reference_graph(
     state: State<'_, AppState>,
@@ -308,6 +317,15 @@ mod tests {
         let view = state.redo().unwrap();
         assert_eq!(view.overview.nodes.len(), 3);
         assert!(!view.can_redo);
+    }
+
+    #[test]
+    fn menu_errors_are_reported_as_messages() {
+        let err = CommandError::Menu("main thread is gone".into());
+        assert_eq!(
+            serde_json::to_value(&err).unwrap(),
+            "Failed to update the menu: main thread is gone"
+        );
     }
 
     #[test]

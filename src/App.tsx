@@ -6,10 +6,7 @@ import { ReferenceGraphView } from './components/ReferenceGraphView';
 import { nodeLabel } from './components/format';
 import {
   applyEdit,
-  confirmCloseWithUnsavedChanges,
-  confirmDataLoss,
-  confirmDeletion,
-  confirmDiscardChanges,
+  confirm,
   getReferenceGraph,
   onCloseRequested,
   openNodeSet,
@@ -18,8 +15,11 @@ import {
   redo,
   saveNodeSet,
   saveNodeSetAs,
+  setMenuLanguage,
   undo,
 } from './services/tauriClient';
+import { useI18n } from './i18n/I18nProvider';
+import { LANGUAGES, type Language, type Messages } from './i18n/messages';
 import type { EditorView, ReferenceGraph, UANode } from './types/nodeset';
 
 interface OpenedFile {
@@ -30,6 +30,9 @@ interface OpenedFile {
 }
 
 type DetailsTab = 'attributes' | 'graph';
+
+/** 表示言語に合わせて組み立てる文言（言語を切り替えると表示中の文言も切り替わる） */
+type Localized = (t: Messages) => string;
 
 /** どの選択・どの版の View に対するグラフ取得結果か（古い応答を捨てるためのキー付き） */
 interface GraphResult {
@@ -55,24 +58,38 @@ function isTextInput(target: EventTarget | null): boolean {
 }
 
 export function App() {
+  const { language, setLanguage, t } = useI18n();
   const [file, setFile] = useState<OpenedFile | null>(null);
   const [view, setView] = useState<EditorView | null>(null);
   /** View が更新されるたびに増え、編集フォームを最新の値で作り直すキーに使う */
   const [viewVersion, setViewVersion] = useState(0);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [status, setStatus] = useState('Ready');
-  const [error, setError] = useState<string | null>(null);
+  const [status, setStatusState] = useState<Localized>(() => (m: Messages) => m.ready);
+  const [error, setErrorState] = useState<Localized | null>(null);
+  // 関数を state に入れるため、更新関数として解釈されないよう包んで渡す
+  const setStatus = useCallback((next: Localized) => setStatusState(() => next), []);
+  const setError = useCallback((next: Localized | null) => setErrorState(() => next), []);
+  /** Backend などから届いた、翻訳されないメッセージを表示する */
+  const showError = useCallback((err: unknown) => setError(() => errorMessage(err)), [setError]);
+
+  useEffect(() => {
+    // Tauri 外（ブラウザでの表示確認など）では切り替えられないが、画面の表示には影響しない
+    setMenuLanguage(language).catch(() => {});
+  }, [language]);
   const [detailsTab, setDetailsTab] = useState<DetailsTab>('attributes');
   const [graphResult, setGraphResult] = useState<GraphResult | null>(null);
 
-  const showView = useCallback((next: EditorView) => {
-    setView(next);
-    setViewVersion((version) => version + 1);
-    if (next.focusNodeId) {
-      setSelectedNodeId(next.focusNodeId);
-    }
-    setError(null);
-  }, []);
+  const showView = useCallback(
+    (next: EditorView) => {
+      setView(next);
+      setViewVersion((version) => version + 1);
+      if (next.focusNodeId) {
+        setSelectedNodeId(next.focusNodeId);
+      }
+      setError(null);
+    },
+    [setError],
+  );
 
   /** 編集系の操作を実行する。`null` を返した場合（キャンセル）は何もしない */
   const runEdit = useCallback(
@@ -83,16 +100,16 @@ export function App() {
           showView(next);
         }
       } catch (err) {
-        setError(errorMessage(err));
+        showError(err);
       }
     },
-    [showView],
+    [showView, showError],
   );
 
   const handleOpen = async () => {
     let fileName: string | null = null;
     try {
-      if (file && view?.dirty && !(await confirmDiscardChanges(file.fileName))) {
+      if (file && view?.dirty && !(await confirm(t.discardDialog(file.fileName)))) {
         return;
       }
       const path = await pickNodeSetFile();
@@ -101,7 +118,7 @@ export function App() {
       }
       const name = baseName(path);
       fileName = name;
-      setStatus(`Loading ${name}…`);
+      setStatus((m) => m.loading(name));
       const next = await openNodeSet(path);
       setFile((previous) => ({
         path,
@@ -110,11 +127,13 @@ export function App() {
       }));
       showView(next);
       setSelectedNodeId(null);
-      setStatus(`Loaded ${next.overview.nodes.length} nodes from ${name}`);
+      const count = next.overview.nodes.length;
+      setStatus((m) => m.loaded(count, name));
     } catch (err) {
       const message = errorMessage(err);
-      setError(fileName ? `Failed to open ${fileName}: ${message}` : message);
-      setStatus('Ready');
+      const failedFile = fileName;
+      setError((m) => (failedFile ? m.failedToOpen(failedFile, message) : message));
+      setStatus((m) => m.ready);
     }
   };
 
@@ -137,7 +156,7 @@ export function App() {
         if (!path) {
           return;
         }
-        if (droppedContent.length > 0 && !(await confirmDataLoss(droppedContent))) {
+        if (droppedContent.length > 0 && !(await confirm(t.dataLossDialog(droppedContent)))) {
           return;
         }
         const next = asNewFile ? await saveNodeSetAs(path) : await saveNodeSet();
@@ -145,26 +164,29 @@ export function App() {
         setView(next);
         setFile((previous) => previous && { ...previous, path, fileName: name });
         setError(null);
-        setStatus(`Saved ${name}`);
+        setStatus((m) => m.saved(name));
       } catch (err) {
-        setError(errorMessage(err));
+        showError(err);
       }
     },
-    [file?.path, view?.droppedContent],
+    [file?.path, view?.droppedContent, t, setError, setStatus, showError],
   );
 
-  /** クローズ要求のハンドラは一度だけ登録し、最新の未保存状態はここから読む */
-  const unsavedFileName = useRef<string | null>(null);
+  /** クローズ要求のハンドラは一度だけ登録し、最新の未保存状態と文言はここから読む */
+  const closeGuard = useRef<{ unsavedFileName: string | null; t: Messages }>({
+    unsavedFileName: null,
+    t,
+  });
   useEffect(() => {
-    unsavedFileName.current = canSave && file ? file.fileName : null;
-  }, [canSave, file]);
+    closeGuard.current = { unsavedFileName: canSave && file ? file.fileName : null, t };
+  }, [canSave, file, t]);
 
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     onCloseRequested(async () => {
-      const fileName = unsavedFileName.current;
-      return fileName === null || confirmCloseWithUnsavedChanges(fileName);
+      const { unsavedFileName, t: messages } = closeGuard.current;
+      return unsavedFileName === null || confirm(messages.quitDialog(unsavedFileName));
     }).then(
       (stop) => {
         if (disposed) {
@@ -260,7 +282,7 @@ export function App() {
 
   const handleDelete = (node: UANode) =>
     runEdit(async () =>
-      (await confirmDeletion(nodeLabel(node)))
+      (await confirm(t.deleteDialog(nodeLabel(node))))
         ? applyEdit({ type: 'deleteNode', nodeId: node.nodeId })
         : null,
     );
@@ -270,19 +292,19 @@ export function App() {
       <header className="toolbar">
         <h1>NodeWeaver</h1>
         <button type="button" onClick={handleOpen}>
-          Open NodeSet…
+          {t.openNodeSet}
         </button>
         <button type="button" onClick={() => handleSave(false)} disabled={!canSave}>
-          Save
+          {t.save}
         </button>
         <button type="button" onClick={() => handleSave(true)} disabled={!canSaveAs}>
-          Save As…
+          {t.saveAs}
         </button>
         <button type="button" onClick={handleUndo} disabled={!canUndo}>
-          Undo
+          {t.undo}
         </button>
         <button type="button" onClick={handleRedo} disabled={!canRedo}>
-          Redo
+          {t.redo}
         </button>
         {file && (
           <span className="file-name" data-testid="file-name">
@@ -291,8 +313,8 @@ export function App() {
               <span
                 className="dirty-indicator"
                 role="img"
-                aria-label="Unsaved changes"
-                title="Unsaved changes"
+                aria-label={t.unsavedChanges}
+                title={t.unsavedChanges}
               >
                 ●
               </span>
@@ -300,13 +322,25 @@ export function App() {
           </span>
         )}
         <span className="status" data-testid="status-text">
-          {status}
+          {status(t)}
         </span>
+        <select
+          className="language-select"
+          aria-label={t.language}
+          value={language}
+          onChange={(event) => setLanguage(event.target.value as Language)}
+        >
+          {LANGUAGES.map(({ code, label }) => (
+            <option key={code} value={code}>
+              {label}
+            </option>
+          ))}
+        </select>
       </header>
 
       {error && (
         <div role="alert" className="error-banner">
-          {error}
+          {error(t)}
         </div>
       )}
 
@@ -324,11 +358,11 @@ export function App() {
           <section className="details-pane">
             {selectedNode ? (
               <>
-                <div role="tablist" className="tabs" aria-label="Node views">
+                <div role="tablist" className="tabs" aria-label={t.nodeViews}>
                   {(
                     [
-                      ['attributes', 'Attributes'],
-                      ['graph', 'Graph'],
+                      ['attributes', t.attributesTab],
+                      ['graph', t.graphTab],
                     ] as const
                   ).map(([tab, label]) => (
                     <button
@@ -343,7 +377,7 @@ export function App() {
                   ))}
                 </div>
                 {detailsTab === 'attributes' ? (
-                  <div role="tabpanel" aria-label="Attributes">
+                  <div role="tabpanel" aria-label={t.attributesTab}>
                     <NodeDetails node={selectedNode} />
                     <NodeActions
                       key={`${selectedNode.nodeId}:${viewVersion}`}
@@ -354,16 +388,16 @@ export function App() {
                     />
                   </div>
                 ) : (
-                  <div role="tabpanel" aria-label="Graph" className="graph-panel">
+                  <div role="tabpanel" aria-label={t.graphTab} className="graph-panel">
                     {graphResult?.key !== graphKey ? (
-                      <p className="placeholder">Loading graph…</p>
+                      <p className="placeholder">{t.loadingGraph}</p>
                     ) : graphResult.graph ? (
                       <ReferenceGraphView
                         graph={graphResult.graph}
                         onSelectNode={setSelectedNodeId}
                       />
                     ) : (
-                      <p className="error-text">Failed to load graph: {graphResult.error}</p>
+                      <p className="error-text">{t.failedToLoadGraph(graphResult.error ?? '')}</p>
                     )}
                   </div>
                 )}
@@ -375,16 +409,16 @@ export function App() {
         </main>
       ) : (
         <main className="empty-state">
-          <p>Open a NodeSet2.xml file to get started</p>
+          <p>{t.emptyState}</p>
         </main>
       )}
 
       {issues.length > 0 && (
-        <section className="issues-pane" aria-label={`Validation issues (${issues.length})`}>
-          <h2>Validation issues ({issues.length})</h2>
+        <section className="issues-pane" aria-label={t.validationIssues(issues.length)}>
+          <h2>{t.validationIssues(issues.length)}</h2>
           <ul>
             {issues.map((issue, i) => (
-              <li key={i}>{issue.message}</li>
+              <li key={i}>{t.issue(issue)}</li>
             ))}
           </ul>
         </section>

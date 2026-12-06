@@ -1,4 +1,5 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
+import { renderInEnglish, renderInJapanese } from './i18n';
 import { describe, it, expect, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { Edge, Node } from '@xyflow/react';
@@ -35,7 +36,7 @@ vi.mock('@xyflow/react', async (importOriginal) => ({
 
 describe('ReferenceGraphView', () => {
   it('renders laid-out nodes and edges with background and controls', () => {
-    render(<ReferenceGraphView graph={sampleGraph} onSelectNode={vi.fn()} />);
+    renderInEnglish(<ReferenceGraphView graph={sampleGraph} onSelectNode={vi.fn()} />);
 
     expect(screen.getByRole('figure', { name: 'Reference graph' })).toBeInTheDocument();
     expect(screen.getByTestId('flow')).toHaveAttribute('data-fit-view', 'true');
@@ -47,7 +48,7 @@ describe('ReferenceGraphView', () => {
 
   it('selects nodes of the NodeSet when clicked', () => {
     const onSelectNode = vi.fn();
-    render(<ReferenceGraphView graph={sampleGraph} onSelectNode={onSelectNode} />);
+    renderInEnglish(<ReferenceGraphView graph={sampleGraph} onSelectNode={onSelectNode} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Temperature' }));
     expect(onSelectNode).toHaveBeenCalledWith('ns=1;i=1002');
@@ -55,9 +56,14 @@ describe('ReferenceGraphView', () => {
 
   it('ignores clicks on external nodes', () => {
     const onSelectNode = vi.fn();
-    render(<ReferenceGraphView graph={sampleGraph} onSelectNode={onSelectNode} />);
+    renderInEnglish(<ReferenceGraphView graph={sampleGraph} onSelectNode={onSelectNode} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Objects' }));
     expect(onSelectNode).not.toHaveBeenCalled();
+  });
+
+  it('labels the figure in Japanese', () => {
+    renderInJapanese(<ReferenceGraphView graph={sampleGraph} onSelectNode={vi.fn()} />);
+    expect(screen.getByRole('figure', { name: '参照関係図' })).toBeInTheDocument();
   });
 });
