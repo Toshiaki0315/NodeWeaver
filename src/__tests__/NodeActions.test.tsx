@@ -1,0 +1,117 @@
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { NodeActions } from '../components/NodeActions';
+import { sampleOverview } from './fixtures';
+import type { UANode } from '../types/nodeset';
+
+const temperature = sampleOverview.nodes[1];
+
+function renderActions(node: UANode = temperature) {
+  const handlers = { onUpdate: vi.fn(), onAddChild: vi.fn(), onDelete: vi.fn() };
+  render(<NodeActions node={node} {...handlers} />);
+  return handlers;
+}
+
+function change(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+describe('NodeActions', () => {
+  it('prefills the edit form with the current attributes', () => {
+    renderActions();
+    expect(screen.getByLabelText('BrowseName')).toHaveValue('1:Temperature');
+    expect(screen.getByLabelText('DisplayName')).toHaveValue('Temperature');
+    expect(screen.getByLabelText('Locale')).toHaveValue('en');
+    expect(screen.getByLabelText('Description')).toHaveValue('Current temperature');
+  });
+
+  it('submits edited attributes', () => {
+    const { onUpdate } = renderActions();
+    change('BrowseName', '1:Temp');
+    change('DisplayName', '温度');
+    change('Locale', 'ja');
+    change('Description', 'Measured');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(onUpdate).toHaveBeenCalledWith({
+      browseName: '1:Temp',
+      displayName: { text: '温度', locale: 'ja' },
+      description: { text: 'Measured' },
+    });
+  });
+
+  it('omits empty locale and description', () => {
+    const { onUpdate } = renderActions();
+    change('Locale', ' ');
+    change('Description', '  ');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(onUpdate).toHaveBeenCalledWith({
+      browseName: '1:Temperature',
+      displayName: { text: 'Temperature' },
+    });
+  });
+
+  it('keeps the locale of an existing description', () => {
+    const { onUpdate } = renderActions({
+      ...temperature,
+      description: { locale: 'de', text: 'Temperatur' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ description: { locale: 'de', text: 'Temperatur' } }),
+    );
+  });
+
+  it('disables saving when the BrowseName has no name part', () => {
+    const { onUpdate } = renderActions();
+    change('BrowseName', '1:');
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    fireEvent.submit(screen.getByRole('button', { name: 'Apply' }));
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('adds a child with the parent namespace prefilled', () => {
+    const { onAddChild } = renderActions();
+    const name = screen.getByLabelText('Child BrowseName');
+    expect(name).toHaveValue('1:');
+    expect(screen.getByRole('button', { name: 'Add child' })).toBeDisabled();
+    fireEvent.submit(screen.getByRole('button', { name: 'Add child' }));
+    expect(onAddChild).not.toHaveBeenCalled();
+
+    change('Child BrowseName', '1:Unit');
+    fireEvent.change(screen.getByLabelText('NodeClass'), { target: { value: 'Object' } });
+    fireEvent.change(screen.getByLabelText('ReferenceType'), { target: { value: 'HasProperty' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add child' }));
+
+    expect(onAddChild).toHaveBeenCalledWith({
+      nodeClass: 'Object',
+      browseName: '1:Unit',
+      referenceType: 'HasProperty',
+    });
+    // 追加後は名前欄が名前空間プレフィックスに戻る
+    expect(name).toHaveValue('1:');
+  });
+
+  it('uses Variable and HasComponent as the default child kind', () => {
+    const { onAddChild } = renderActions();
+    change('Child BrowseName', '1:Speed');
+    fireEvent.click(screen.getByRole('button', { name: 'Add child' }));
+    expect(onAddChild).toHaveBeenCalledWith({
+      nodeClass: 'Variable',
+      browseName: '1:Speed',
+      referenceType: 'HasComponent',
+    });
+  });
+
+  it('leaves the child name empty for namespace 0 parents', () => {
+    renderActions({ ...temperature, browseName: 'Objects' });
+    expect(screen.getByLabelText('Child BrowseName')).toHaveValue('');
+  });
+
+  it('requests deletion', () => {
+    const { onDelete } = renderActions();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete node' }));
+    expect(onDelete).toHaveBeenCalled();
+  });
+});

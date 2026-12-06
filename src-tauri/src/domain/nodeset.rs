@@ -1,0 +1,85 @@
+//! NodeSet（NodeSet2.xml 1 ファイル分の情報モデル）
+
+use serde::{Deserialize, Serialize};
+
+use super::{DomainError, NodeId, UANode};
+
+/// `<Aliases>` 内の `<Alias Alias="...">NodeId</Alias>`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alias {
+    pub alias: String,
+    pub node_id: NodeId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeSet {
+    pub namespace_uris: Vec<String>,
+    pub aliases: Vec<Alias>,
+    pub nodes: Vec<UANode>,
+}
+
+impl NodeSet {
+    /// Alias 名なら対応する NodeId を、そうでなければ NodeId 文字列としてパースした結果を返す
+    pub fn resolve_node_id(&self, raw: &str) -> Result<NodeId, DomainError> {
+        let key = raw.trim();
+        match self.aliases.iter().find(|a| a.alias == key) {
+            Some(alias) => Ok(alias.node_id.clone()),
+            None => NodeId::parse(raw),
+        }
+    }
+
+    pub fn find_node(&self, node_id: &NodeId) -> Option<&UANode> {
+        self.nodes.iter().find(|n| n.node_id() == node_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{NodeBase, QualifiedName, UAObject};
+
+    fn nodeset() -> NodeSet {
+        NodeSet {
+            namespace_uris: vec!["urn:test".into()],
+            aliases: vec![Alias {
+                alias: "HasComponent".into(),
+                node_id: NodeId::numeric(0, 47),
+            }],
+            nodes: vec![UANode::Object(UAObject {
+                base: NodeBase::new(NodeId::numeric(1, 1), QualifiedName::new(1, "A")),
+                parent_node_id: None,
+                event_notifier: 0,
+            })],
+        }
+    }
+
+    #[test]
+    fn resolves_alias_before_parsing_node_id() {
+        let set = nodeset();
+        assert_eq!(
+            set.resolve_node_id("HasComponent").unwrap(),
+            NodeId::numeric(0, 47)
+        );
+        assert_eq!(
+            set.resolve_node_id(" ns=1;i=5 ").unwrap(),
+            NodeId::numeric(1, 5)
+        );
+        assert_eq!(
+            set.resolve_node_id("Unknown"),
+            Err(DomainError::InvalidNodeId("Unknown".into()))
+        );
+    }
+
+    #[test]
+    fn finds_node_by_id() {
+        let set = nodeset();
+        assert_eq!(
+            set.find_node(&NodeId::numeric(1, 1))
+                .map(|n| n.base().browse_name.name.as_str()),
+            Some("A")
+        );
+        assert!(set.find_node(&NodeId::numeric(1, 2)).is_none());
+    }
+}

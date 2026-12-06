@@ -1,0 +1,285 @@
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+  font-size: 14px;
+  color: #1f2933;
+  background: #f5f7fa;
+  color-scheme: light dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  border-bottom: 1px solid #d9e2ec;
+  background: #ffffff;
+}
+
+.toolbar h1 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.file-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: #243b53;
+}
+
+.dirty-indicator {
+  color: #d9822b;
+  font-size: 10px;
+}
+
+.status {
+  margin-left: auto;
+  color: #627d98;
+}
+
+.error-banner {
+  padding: 8px 16px;
+  background: #ffe3e3;
+  color: #8a1c1c;
+}
+
+.empty-state {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: #627d98;
+}
+
+.workspace {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) 2fr;
+  min-height: 0;
+}
+
+.tree-pane,
+.details-pane {
+  overflow: auto;
+  padding: 8px;
+}
+
+.tree-pane {
+  border-right: 1px solid #d9e2ec;
+  background: #ffffff;
+}
+
+.node-tree,
+.node-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+}
+
+.tree-toggle {
+  width: 20px;
+  flex: none;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: #627d98;
+}
+
+.tree-label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  border: none;
+  background: none;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.tree-label:hover {
+  background: #e4ecf7;
+}
+
+[role='treeitem'][aria-selected='true'] > .tree-row > .tree-label {
+  background: #2f6fbf;
+  color: #ffffff;
+}
+
+.node-class {
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #d9e2ec;
+  color: #334e68;
+}
+
+.node-details dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+}
+
+.node-details dt {
+  font-weight: 600;
+  color: #486581;
+}
+
+.node-details dd {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.node-details table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.node-details th,
+.node-details td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid #d9e2ec;
+}
+
+.placeholder {
+  color: #829ab1;
+}
+
+.issues-pane {
+  max-height: 25vh;
+  overflow: auto;
+  padding: 8px 16px;
+  border-top: 1px solid #d9e2ec;
+  background: #fffbea;
+}
+
+.issues-pane h2 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.toolbar button:disabled {
+  opacity: 0.4;
+}
+
+.node-actions {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid #d9e2ec;
+}
+
+.node-actions form {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 360px);
+  gap: 6px 12px;
+  align-items: center;
+}
+
+.node-actions h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+}
+
+.node-actions label {
+  color: #486581;
+}
+
+.node-actions button[type='submit'] {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.node-actions .danger {
+  justify-self: start;
+  color: #b42318;
+}
+
+.details-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #d9e2ec;
+}
+
+.tabs [role='tab'] {
+  border: none;
+  background: none;
+  padding: 6px 12px;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  color: #627d98;
+}
+
+.tabs [role='tab'][aria-selected='true'] {
+  border-bottom-color: #2f6fbf;
+  color: #1f2933;
+  font-weight: 600;
+}
+
+.graph-panel {
+  flex: 1;
+  min-height: 420px;
+  display: flex;
+}
+
+.graph-view {
+  flex: 1;
+  border: 1px solid #d9e2ec;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.react-flow__node.graph-node {
+  width: auto;
+  min-width: 140px;
+  font-size: 12px;
+  border-color: #9fb3c8;
+  cursor: pointer;
+}
+
+.react-flow__node.graph-node.center {
+  border: 2px solid #2f6fbf;
+  font-weight: 600;
+}
+
+.react-flow__node.graph-node.external {
+  border-style: dashed;
+  color: #627d98;
+  cursor: default;
+}
+
+.error-text {
+  color: #b42318;
+}

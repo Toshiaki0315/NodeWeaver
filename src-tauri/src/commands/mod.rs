@@ -1,0 +1,479 @@
+//! Tauri IPC コマンド（入力の受け取りと Domain / XML 層の呼び出しのみを行う薄い層）
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use serde::{Serialize, Serializer};
+use tauri::State;
+use thiserror::Error;
+
+use crate::domain::{
+    reference_graph, Edit, EditError, EditorView, NodeId, NodeSetEditor, ReferenceGraph,
+};
+use crate::xml::{read_nodeset_with_report, write_nodeset, XmlError};
+
+/// Frontend へはメッセージ文字列として渡すコマンドエラー
+#[derive(Debug, Error)]
+pub enum CommandError {
+    #[error("Failed to read {path}: {message}")]
+    Io { path: String, message: String },
+    #[error("Failed to write {path}: {message}")]
+    Write { path: String, message: String },
+    #[error(transparent)]
+    Xml(#[from] XmlError),
+    #[error("No NodeSet is open")]
+    NoDocument,
+    #[error(transparent)]
+    Edit(#[from] EditError),
+    #[error("Node {0} was not found")]
+    NodeNotFound(NodeId),
+}
+
+impl Serialize for CommandError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// 開いているドキュメント（エディタと保存先）
+#[derive(Debug)]
+struct Document {
+    editor: NodeSetEditor,
+    path: PathBuf,
+}
+
+/// アプリ全体で共有する状態（現在開いている NodeSet のエディタ）
+#[derive(Debug, Default)]
+pub struct AppState {
+    document: Mutex<Option<Document>>,
+}
+
+impl AppState {
+    /// NodeSet2.xml を開いて編集対象にする。失敗時は現在のドキュメントを維持する
+    pub fn open(&self, path: String) -> Result<EditorView, CommandError> {
+        let xml = std::fs::read_to_string(&path).map_err(|err| CommandError::Io {
+            message: err.to_string(),
+            path: path.clone(),
+        })?;
+        let (set, report) = read_nodeset_with_report(&xml)?;
+        let editor = NodeSetEditor::new(set).with_dropped_content(report.dropped);
+        let view = EditorView::new(&editor, None);
+        *self.lock() = Some(Document {
+            editor,
+            path: PathBuf::from(path),
+        });
+        Ok(view)
+    }
+
+    pub fn apply(&self, edit: Edit) -> Result<EditorView, CommandError> {
+        self.with_editor(|editor| {
+            let focus = editor.apply(edit)?;
+            Ok(EditorView::new(editor, focus))
+        })
+    }
+
+    pub fn undo(&self) -> Result<EditorView, CommandError> {
+        self.with_editor(|editor| {
+            editor.undo()?;
+            Ok(EditorView::new(editor, None))
+        })
+    }
+
+    pub fn redo(&self) -> Result<EditorView, CommandError> {
+        self.with_editor(|editor| {
+            editor.redo()?;
+            Ok(EditorView::new(editor, None))
+        })
+    }
+
+    /// 開いているファイルへ上書き保存する
+    pub fn save(&self) -> Result<EditorView, CommandError> {
+        self.with_document(|document| {
+            let path = document.path.clone();
+            Self::write(document, path)
+        })
+    }
+
+    /// 指定したパスへ保存し、以後の保存先をそのパスにする
+    pub fn save_as(&self, path: String) -> Result<EditorView, CommandError> {
+        self.with_document(|document| Self::write(document, PathBuf::from(path)))
+    }
+
+    /// 書き込みに成功したときだけ保存先と保存済み状態を更新する
+    fn write(document: &mut Document, path: PathBuf) -> Result<EditorView, CommandError> {
+        let xml = write_nodeset(document.editor.set());
+        write_atomically(&path, &xml).map_err(|err| CommandError::Write {
+            path: path.to_string_lossy().into_owned(),
+            message: err.to_string(),
+        })?;
+        document.path = path;
+        document.editor.mark_saved();
+        Ok(EditorView::new(&document.editor, None))
+    }
+
+    /// 指定ノードを中心とした参照関係グラフ
+    pub fn reference_graph(&self, node_id: NodeId) -> Result<ReferenceGraph, CommandError> {
+        self.with_editor(|editor| {
+            reference_graph(editor.set(), &node_id).ok_or(CommandError::NodeNotFound(node_id))
+        })
+    }
+
+    /// 編集中にパニックしても状態自体は一貫しているため、ポイズンは無視して使い続ける
+    fn lock(&self) -> MutexGuard<'_, Option<Document>> {
+        self.document.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn with_document<T>(
+        &self,
+        f: impl FnOnce(&mut Document) -> Result<T, CommandError>,
+    ) -> Result<T, CommandError> {
+        let mut guard = self.lock();
+        let document = guard.as_mut().ok_or(CommandError::NoDocument)?;
+        f(document)
+    }
+
+    fn with_editor<T>(
+        &self,
+        f: impl FnOnce(&mut NodeSetEditor) -> Result<T, CommandError>,
+    ) -> Result<T, CommandError> {
+        self.with_document(|document| f(&mut document.editor))
+    }
+}
+
+/// 同じディレクトリの一時ファイルへ書いてから置き換え、途中で失敗しても既存のファイルを壊さない
+fn write_atomically(path: &Path, contents: &str) -> std::io::Result<()> {
+    let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temp = path.with_file_name(format!(".{file_name}.nodeweaver-tmp"));
+    let result = (|| {
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+        if let Ok(metadata) = std::fs::metadata(path) {
+            std::fs::set_permissions(&temp, metadata.permissions())?;
+        }
+        std::fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+#[tauri::command]
+pub fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+/// NodeSet2.xml を開き、ノード一覧・ツリー・バリデーション結果を返す
+#[tauri::command(async)]
+pub fn open_nodeset(state: State<'_, AppState>, path: String) -> Result<EditorView, CommandError> {
+    state.open(path)
+}
+
+#[tauri::command]
+pub fn apply_edit(state: State<'_, AppState>, edit: Edit) -> Result<EditorView, CommandError> {
+    state.apply(edit)
+}
+
+#[tauri::command]
+pub fn undo(state: State<'_, AppState>) -> Result<EditorView, CommandError> {
+    state.undo()
+}
+
+#[tauri::command]
+pub fn redo(state: State<'_, AppState>) -> Result<EditorView, CommandError> {
+    state.redo()
+}
+
+#[tauri::command(async)]
+pub fn save_nodeset(state: State<'_, AppState>) -> Result<EditorView, CommandError> {
+    state.save()
+}
+
+#[tauri::command(async)]
+pub fn save_nodeset_as(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<EditorView, CommandError> {
+    state.save_as(path)
+}
+
+#[tauri::command]
+pub fn get_reference_graph(
+    state: State<'_, AppState>,
+    node_id: NodeId,
+) -> Result<ReferenceGraph, CommandError> {
+    state.reference_graph(node_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn fixture(name: &str) -> String {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name)
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    #[test]
+    fn test_get_app_version() {
+        let version = get_app_version();
+        assert_eq!(version, "0.1.0");
+    }
+
+    fn opened() -> AppState {
+        let state = AppState::default();
+        state.open(fixture("minimal_nodeset2.xml")).unwrap();
+        state
+    }
+
+    fn add_object(name: &str) -> Edit {
+        serde_json::from_value(serde_json::json!({
+            "type": "addNode", "nodeClass": "Object", "browseName": name
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn open_returns_view_of_file() {
+        let state = AppState::default();
+        let view = state.open(fixture("minimal_nodeset2.xml")).unwrap();
+        assert_eq!(view.overview.nodes.len(), 2);
+        assert_eq!(view.overview.tree.len(), 1);
+        assert!(view.overview.issues.is_empty());
+        assert!(!view.can_undo && !view.can_redo);
+        assert_eq!(view.focus_node_id, None);
+    }
+
+    #[test]
+    fn open_reports_missing_file() {
+        let path = fixture("does_not_exist.xml");
+        let err = AppState::default().open(path.clone()).unwrap_err();
+        assert!(matches!(err, CommandError::Io { .. }));
+        assert!(
+            err.to_string()
+                .starts_with(&format!("Failed to read {path}: ")),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn open_reports_invalid_xml_as_message() {
+        let path =
+            std::env::temp_dir().join(format!("nodeweaver-invalid-{}.xml", std::process::id()));
+        std::fs::write(&path, "<NotANodeSet/>").unwrap();
+        let err = AppState::default()
+            .open(path.to_string_lossy().into_owned())
+            .unwrap_err();
+        std::fs::remove_file(&path).unwrap();
+
+        assert!(matches!(
+            err,
+            CommandError::Xml(XmlError::UnexpectedRoot(_))
+        ));
+        assert_eq!(
+            serde_json::to_value(&err).unwrap(),
+            serde_json::json!("Root element must be UANodeSet, found NotANodeSet")
+        );
+    }
+
+    #[test]
+    fn editing_requires_an_open_document() {
+        let state = AppState::default();
+        for result in [state.apply(add_object("1:A")), state.undo(), state.redo()] {
+            let err = result.unwrap_err();
+            assert!(matches!(err, CommandError::NoDocument));
+            assert_eq!(err.to_string(), "No NodeSet is open");
+        }
+    }
+
+    #[test]
+    fn apply_undo_redo_update_the_open_document() {
+        let state = opened();
+        let view = state.apply(add_object("1:Motor")).unwrap();
+        assert_eq!(view.overview.nodes.len(), 3);
+        assert_eq!(view.focus_node_id.unwrap().to_string(), "ns=1;i=1003");
+        assert!(view.can_undo);
+
+        let view = state.undo().unwrap();
+        assert_eq!(view.overview.nodes.len(), 2);
+        assert!(view.can_redo);
+        assert_eq!(view.focus_node_id, None);
+
+        let view = state.redo().unwrap();
+        assert_eq!(view.overview.nodes.len(), 3);
+        assert!(!view.can_redo);
+    }
+
+    #[test]
+    fn edit_errors_are_reported_as_messages() {
+        let state = opened();
+        let err = state.redo().unwrap_err();
+        assert!(matches!(err, CommandError::Edit(EditError::NothingToRedo)));
+        assert_eq!(serde_json::to_value(&err).unwrap(), "Nothing to redo");
+    }
+
+    #[test]
+    fn failed_open_keeps_the_current_document() {
+        let state = opened();
+        state.apply(add_object("1:Motor")).unwrap();
+        assert!(state.open(fixture("does_not_exist.xml")).is_err());
+        let view = state.undo().unwrap();
+        assert_eq!(view.overview.nodes.len(), 2);
+    }
+
+    #[test]
+    fn reopening_resets_history() {
+        let state = opened();
+        state.apply(add_object("1:Motor")).unwrap();
+        let view = state.open(fixture("minimal_nodeset2.xml")).unwrap();
+        assert!(!view.can_undo);
+        assert!(matches!(
+            state.undo(),
+            Err(CommandError::Edit(EditError::NothingToUndo))
+        ));
+    }
+
+    /// テストごとに独立した一時ディレクトリ
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("nodeweaver-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn copy_fixture_to(dir: &std::path::Path) -> String {
+        let path = dir.join("model.xml");
+        std::fs::copy(fixture("minimal_nodeset2.xml"), &path).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    fn node_count_in(path: &str) -> usize {
+        crate::xml::read_nodeset(&std::fs::read_to_string(path).unwrap())
+            .unwrap()
+            .nodes
+            .len()
+    }
+
+    #[test]
+    fn save_writes_edits_back_to_the_opened_file() {
+        let dir = scratch_dir("save");
+        let path = copy_fixture_to(&dir);
+        let state = AppState::default();
+        assert!(!state.open(path.clone()).unwrap().dirty);
+
+        assert!(state.apply(add_object("1:Motor")).unwrap().dirty);
+        let view = state.save().unwrap();
+        assert!(!view.dirty);
+        assert!(view.can_undo, "saving keeps the undo history");
+        assert_eq!(node_count_in(&path), 3);
+
+        let leftovers: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+        assert_eq!(leftovers.len(), 1, "no temporary file is left behind");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_as_changes_where_later_saves_go() {
+        let dir = scratch_dir("save-as");
+        let original = copy_fixture_to(&dir);
+        let copy = dir.join("copy.xml").to_string_lossy().into_owned();
+        let state = AppState::default();
+        state.open(original.clone()).unwrap();
+
+        state.apply(add_object("1:Motor")).unwrap();
+        assert!(!state.save_as(copy.clone()).unwrap().dirty);
+        state.apply(add_object("1:Pump")).unwrap();
+        state.save().unwrap();
+
+        assert_eq!(node_count_in(&original), 2, "the original is untouched");
+        assert_eq!(node_count_in(&copy), 4);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn saving_requires_an_open_document() {
+        let state = AppState::default();
+        for result in [state.save(), state.save_as("/tmp/unused.xml".into())] {
+            assert!(matches!(result, Err(CommandError::NoDocument)));
+        }
+    }
+
+    #[test]
+    fn failed_save_keeps_the_document_and_its_path() {
+        let dir = scratch_dir("save-fail");
+        let path = copy_fixture_to(&dir);
+        let state = AppState::default();
+        state.open(path.clone()).unwrap();
+        state.apply(add_object("1:Motor")).unwrap();
+
+        let missing = dir
+            .join("no-such-dir/out.xml")
+            .to_string_lossy()
+            .into_owned();
+        let err = state.save_as(missing.clone()).unwrap_err();
+        assert!(matches!(err, CommandError::Write { .. }));
+        assert!(
+            err.to_string()
+                .starts_with(&format!("Failed to write {missing}: ")),
+            "{err}"
+        );
+
+        let view = state.save().unwrap();
+        assert!(!view.dirty);
+        assert_eq!(
+            node_count_in(&path),
+            3,
+            "later saves still go to the opened file"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn open_reports_content_that_cannot_be_kept_until_saved() {
+        let dir = scratch_dir("dropped");
+        let path = dir.join("model.xml");
+        let xml = std::fs::read_to_string(fixture("minimal_nodeset2.xml"))
+            .unwrap()
+            .replace(
+                "</UANodeSet>",
+                "<Extensions><Vendor/></Extensions></UANodeSet>",
+            );
+        std::fs::write(&path, xml).unwrap();
+        let path = path.to_string_lossy().into_owned();
+
+        let state = AppState::default();
+        let view = state.open(path).unwrap();
+        assert_eq!(view.dropped_content, vec!["Extensions".to_string()]);
+        assert!(!view.dirty);
+
+        let view = state.save().unwrap();
+        assert!(view.dropped_content.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn reference_graph_of_open_document() {
+        let state = AppState::default();
+        assert!(matches!(
+            state.reference_graph(NodeId::numeric(1, 1001)),
+            Err(CommandError::NoDocument)
+        ));
+
+        state.open(fixture("minimal_nodeset2.xml")).unwrap();
+        let graph = state.reference_graph(NodeId::numeric(1, 1001)).unwrap();
+        assert_eq!(graph.nodes[0].label, "SampleDevice");
+        assert_eq!(graph.edges.len(), 3);
+
+        let missing = NodeId::numeric(1, 9);
+        let err = state.reference_graph(missing).unwrap_err();
+        assert!(matches!(err, CommandError::NodeNotFound(_)));
+        assert_eq!(err.to_string(), "Node ns=1;i=9 was not found");
+    }
+}

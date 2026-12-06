@@ -1,0 +1,23 @@
+# TASKS.md - NodeWeaver 開発タスク一覧
+
+## Phase 1: 環境確認とベースライン構築
+- [x] `npm install` および `npm run test:coverage` が成功することを確認する
+- [x] `cd src-tauri && cargo llvm-cov --workspace --fail-under-lines 90` が成功することを確認する
+- [x] `npm run tauri dev` で初期ウィンドウが起動することを確認する
+
+## Phase 2: OPC UA ドメインモデル & NodeSet2.xml パーサ (Rust)
+- [x] `NodeId`（NamespaceIndex + Identifier: Numeric / String / Guid / Opaque）の文字列表現パース・フォーマットを TDD で実装する
+- [x] `UANode` 共通属性（NodeId, BrowseName, DisplayName, Description, References）と各種ノード型（`UAObject`, `UAVariable`, `UAMethod`, `UAObjectType`, `UAVariableType`, `UADataType`, `UAReferenceType`）のドメインモデルを定義する
+- [x] `src-tauri/tests/fixtures/minimal_nodeset2.xml` を用いて、`quick-xml` による `NodeSet2.xml` デシリアライズ（読み込み）を TDD で実装する
+- [x] ドメインモデルから `NodeSet2.xml` 形式へのシリアライズ（書き出し）を TDD で実装する
+- [x] 基本バリデーション（重複 NodeId 検出、存在しない Reference 先の検出）を TDD で実装する
+
+## Phase 3: Tauri IPC 連携 & 最小 UI (Rust + TypeScript)
+- [x] `src-tauri/src/commands/` に XML ファイルを開いてモデル概要・ノード一覧を返すコマンドを実装する
+- [x] Frontend にファイル選択ダイアログ連携とノード一覧ツリー表示を TDD で実装する
+- [x] ノード選択時に右ペインへ属性（NodeId, BrowseName, DisplayName, References）を表示するコンポーネントを TDD で実装する
+
+## Phase 4: モデル編集・グラフ可視化
+- [x] ノードの追加・編集・削除コマンドと Undo/Redo 機能を実装する
+- [x] `React Flow` 等を用いたリファレンス関係図の可視化を実装する
+- [x] `NodeSet2.xml` の保存機能を実装する

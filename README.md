@@ -1,0 +1,28 @@
+# NodeWeaver
+
+OPC UA 情報モデル（`NodeSet2.xml`）の設計・可視化・編集を行う macOS（Apple Silicon）向けデスクトップアプリケーション。
+
+## 技術スタック
+- **Tauri v2** (Rust + TypeScript / React / Vite)
+- **TDD & カバレッジ 90% 以上**: `cargo-llvm-cov` (Rust) / `Vitest` (TypeScript)
+
+## セットアップ
+```bash
+# 依存関係のインストール
+npm install
+
+# Rust カバレッジ計測ツールのインストール（未導入の場合）
+cargo install cargo-llvm-cov
+```
+
+## 開発・テストコマンド
+```bash
+# アプリ起動 (開発モード)
+npm run tauri dev
+
+# Frontend テスト & カバレッジ (90%以上必須)
+npm run test:coverage
+
+# Rust テスト & カバレッジ (90%以上必須)
+cd src-tauri && cargo llvm-cov --workspace --fail-under-lines 90
+```

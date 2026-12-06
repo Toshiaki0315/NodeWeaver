@@ -1,0 +1,725 @@
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import App from '../App';
+import {
+  applyEdit,
+  confirmDataLoss,
+  confirmCloseWithUnsavedChanges,
+  confirmDeletion,
+  confirmDiscardChanges,
+  getReferenceGraph,
+  onCloseRequested,
+  openNodeSet,
+  pickNodeSetFile,
+  pickSavePath,
+  redo,
+  saveNodeSet,
+  saveNodeSetAs,
+  undo,
+} from '../services/tauriClient';
+import { sampleGraph, sampleOverview, sampleView } from './fixtures';
+import type { EditorView, ReferenceGraph, UANode } from '../types/nodeset';
+
+vi.mock('../services/tauriClient', () => ({
+  openNodeSet: vi.fn(),
+  pickNodeSetFile: vi.fn(),
+  applyEdit: vi.fn(),
+  undo: vi.fn(),
+  redo: vi.fn(),
+  confirmDeletion: vi.fn(),
+  getReferenceGraph: vi.fn(),
+  saveNodeSet: vi.fn(),
+  saveNodeSetAs: vi.fn(),
+  pickSavePath: vi.fn(),
+  confirmDataLoss: vi.fn(),
+  confirmDiscardChanges: vi.fn(),
+  confirmCloseWithUnsavedChanges: vi.fn(),
+  onCloseRequested: vi.fn(),
+}));
+
+vi.mock('../components/ReferenceGraphView', () => ({
+  ReferenceGraphView: ({
+    graph,
+    onSelectNode,
+  }: {
+    graph: ReferenceGraph;
+    onSelectNode: (nodeId: string) => void;
+  }) => (
+    <div data-testid="graph">
+      {graph.nodes.map((node) => (
+        <button key={node.nodeId} type="button" onClick={() => onSelectNode(node.nodeId)}>
+          {`Graph ${node.label}`}
+        </button>
+      ))}
+    </div>
+  ),
+}));
+
+const pickMock = vi.mocked(pickNodeSetFile);
+const openMock = vi.mocked(openNodeSet);
+const applyMock = vi.mocked(applyEdit);
+const undoMock = vi.mocked(undo);
+const redoMock = vi.mocked(redo);
+const confirmMock = vi.mocked(confirmDeletion);
+const graphMock = vi.mocked(getReferenceGraph);
+const saveMock = vi.mocked(saveNodeSet);
+const saveAsMock = vi.mocked(saveNodeSetAs);
+const pickSaveMock = vi.mocked(pickSavePath);
+const dataLossMock = vi.mocked(confirmDataLoss);
+const discardMock = vi.mocked(confirmDiscardChanges);
+const onCloseMock = vi.mocked(onCloseRequested);
+const closeConfirmMock = vi.mocked(confirmCloseWithUnsavedChanges);
+const unlistenClose = vi.fn();
+
+/** App が登録したウィンドウクローズ要求のハンドラ */
+function closeHandler(): () => Promise<boolean> {
+  expect(onCloseMock).toHaveBeenCalledTimes(1);
+  return onCloseMock.mock.calls[0][0];
+}
+
+/** ファイルを開き、属性を編集して未保存の状態にする */
+/** 開いたままのファイルを編集して未保存の状態にする */
+async function openAndEditAgain() {
+  applyMock.mockResolvedValueOnce({
+    ...sampleView,
+    canUndo: true,
+    dirty: true,
+  });
+  select('SampleDevice');
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  await screen.findByLabelText('Unsaved changes');
+}
+
+async function openAndEdit(opened: EditorView = sampleView) {
+  await openFile('/models/model.xml', opened);
+  applyMock.mockResolvedValueOnce({ ...opened, canUndo: true, dirty: true });
+  select('SampleDevice');
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  await screen.findByLabelText('Unsaved changes');
+}
+
+function viewWith(nodes: UANode[], extra: Partial<EditorView> = {}): EditorView {
+  return { ...sampleView, overview: { ...sampleOverview, nodes }, ...extra };
+}
+
+/** sampleOverview から最後のノード（Reset, index 3）を削除した状態 */
+function viewWithoutReset(extra: Partial<EditorView> = {}): EditorView {
+  return {
+    ...sampleView,
+    overview: {
+      ...sampleOverview,
+      nodes: sampleOverview.nodes.slice(0, 3),
+      tree: sampleOverview.tree.slice(0, 1),
+    },
+    ...extra,
+  };
+}
+
+async function openFile(path = '/models/model.xml', view: EditorView = sampleView) {
+  pickMock.mockResolvedValueOnce(path);
+  openMock.mockResolvedValueOnce(view);
+  fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+  await screen.findByRole('tree', { name: 'Nodes' });
+}
+
+function select(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: `Select ${name}` }));
+}
+
+function detailsHeading() {
+  return screen.getByRole('heading', { level: 2 });
+}
+
+describe('App', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    onCloseMock.mockResolvedValue(unlistenClose);
+  });
+
+  it('renders the title and an empty state', () => {
+    render(<App />);
+    expect(screen.getByRole('heading', { name: 'NodeWeaver' })).toBeInTheDocument();
+    expect(screen.getByText('Open a NodeSet2.xml file to get started')).toBeInTheDocument();
+    expect(screen.getByTestId('status-text')).toHaveTextContent('Ready');
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Redo' })).toBeDisabled();
+  });
+
+  it('opens the picked file and shows its node tree', async () => {
+    render(<App />);
+    await openFile();
+
+    expect(openMock).toHaveBeenCalledWith('/models/model.xml');
+    expect(screen.getByRole('treeitem', { name: 'SampleDevice' })).toBeInTheDocument();
+    expect(screen.getByTestId('status-text')).toHaveTextContent('Loaded 4 nodes from model.xml');
+    expect(screen.getByText('Select a node to see its attributes')).toBeInTheDocument();
+  });
+
+  it('does nothing when the dialog is cancelled', async () => {
+    pickMock.mockResolvedValueOnce(null);
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+
+    await waitFor(() => expect(pickMock).toHaveBeenCalled());
+    expect(openMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('status-text')).toHaveTextContent('Ready');
+  });
+
+  it('shows the backend error message when opening fails', async () => {
+    pickMock.mockResolvedValueOnce('/models/bad.xml');
+    openMock.mockRejectedValueOnce('Root element must be UANodeSet, found Foo');
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to open bad.xml: Root element must be UANodeSet, found Foo',
+    );
+  });
+
+  it('shows the message of an Error thrown by the client', async () => {
+    pickMock.mockRejectedValueOnce(new Error('dialog unavailable'));
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('dialog unavailable');
+  });
+
+  it('shows attributes and actions of the selected node', async () => {
+    render(<App />);
+    await openFile();
+
+    select('SampleDevice');
+    expect(detailsHeading()).toHaveTextContent('SampleDevice');
+    expect(screen.getAllByText('ns=1;i=1001').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Delete node' })).toBeInTheDocument();
+  });
+
+  it('lists validation issues of the opened file', async () => {
+    render(<App />);
+    await openFile('/models/dup.xml', {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        issues: [
+          {
+            kind: 'duplicateNodeId',
+            nodeId: 'ns=1;i=1001',
+            count: 2,
+            message: 'NodeId ns=1;i=1001 is defined 2 times',
+          },
+        ],
+      },
+    });
+
+    const issues = screen.getByRole('region', {
+      name: 'Validation issues (1)',
+    });
+    expect(issues).toHaveTextContent('NodeId ns=1;i=1001 is defined 2 times');
+  });
+
+  it('hides the issue panel when there are no issues', async () => {
+    render(<App />);
+    await openFile();
+    expect(screen.queryByRole('region', { name: /Validation issues/ })).toBeNull();
+  });
+
+  it('clears the selection when another file is opened', async () => {
+    render(<App />);
+    await openFile();
+    select('SampleDevice');
+
+    pickMock.mockResolvedValueOnce('C:\\models\\other.xml');
+    openMock.mockResolvedValueOnce(sampleView);
+    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+
+    expect(await screen.findByText('Loaded 4 nodes from other.xml')).toBeInTheDocument();
+    expect(screen.getByText('Select a node to see its attributes')).toBeInTheDocument();
+  });
+
+  it('saves edited attributes and shows the updated node', async () => {
+    render(<App />);
+    await openFile();
+    select('SampleDevice');
+
+    const renamed = {
+      ...sampleOverview.nodes[0],
+      displayName: { text: 'Device' },
+    };
+    applyMock.mockResolvedValueOnce(
+      viewWith([renamed, ...sampleOverview.nodes.slice(1)], {
+        canUndo: true,
+        focusNodeId: 'ns=1;i=1001',
+      }),
+    );
+    fireEvent.change(screen.getByLabelText('DisplayName'), {
+      target: { value: 'Device' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => expect(detailsHeading()).toHaveTextContent('Device'));
+    expect(applyMock).toHaveBeenCalledWith({
+      type: 'updateNode',
+      nodeId: 'ns=1;i=1001',
+      browseName: '1:SampleDevice',
+      displayName: { text: 'Device' },
+    });
+    expect(screen.getByRole('treeitem', { name: 'Device' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  });
+
+  it('adds a child and selects it', async () => {
+    render(<App />);
+    await openFile();
+    select('Temperature');
+
+    const child: UANode = {
+      nodeClass: 'Variable',
+      nodeId: 'ns=1;i=1004',
+      browseName: '1:Offset',
+      displayName: { text: 'Offset' },
+      references: [
+        {
+          referenceType: 'HasComponent',
+          isForward: false,
+          target: 'ns=1;i=1002',
+        },
+      ],
+      dataType: 'i=24',
+      valueRank: -1,
+      accessLevel: 1,
+    };
+    applyMock.mockResolvedValueOnce({
+      overview: {
+        ...sampleOverview,
+        nodes: [...sampleOverview.nodes, child],
+        tree: [
+          {
+            index: 0,
+            children: [
+              {
+                index: 1,
+                children: [
+                  { index: 2, children: [] },
+                  { index: 4, children: [] },
+                ],
+              },
+            ],
+          },
+          { index: 3, children: [] },
+        ],
+      },
+      canUndo: true,
+      canRedo: false,
+      dirty: true,
+      droppedContent: [],
+      focusNodeId: 'ns=1;i=1004',
+    });
+    fireEvent.change(screen.getByLabelText('Child BrowseName'), {
+      target: { value: '1:Offset' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add child' }));
+
+    await waitFor(() => expect(detailsHeading()).toHaveTextContent('Offset'));
+    expect(applyMock).toHaveBeenCalledWith({
+      type: 'addNode',
+      nodeClass: 'Variable',
+      browseName: '1:Offset',
+      parent: { nodeId: 'ns=1;i=1002', referenceType: 'HasComponent' },
+    });
+    expect(screen.getByRole('treeitem', { name: 'Offset' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('deletes the selected node after confirmation', async () => {
+    render(<App />);
+    await openFile();
+    select('Reset');
+
+    confirmMock.mockResolvedValueOnce(true);
+    applyMock.mockResolvedValueOnce(viewWithoutReset({ canUndo: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete node' }));
+
+    expect(await screen.findByText('Select a node to see its attributes')).toBeInTheDocument();
+    expect(confirmMock).toHaveBeenCalledWith('Reset');
+    expect(applyMock).toHaveBeenCalledWith({
+      type: 'deleteNode',
+      nodeId: 'ns=1;i=2000',
+    });
+  });
+
+  it('keeps the node when deletion is cancelled', async () => {
+    render(<App />);
+    await openFile();
+    select('Reset');
+
+    confirmMock.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete node' }));
+
+    await waitFor(() => expect(confirmMock).toHaveBeenCalled());
+    expect(applyMock).not.toHaveBeenCalled();
+    expect(detailsHeading()).toHaveTextContent('Reset');
+  });
+
+  it('shows edit errors and keeps the current model', async () => {
+    render(<App />);
+    await openFile();
+    select('SampleDevice');
+
+    applyMock.mockRejectedValueOnce('NodeId ns=1;i=1001 already exists');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('NodeId ns=1;i=1001 already exists');
+    expect(detailsHeading()).toHaveTextContent('SampleDevice');
+  });
+
+  it('undoes and redoes with the toolbar buttons', async () => {
+    render(<App />);
+    await openFile('/models/model.xml', { ...sampleView, canUndo: true });
+    const undoButton = screen.getByRole('button', { name: 'Undo' });
+    const redoButton = screen.getByRole('button', { name: 'Redo' });
+    expect(undoButton).toBeEnabled();
+    expect(redoButton).toBeDisabled();
+
+    undoMock.mockResolvedValueOnce(viewWithoutReset({ canRedo: true }));
+    fireEvent.click(undoButton);
+    await waitFor(() => expect(redoButton).toBeEnabled());
+    expect(screen.queryByRole('treeitem', { name: 'Reset' })).toBeNull();
+    expect(undoButton).toBeDisabled();
+
+    redoMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
+    fireEvent.click(redoButton);
+    expect(await screen.findByRole('treeitem', { name: 'Reset' })).toBeInTheDocument();
+  });
+
+  it('supports Cmd+Z and Shift+Cmd+Z outside text fields', async () => {
+    render(<App />);
+    await openFile('/models/model.xml', {
+      ...sampleView,
+      canUndo: true,
+      canRedo: true,
+    });
+    undoMock.mockResolvedValue({ ...sampleView, canUndo: true, canRedo: true });
+    redoMock.mockResolvedValue({ ...sampleView, canUndo: true, canRedo: true });
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await waitFor(() => expect(undoMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.keyDown(window, { key: 'Z', metaKey: true, shiftKey: true });
+    await waitFor(() => expect(redoMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    await waitFor(() => expect(undoMock).toHaveBeenCalledTimes(2));
+
+    // テキスト入力中はブラウザ標準の取り消しに任せる
+    select('SampleDevice');
+    fireEvent.keyDown(screen.getByLabelText('DisplayName'), {
+      key: 'z',
+      metaKey: true,
+    });
+    fireEvent.keyDown(window, { key: 'x', metaKey: true });
+    fireEvent.keyDown(window, { key: 'z' });
+    expect(undoMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores shortcuts when there is nothing to undo or redo', async () => {
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await openFile();
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    fireEvent.keyDown(window, { key: 'z', metaKey: true, shiftKey: true });
+    expect(undoMock).not.toHaveBeenCalled();
+    expect(redoMock).not.toHaveBeenCalled();
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Undo' })).toBeDisabled();
+  });
+
+  it('shows the reference graph of the selected node in the Graph tab', async () => {
+    render(<App />);
+    await openFile();
+    select('SampleDevice');
+    expect(screen.getByRole('tab', { name: 'Attributes' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    let resolveGraph: (graph: ReferenceGraph) => void = () => {};
+    graphMock.mockReturnValueOnce(new Promise((resolve) => (resolveGraph = resolve)));
+    fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
+
+    expect(screen.getByRole('tab', { name: 'Graph' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Loading graph…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+    expect(graphMock).toHaveBeenCalledWith('ns=1;i=1001');
+
+    resolveGraph(sampleGraph);
+    expect(await screen.findByRole('button', { name: 'Graph Temperature' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Attributes' }));
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeInTheDocument();
+  });
+
+  it('navigates to a node clicked in the graph', async () => {
+    render(<App />);
+    await openFile();
+    select('SampleDevice');
+    graphMock.mockResolvedValueOnce(sampleGraph);
+    fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
+
+    graphMock.mockResolvedValueOnce({
+      nodes: [
+        {
+          nodeId: 'ns=1;i=1002',
+          label: 'Temperature',
+          nodeClass: 'Variable',
+          isCenter: true,
+        },
+      ],
+      edges: [],
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Graph Temperature' }));
+
+    await waitFor(() => expect(graphMock).toHaveBeenLastCalledWith('ns=1;i=1002'));
+    expect(screen.getByRole('treeitem', { name: 'Temperature' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tab', { name: 'Graph' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows graph loading errors', async () => {
+    render(<App />);
+    await openFile();
+    select('SampleDevice');
+    graphMock.mockRejectedValueOnce('Node ns=1;i=1001 was not found');
+    fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
+
+    expect(
+      await screen.findByText('Failed to load graph: Node ns=1;i=1001 was not found'),
+    ).toBeInTheDocument();
+  });
+
+  it('ignores graph responses for a previous selection', async () => {
+    render(<App />);
+    await openFile();
+    select('SampleDevice');
+
+    let resolveFirst: (graph: ReferenceGraph) => void = () => {};
+    graphMock.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)));
+    fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
+
+    let rejectSecond: (reason: unknown) => void = () => {};
+    graphMock.mockReturnValueOnce(new Promise((_, reject) => (rejectSecond = reject)));
+    select('Temperature');
+
+    graphMock.mockResolvedValueOnce({
+      nodes: [
+        {
+          nodeId: 'ns=1;i=2000',
+          label: 'Reset',
+          nodeClass: 'Method',
+          isCenter: true,
+        },
+      ],
+      edges: [],
+    });
+    select('Reset');
+
+    resolveFirst(sampleGraph);
+    rejectSecond('stale failure');
+    expect(await screen.findByRole('button', { name: 'Graph Reset' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Graph SampleDevice' })).toBeNull();
+    expect(screen.queryByText(/stale failure/)).toBeNull();
+  });
+  describe('saving', () => {
+    it('enables Save only when there are unsaved changes', async () => {
+      render(<App />);
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Save As…' })).toBeDisabled();
+
+      await openFile();
+      expect(screen.getByTestId('file-name')).toHaveTextContent('model.xml');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Save As…' })).toBeEnabled();
+      expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
+
+      await openAndEdit();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    });
+
+    it('saves to the opened file and clears the unsaved indicator', async () => {
+      render(<App />);
+      await openAndEdit();
+
+      saveMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('status-text')).toHaveTextContent('Saved model.xml'),
+      );
+      expect(saveMock).toHaveBeenCalledTimes(1);
+      expect(dataLossMock).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    });
+
+    it('keeps unapplied form input when saving', async () => {
+      render(<App />);
+      await openAndEdit();
+      fireEvent.change(screen.getByLabelText('Description'), {
+        target: { value: 'draft' },
+      });
+
+      saveMock.mockResolvedValueOnce(sampleView);
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(screen.getByTestId('status-text')).toHaveTextContent('Saved'));
+      expect(screen.getByLabelText('Description')).toHaveValue('draft');
+    });
+
+    it('saves to a new file with Save As…', async () => {
+      render(<App />);
+      await openFile();
+
+      pickSaveMock.mockResolvedValueOnce('/models/copy.xml');
+      saveAsMock.mockResolvedValueOnce(sampleView);
+      fireEvent.click(screen.getByRole('button', { name: 'Save As…' }));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('status-text')).toHaveTextContent('Saved copy.xml'),
+      );
+      expect(pickSaveMock).toHaveBeenCalledWith('/models/model.xml');
+      expect(saveAsMock).toHaveBeenCalledWith('/models/copy.xml');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('copy.xml');
+
+      await openAndEditAgain();
+      fireEvent.click(screen.getByRole('button', { name: 'Save As…' }));
+      await waitFor(() => expect(pickSaveMock).toHaveBeenLastCalledWith('/models/copy.xml'));
+    });
+
+    it('does nothing when Save As… is cancelled', async () => {
+      render(<App />);
+      await openFile();
+
+      pickSaveMock.mockResolvedValueOnce(null);
+      fireEvent.click(screen.getByRole('button', { name: 'Save As…' }));
+
+      await waitFor(() => expect(pickSaveMock).toHaveBeenCalled());
+      expect(saveAsMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId('file-name')).toHaveTextContent('model.xml');
+    });
+
+    it('asks before saving a file whose unsupported content would be lost', async () => {
+      render(<App />);
+      await openAndEdit({ ...sampleView, droppedContent: ['Extensions'] });
+
+      dataLossMock.mockResolvedValueOnce(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(dataLossMock).toHaveBeenCalledWith(['Extensions']));
+      expect(saveMock).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Unsaved changes')).toBeInTheDocument();
+
+      dataLossMock.mockResolvedValueOnce(true);
+      saveMock.mockResolvedValueOnce(sampleView);
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+    });
+
+    it('shows save errors and keeps the unsaved indicator', async () => {
+      render(<App />);
+      await openAndEdit();
+
+      saveMock.mockRejectedValueOnce('Failed to write /models/model.xml: Permission denied');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Failed to write /models/model.xml: Permission denied',
+      );
+      expect(screen.getByLabelText('Unsaved changes')).toBeInTheDocument();
+    });
+
+    it('supports Cmd+S and Shift+Cmd+S', async () => {
+      render(<App />);
+      await openFile();
+
+      fireEvent.keyDown(window, { key: 's', metaKey: true });
+      expect(saveMock).not.toHaveBeenCalled();
+
+      await openAndEditAgain();
+      saveMock.mockResolvedValueOnce(sampleView);
+      fireEvent.keyDown(screen.getByLabelText('BrowseName'), {
+        key: 's',
+        metaKey: true,
+      });
+      await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+
+      pickSaveMock.mockResolvedValueOnce(null);
+      fireEvent.keyDown(window, { key: 'S', metaKey: true, shiftKey: true });
+      await waitFor(() => expect(pickSaveMock).toHaveBeenCalledTimes(1));
+    });
+
+    it('asks before discarding unsaved changes when opening another file', async () => {
+      render(<App />);
+      await openAndEdit();
+
+      discardMock.mockResolvedValueOnce(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+      await waitFor(() => expect(discardMock).toHaveBeenCalledWith('model.xml'));
+      expect(pickMock).toHaveBeenCalledTimes(1);
+
+      discardMock.mockResolvedValueOnce(true);
+      await openFile('/models/other.xml');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('other.xml');
+      expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
+    });
+  });
+  describe('closing the window', () => {
+    it('closes without asking when there are no unsaved changes', async () => {
+      render(<App />);
+      await expect(closeHandler()()).resolves.toBe(true);
+
+      await openFile();
+      await expect(closeHandler()()).resolves.toBe(true);
+      expect(closeConfirmMock).not.toHaveBeenCalled();
+    });
+
+    it('asks before discarding unsaved changes', async () => {
+      render(<App />);
+      await openAndEdit();
+
+      closeConfirmMock.mockResolvedValueOnce(false);
+      await expect(closeHandler()()).resolves.toBe(false);
+      expect(closeConfirmMock).toHaveBeenCalledWith('model.xml');
+
+      closeConfirmMock.mockResolvedValueOnce(true);
+      await expect(closeHandler()()).resolves.toBe(true);
+    });
+
+    it('stops listening when unmounted', async () => {
+      const { unmount } = render(<App />);
+      await waitFor(() => expect(onCloseMock).toHaveBeenCalled());
+      await Promise.resolve();
+      unmount();
+      expect(unlistenClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops listening even if unmounted before registration finishes', async () => {
+      let finish: (unlisten: () => void) => void = () => {};
+      onCloseMock.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+      const { unmount } = render(<App />);
+      unmount();
+
+      finish(unlistenClose);
+      await waitFor(() => expect(unlistenClose).toHaveBeenCalledTimes(1));
+    });
+
+    it('keeps working when the close handler cannot be registered', async () => {
+      onCloseMock.mockReset();
+      onCloseMock.mockRejectedValueOnce(new Error('not running in Tauri'));
+      render(<App />);
+      await openFile();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
+});

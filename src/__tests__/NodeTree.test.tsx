@@ -1,0 +1,110 @@
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { NodeTree } from '../components/NodeTree';
+import { sampleOverview } from './fixtures';
+import type { UANode } from '../types/nodeset';
+
+function renderTree(selectedIndex: number | null = null, onSelect = vi.fn()) {
+  render(
+    <NodeTree
+      nodes={sampleOverview.nodes}
+      tree={sampleOverview.tree}
+      selectedIndex={selectedIndex}
+      onSelect={onSelect}
+    />,
+  );
+  return onSelect;
+}
+
+describe('NodeTree', () => {
+  it('shows root nodes expanded and deeper levels collapsed', () => {
+    renderTree();
+    const tree = screen.getByRole('tree', { name: 'Nodes' });
+    expect(within(tree).getByRole('treeitem', { name: 'SampleDevice' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByRole('treeitem', { name: 'Temperature' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.getByRole('treeitem', { name: 'Reset' })).toBeInTheDocument();
+    expect(screen.queryByRole('treeitem', { name: 'Unit' })).not.toBeInTheDocument();
+  });
+
+  it('marks tree levels and node classes', () => {
+    renderTree();
+    expect(screen.getByRole('treeitem', { name: 'SampleDevice' })).toHaveAttribute('aria-level', '1');
+    const temperature = screen.getByRole('treeitem', { name: 'Temperature' });
+    expect(temperature).toHaveAttribute('aria-level', '2');
+    expect(within(temperature).getByText('Variable')).toBeInTheDocument();
+  });
+
+  it('expands and collapses a node with the toggle button', () => {
+    renderTree();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Temperature' }));
+    expect(screen.getByRole('treeitem', { name: 'Unit' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Temperature' }));
+    expect(screen.queryByRole('treeitem', { name: 'Unit' })).not.toBeInTheDocument();
+  });
+
+  it('leaf nodes have no toggle and no aria-expanded', () => {
+    renderTree();
+    const reset = screen.getByRole('treeitem', { name: 'Reset' });
+    expect(reset).not.toHaveAttribute('aria-expanded');
+    expect(screen.queryByRole('button', { name: /Expand Reset|Collapse Reset/ })).toBeNull();
+  });
+
+  it('calls onSelect with the node index when a label is clicked', () => {
+    const onSelect = renderTree();
+    fireEvent.click(screen.getByRole('button', { name: 'Select Temperature' }));
+    expect(onSelect).toHaveBeenCalledWith(1);
+  });
+
+  it('highlights the selected node', () => {
+    renderTree(1);
+    expect(screen.getByRole('treeitem', { name: 'Temperature' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('treeitem', { name: 'SampleDevice' })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    );
+  });
+
+  it('falls back to the BrowseName when the DisplayName is empty', () => {
+    const nodes: UANode[] = [
+      { ...sampleOverview.nodes[3], displayName: { text: '' }, browseName: '1:Unnamed' },
+    ];
+    render(
+      <NodeTree
+        nodes={nodes}
+        tree={[{ index: 0, children: [] }]}
+        selectedIndex={null}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('treeitem', { name: '1:Unnamed' })).toBeInTheDocument();
+  });
+
+  it('shows a placeholder for an empty tree', () => {
+    render(<NodeTree nodes={[]} tree={[]} selectedIndex={null} onSelect={vi.fn()} />);
+    expect(screen.getByText('No nodes')).toBeInTheDocument();
+    expect(screen.queryByRole('tree')).toBeNull();
+  });
+
+  it('expands the ancestors of the selected node', () => {
+    const props = { nodes: sampleOverview.nodes, tree: sampleOverview.tree, onSelect: vi.fn() };
+    const { rerender } = render(<NodeTree {...props} selectedIndex={null} />);
+    expect(screen.queryByRole('treeitem', { name: 'Unit' })).toBeNull();
+
+    rerender(<NodeTree {...props} selectedIndex={2} />);
+    expect(screen.getByRole('treeitem', { name: 'Unit' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('treeitem', { name: 'Temperature' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+});

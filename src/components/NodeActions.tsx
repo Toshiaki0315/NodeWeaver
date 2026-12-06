@@ -1,0 +1,152 @@
+import { useId, useState, type FormEvent } from 'react';
+import type { LocalizedText, NodeClass, UANode } from '../types/nodeset';
+import { hasQualifiedName, namespacePrefix } from './format';
+
+export interface NodeAttributesUpdate {
+  browseName: string;
+  displayName: LocalizedText;
+  description?: LocalizedText;
+}
+
+export interface NewChild {
+  nodeClass: NodeClass;
+  browseName: string;
+  referenceType: string;
+}
+
+interface NodeActionsProps {
+  node: UANode;
+  onUpdate: (update: NodeAttributesUpdate) => void;
+  onAddChild: (child: NewChild) => void;
+  onDelete: () => void;
+}
+
+const NODE_CLASSES: NodeClass[] = [
+  'Object',
+  'Variable',
+  'Method',
+  'ObjectType',
+  'VariableType',
+  'DataType',
+  'ReferenceType',
+];
+
+const CHILD_REFERENCE_TYPES = [
+  'HasComponent',
+  'HasProperty',
+  'Organizes',
+  'HasOrderedComponent',
+  'HasSubtype',
+];
+
+/** 選択ノードの編集・子ノード追加・削除。ノードや内容が変わったら親が key で作り直す。 */
+export function NodeActions({ node, onUpdate, onAddChild, onDelete }: NodeActionsProps) {
+  const id = useId();
+  const prefix = namespacePrefix(node.browseName);
+
+  const [browseName, setBrowseName] = useState(node.browseName);
+  const [displayName, setDisplayName] = useState(node.displayName.text);
+  const [locale, setLocale] = useState(node.displayName.locale ?? '');
+  const [description, setDescription] = useState(node.description?.text ?? '');
+
+  const [childName, setChildName] = useState(prefix);
+  const [childClass, setChildClass] = useState<NodeClass>('Variable');
+  const [referenceType, setReferenceType] = useState(CHILD_REFERENCE_TYPES[0]);
+
+  const canSave = hasQualifiedName(browseName);
+  const canAdd = hasQualifiedName(childName);
+
+  const handleSave = (event: FormEvent) => {
+    event.preventDefault();
+    if (!canSave) {
+      return;
+    }
+    const trimmedLocale = locale.trim();
+    const trimmedDescription = description.trim();
+    const descriptionLocale = node.description?.locale;
+    onUpdate({
+      browseName: browseName.trim(),
+      displayName: trimmedLocale
+        ? { text: displayName, locale: trimmedLocale }
+        : { text: displayName },
+      ...(trimmedDescription && {
+        description: descriptionLocale
+          ? { locale: descriptionLocale, text: trimmedDescription }
+          : { text: trimmedDescription },
+      }),
+    });
+  };
+
+  const handleAdd = (event: FormEvent) => {
+    event.preventDefault();
+    if (!canAdd) {
+      return;
+    }
+    onAddChild({ nodeClass: childClass, browseName: childName.trim(), referenceType });
+    setChildName(prefix);
+  };
+
+  return (
+    <div className="node-actions">
+      <form onSubmit={handleSave} aria-labelledby={`${id}-edit`}>
+        <h3 id={`${id}-edit`}>Edit attributes</h3>
+        <label htmlFor={`${id}-browse`}>BrowseName</label>
+        <input
+          id={`${id}-browse`}
+          value={browseName}
+          onChange={(e) => setBrowseName(e.target.value)}
+        />
+        <label htmlFor={`${id}-display`}>DisplayName</label>
+        <input
+          id={`${id}-display`}
+          value={displayName}
+          onChange={(e) => setDisplayName(e.target.value)}
+        />
+        <label htmlFor={`${id}-locale`}>Locale</label>
+        <input id={`${id}-locale`} value={locale} onChange={(e) => setLocale(e.target.value)} />
+        <label htmlFor={`${id}-description`}>Description</label>
+        <textarea
+          id={`${id}-description`}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+        <button type="submit" disabled={!canSave}>
+          Apply
+        </button>
+      </form>
+
+      <form onSubmit={handleAdd} aria-labelledby={`${id}-add`}>
+        <h3 id={`${id}-add`}>Add child</h3>
+        <label htmlFor={`${id}-class`}>NodeClass</label>
+        <select
+          id={`${id}-class`}
+          value={childClass}
+          onChange={(e) => setChildClass(e.target.value as NodeClass)}
+        >
+          {NODE_CLASSES.map((nodeClass) => (
+            <option key={nodeClass}>{nodeClass}</option>
+          ))}
+        </select>
+        <label htmlFor={`${id}-child`}>Child BrowseName</label>
+        <input id={`${id}-child`} value={childName} onChange={(e) => setChildName(e.target.value)} />
+        <label htmlFor={`${id}-reference`}>ReferenceType</label>
+        <select
+          id={`${id}-reference`}
+          value={referenceType}
+          onChange={(e) => setReferenceType(e.target.value)}
+        >
+          {CHILD_REFERENCE_TYPES.map((type) => (
+            <option key={type}>{type}</option>
+          ))}
+        </select>
+        <button type="submit" disabled={!canAdd}>
+          Add child
+        </button>
+      </form>
+
+      <button type="button" className="danger" onClick={onDelete}>
+        Delete node
+      </button>
+    </div>
+  );
+}

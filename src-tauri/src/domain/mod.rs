@@ -1,0 +1,31 @@
+pub mod defaults;
+pub mod editor;
+pub mod graph;
+pub mod hierarchy;
+pub mod node;
+pub mod node_id;
+pub mod nodeset;
+pub mod overview;
+pub mod validation;
+
+use thiserror::Error;
+
+pub use editor::{Edit, EditError, EditorView, NodeSetEditor, ParentLink};
+pub use graph::{reference_graph, reference_type_name, GraphEdge, GraphNode, ReferenceGraph};
+pub use hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
+pub use node::{
+    LocalizedText, NodeBase, NodeClass, QualifiedName, Reference, UADataType, UAMethod, UANode,
+    UAObject, UAObjectType, UAReferenceType, UAVariable, UAVariableType,
+};
+pub use node_id::{Identifier, NodeId};
+pub use nodeset::{Alias, NodeSet};
+pub use overview::{NodeSetOverview, ReportedIssue};
+pub use validation::{validate, ValidationIssue};
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum DomainError {
+    #[error("Invalid NodeId format: {0}")]
+    InvalidNodeId(String),
+    #[error("Invalid QualifiedName format: {0}")]
+    InvalidQualifiedName(String),
+}
