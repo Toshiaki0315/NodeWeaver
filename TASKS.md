@@ -21,3 +21,8 @@
 - [x] ノードの追加・編集・削除コマンドと Undo/Redo 機能を実装する
 - [x] `React Flow` 等を用いたリファレンス関係図の可視化を実装する
 - [x] `NodeSet2.xml` の保存機能を実装する
+
+## Phase 5: 実在する情報モデルの無損失な読み書き
+- [x] `Models` / `RequiredModel`、`Definition` / `Field`、`Value`、`SymbolicName`、`Documentation`、`Category`、`MethodDeclarationId`、`ReleaseStatus`、`UserAccessLevel`、`Historizing`、`RolePermissions`、複数ロケールの `DisplayName` / `Description` / `InverseName` をドメインモデルに取り込み、書き戻す
+- [x] それ以外の未対応の属性・要素（`Extensions`、`UAView`、ルートの名前空間宣言など）を XML のまま保持して書き戻す
+- [x] `UA-Nodeset/` 配下の全 NodeSet で失われる内容を集計する `cargo run --example nodeset_survey -- <dir>` を用意する

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{DomainError, NodeId, UANode};
+use super::{DomainError, NodeId, RolePermission, UANode, XmlExtras};
 
 /// `<Aliases>` 内の `<Alias Alias="...">NodeId</Alias>`
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -12,12 +12,56 @@ pub struct Alias {
     pub node_id: NodeId,
 }
 
+/// `<Models>` 内の `<Model>`（およびその `<RequiredModel>`）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelTableEntry {
+    pub model_uri: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xml_schema_uri: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// xs:dateTime の表記のまま保持する
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publication_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub role_permissions: Vec<RolePermission>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_models: Vec<ModelTableEntry>,
+    /// 未対応の属性（`AccessRestrictions` など）・子要素
+    #[serde(default, skip_serializing_if = "XmlExtras::is_empty")]
+    pub extras: XmlExtras,
+}
+
+impl ModelTableEntry {
+    pub fn new(model_uri: impl Into<String>) -> Self {
+        Self {
+            model_uri: model_uri.into(),
+            xml_schema_uri: None,
+            version: None,
+            publication_date: None,
+            model_version: None,
+            role_permissions: Vec::new(),
+            required_models: Vec::new(),
+            extras: XmlExtras::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeSet {
     pub namespace_uris: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<ModelTableEntry>,
     pub aliases: Vec<Alias>,
     pub nodes: Vec<UANode>,
+    /// ルート要素の未対応の属性（`LastModified`、名前空間宣言など）と、
+    /// 未対応の要素（`Extensions`, `ServerUris`, `UAView` など）
+    #[serde(default, skip_serializing_if = "XmlExtras::is_empty")]
+    pub extras: XmlExtras,
 }
 
 impl NodeSet {
@@ -52,6 +96,7 @@ mod tests {
                 parent_node_id: None,
                 event_notifier: 0,
             })],
+            ..NodeSet::default()
         }
     }
 

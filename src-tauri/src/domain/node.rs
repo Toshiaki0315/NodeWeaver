@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::{DomainError, NodeId};
+use super::{DataTypeDefinition, DomainError, NodeId};
 
 /// `QualifiedName`（`<ns>:<name>`、ns=0 のときは `<name>` のみ）
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -77,6 +77,73 @@ impl LocalizedText {
     }
 }
 
+/// NodeWeaver のモデルに対応する項目がなく、NodeSet2.xml の表記のまま保持する内容
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XmlExtras {
+    /// 未対応の属性（接頭辞付きの属性名, エスケープ解除済みの値）。出現順
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<(String, String)>,
+    /// 未対応の子要素（開始タグから終了タグまでの XML 文字列そのまま）。出現順
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elements: Vec<String>,
+}
+
+impl XmlExtras {
+    pub fn is_empty(&self) -> bool {
+        self.attributes.is_empty() && self.elements.is_empty()
+    }
+}
+
+/// ノードの公開状態（`ReleaseStatus` 属性）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ReleaseStatus {
+    #[default]
+    Released,
+    Draft,
+    Deprecated,
+}
+
+impl ReleaseStatus {
+    pub const ALL: [ReleaseStatus; 3] = [
+        ReleaseStatus::Released,
+        ReleaseStatus::Draft,
+        ReleaseStatus::Deprecated,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReleaseStatus::Released => "Released",
+            ReleaseStatus::Draft => "Draft",
+            ReleaseStatus::Deprecated => "Deprecated",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.as_str() == raw.trim())
+    }
+
+    pub fn is_released(&self) -> bool {
+        *self == ReleaseStatus::Released
+    }
+}
+
+impl fmt::Display for ReleaseStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// ロールごとの権限（`RolePermission` 要素）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RolePermission {
+    /// ロール（Alias 名 または NodeId 文字列。NodeSet2.xml の表記を保持）
+    pub role_id: String,
+    /// 権限ビットマスク（`PermissionType`）
+    pub permissions: u32,
+}
+
 /// ノードが持つ参照（Reference 要素）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,6 +164,28 @@ pub struct NodeBase {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<LocalizedText>,
     pub references: Vec<Reference>,
+    /// 2 つ目以降のロケールの DisplayName（翻訳）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_display_names: Vec<LocalizedText>,
+    /// 2 つ目以降のロケールの Description（翻訳）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_descriptions: Vec<LocalizedText>,
+    /// コード生成用の名前（`SymbolicName` 属性）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbolic_name: Option<String>,
+    #[serde(default, skip_serializing_if = "ReleaseStatus::is_released")]
+    pub release_status: ReleaseStatus,
+    /// `Category` 要素（出現順）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<String>,
+    /// `Documentation` 要素（仕様書へのリンクなど）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub documentation: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub role_permissions: Vec<RolePermission>,
+    /// 未対応の属性・子要素（`Extensions` など）
+    #[serde(default, skip_serializing_if = "XmlExtras::is_empty")]
+    pub extras: XmlExtras,
 }
 
 impl NodeBase {
@@ -109,6 +198,14 @@ impl NodeBase {
             display_name,
             description: None,
             references: Vec::new(),
+            additional_display_names: Vec::new(),
+            additional_descriptions: Vec::new(),
+            symbolic_name: None,
+            release_status: ReleaseStatus::default(),
+            categories: Vec::new(),
+            documentation: None,
+            role_permissions: Vec::new(),
+            extras: XmlExtras::default(),
         }
     }
 }
@@ -136,6 +233,17 @@ pub struct UAVariable {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub array_dimensions: Option<String>,
     pub access_level: u8,
+    #[serde(default = "default_access_level")]
+    pub user_access_level: u8,
+    #[serde(default)]
+    pub historizing: bool,
+    /// `Value` 要素の内容（Variant の XML 表現そのまま。前後の空白は除く）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+fn default_access_level() -> u8 {
+    super::defaults::ACCESS_LEVEL
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +254,9 @@ pub struct UAMethod {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_node_id: Option<NodeId>,
     pub executable: bool,
+    /// インスタンス化元の型定義上の Method（`MethodDeclarationId` 属性）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method_declaration_id: Option<NodeId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +277,9 @@ pub struct UAVariableType {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub array_dimensions: Option<String>,
     pub is_abstract: bool,
+    /// `Value` 要素の内容（既定値。Variant の XML 表現そのまま）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +288,9 @@ pub struct UADataType {
     #[serde(flatten)]
     pub base: NodeBase,
     pub is_abstract: bool,
+    /// 構造体・列挙型のフィールド定義（`Definition` 要素）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition: Option<DataTypeDefinition>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,6 +302,9 @@ pub struct UAReferenceType {
     pub symmetric: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inverse_name: Option<LocalizedText>,
+    /// 2 つ目以降のロケールの InverseName（翻訳）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_inverse_names: Vec<LocalizedText>,
 }
 
 /// NodeSet2.xml の要素名に対応するノードクラス
@@ -305,11 +425,15 @@ mod tests {
                 value_rank: -1,
                 array_dimensions: None,
                 access_level: 1,
+                user_access_level: 1,
+                historizing: false,
+                value: None,
             }),
             UANode::Method(UAMethod {
                 base: base(3, "Meth"),
                 parent_node_id: None,
                 executable: true,
+                method_declaration_id: None,
             }),
             UANode::ObjectType(UAObjectType {
                 base: base(4, "ObjType"),
@@ -321,16 +445,19 @@ mod tests {
                 value_rank: -2,
                 array_dimensions: None,
                 is_abstract: true,
+                value: None,
             }),
             UANode::DataType(UADataType {
                 base: base(6, "DT"),
                 is_abstract: false,
+                definition: None,
             }),
             UANode::ReferenceType(UAReferenceType {
                 base: base(7, "RefType"),
                 is_abstract: false,
                 symmetric: false,
                 inverse_name: Some(LocalizedText::new("InverseOf")),
+                additional_inverse_names: Vec::new(),
             }),
         ]
     }
@@ -385,6 +512,64 @@ mod tests {
         let err = serde_json::from_str::<QualifiedName>("\"1:\"").unwrap_err();
         assert!(err.to_string().contains("Invalid QualifiedName format: 1:"));
         assert!(serde_json::from_str::<QualifiedName>("7").is_err());
+    }
+
+    #[test]
+    fn release_status_parses_formats_and_defaults_to_released() {
+        for status in ReleaseStatus::ALL {
+            assert_eq!(ReleaseStatus::parse(status.as_str()), Some(status));
+            assert_eq!(status.to_string(), status.as_str());
+        }
+        assert_eq!(ReleaseStatus::parse(" Draft "), Some(ReleaseStatus::Draft));
+        assert_eq!(ReleaseStatus::parse("draft"), None);
+        assert_eq!(ReleaseStatus::default(), ReleaseStatus::Released);
+        assert!(ReleaseStatus::Released.is_released());
+        assert!(!ReleaseStatus::Deprecated.is_released());
+    }
+
+    #[test]
+    fn new_node_fields_are_omitted_from_json_when_empty_and_default_when_missing() {
+        let json = serde_json::to_value(&sample_nodes()[1]).unwrap();
+        for key in [
+            "symbolicName",
+            "releaseStatus",
+            "categories",
+            "documentation",
+            "rolePermissions",
+            "extras",
+            "additionalDisplayNames",
+            "additionalDescriptions",
+            "value",
+        ] {
+            assert!(json.get(key).is_none(), "{key} should be omitted: {json}");
+        }
+
+        let json = r#"{"nodeClass":"Variable","nodeId":"ns=1;i=2","browseName":"1:Var",
+            "displayName":{"text":"Var"},"references":[],"dataType":"Double",
+            "valueRank":-1,"accessLevel":3}"#;
+        let UANode::Variable(var) = serde_json::from_str::<UANode>(json).unwrap() else {
+            unreachable!()
+        };
+        assert_eq!(var.user_access_level, 1);
+        assert!(!var.historizing);
+        assert_eq!(var.base.release_status, ReleaseStatus::Released);
+        assert!(var.base.extras.is_empty());
+
+        let mut node = sample_nodes()[1].clone();
+        let base = node.base_mut();
+        base.release_status = ReleaseStatus::Deprecated;
+        base.role_permissions.push(RolePermission {
+            role_id: "i=15656".into(),
+            permissions: 3,
+        });
+        base.extras
+            .attributes
+            .push(("WriteMask".into(), "4".into()));
+        let json = serde_json::to_value(&node).unwrap();
+        assert_eq!(json["releaseStatus"], "Deprecated");
+        assert_eq!(json["rolePermissions"][0]["roleId"], "i=15656");
+        assert_eq!(json["extras"]["attributes"][0][0], "WriteMask");
+        assert_eq!(serde_json::from_value::<UANode>(json).unwrap(), node);
     }
 
     #[test]

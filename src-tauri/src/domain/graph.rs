@@ -189,6 +189,9 @@ mod tests {
             value_rank: -1,
             array_dimensions: None,
             access_level: 1,
+            user_access_level: 1,
+            historizing: false,
+            value: None,
         })
     }
 
