@@ -471,3 +471,56 @@ button {
   gap: 8px;
   margin-top: 8px;
 }
+
+.method-arguments {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid #d9e2ec;
+}
+
+.method-arguments h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.method-arguments table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.method-arguments th {
+  text-align: left;
+  font-weight: normal;
+  color: #486581;
+  padding: 2px 4px;
+}
+
+.method-arguments td {
+  padding: 2px 4px;
+}
+
+.method-arguments td input,
+.method-arguments td select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.method-arguments .row-actions {
+  white-space: nowrap;
+}
+
+.method-arguments .form-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
