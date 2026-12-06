@@ -10,10 +10,11 @@ use super::graph::OTHER_REFERENCE_TYPES;
 use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
 use super::instantiate::instantiate;
 use super::method_arguments::{update_method_arguments, ArgumentDirection};
+use super::model_info::update_model_info;
 use super::{
-    defaults, Argument, DataTypeField, Identifier, LocalizedText, NodeBase, NodeClass, NodeId,
-    NodeSet, NodeSetOverview, QualifiedName, Reference, UADataType, UAMethod, UANode, UAObject,
-    UAObjectType, UAReferenceType, UAVariable, UAVariableType,
+    defaults, Argument, DataTypeField, Identifier, LocalizedText, ModelTableEntry, NewNodeSetError,
+    NodeBase, NodeClass, NodeId, NodeSet, NodeSetOverview, QualifiedName, Reference, UADataType,
+    UAMethod, UANode, UAObject, UAObjectType, UAReferenceType, UAVariable, UAVariableType,
 };
 use crate::xml::variant::{scalar_value_xml, VariantError, SCALAR_TYPES};
 
@@ -121,6 +122,11 @@ pub enum Edit {
         node_id: NodeId,
         fields: Vec<DataTypeField>,
     },
+    /// 名前空間 URI とモデル表を置き換える（名前空間は書き換え・末尾への追加・末尾からの削除のみ）
+    UpdateModelInfo {
+        namespace_uris: Vec<String>,
+        models: Vec<ModelTableEntry>,
+    },
     /// ノードを削除し、そのノードを指す参照・ParentNodeId も取り除く
     DeleteNode { node_id: NodeId },
     /// `node_id` のノードに参照を記録する
@@ -207,6 +213,20 @@ pub enum EditError {
         reference_type: String,
         target: NodeId,
     },
+    #[error(transparent)]
+    InvalidNamespaceUri(NewNodeSetError),
+    #[error("There is more than one namespace {0}")]
+    DuplicateNamespaceUri(String),
+    #[error("Namespace {index} ({uri}) is still in use and cannot be removed")]
+    NamespaceInUse { index: u16, uri: String },
+    #[error("A model has no URI")]
+    EmptyModelUri,
+    #[error("Model {0} is not one of the namespaces of the NodeSet")]
+    UnknownModelUri(String),
+    #[error("There is more than one model {0}")]
+    DuplicateModelUri(String),
+    #[error("{0} is not a date and time such as 2026-07-30T00:00:00Z")]
+    InvalidPublicationDate(String),
 }
 
 /// 編集中の NodeSet と操作履歴
@@ -367,6 +387,13 @@ fn apply_edit(set: &mut NodeSet, edit: Edit) -> Result<Option<NodeId>, EditError
         Edit::UpdateDataTypeDefinition { node_id, fields } => {
             update_definition(set, &node_id, fields)?;
             Ok(Some(node_id))
+        }
+        Edit::UpdateModelInfo {
+            namespace_uris,
+            models,
+        } => {
+            update_model_info(set, namespace_uris, models)?;
+            Ok(None)
         }
         Edit::DeleteNode { node_id } => {
             delete_node(set, &node_id)?;
@@ -1924,6 +1951,76 @@ mod tests {
             (
                 EditError::EnumStringsNeedSequentialValues,
                 "EnumStrings can only hold the values 0, 1, 2, ... in order",
+            ),
+        ];
+        for (error, message) in messages {
+            assert_eq!(error.to_string(), message);
+        }
+    }
+
+    #[test]
+    fn deserializes_model_info_updates() {
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "updateModelInfo",
+            "namespaceUris": ["urn:a"],
+            "models": [{ "modelUri": "urn:a", "version": "1.0.0" }]
+        }))
+        .unwrap();
+        let mut model = ModelTableEntry::new("urn:a");
+        model.version = Some("1.0.0".into());
+        assert_eq!(
+            edit,
+            Edit::UpdateModelInfo {
+                namespace_uris: vec!["urn:a".into()],
+                models: vec![model],
+            }
+        );
+    }
+
+    #[test]
+    fn updates_the_model_info_and_can_undo_it() {
+        let mut editor = editor();
+        let before = editor.set().clone();
+        let namespaces = vec![before.namespace_uris[0].clone(), "urn:extra".into()];
+        let focus = editor
+            .apply(Edit::UpdateModelInfo {
+                namespace_uris: namespaces.clone(),
+                models: vec![ModelTableEntry::new(namespaces[0].clone())],
+            })
+            .unwrap();
+        assert_eq!(focus, None);
+        assert_eq!(editor.set().namespace_uris, namespaces);
+        assert_eq!(editor.set().models.len(), 1);
+        editor.undo().unwrap();
+        assert_eq!(editor.set(), &before);
+        let messages = [
+            (
+                EditError::DuplicateNamespaceUri("urn:a".into()),
+                "There is more than one namespace urn:a",
+            ),
+            (
+                EditError::NamespaceInUse {
+                    index: 2,
+                    uri: "urn:a".into(),
+                },
+                "Namespace 2 (urn:a) is still in use and cannot be removed",
+            ),
+            (EditError::EmptyModelUri, "A model has no URI"),
+            (
+                EditError::UnknownModelUri("urn:a".into()),
+                "Model urn:a is not one of the namespaces of the NodeSet",
+            ),
+            (
+                EditError::DuplicateModelUri("urn:a".into()),
+                "There is more than one model urn:a",
+            ),
+            (
+                EditError::InvalidPublicationDate("soon".into()),
+                "soon is not a date and time such as 2026-07-30T00:00:00Z",
+            ),
+            (
+                EditError::InvalidNamespaceUri(NewNodeSetError::EmptyNamespaceUri),
+                "The namespace URI is empty",
             ),
         ];
         for (error, message) in messages {

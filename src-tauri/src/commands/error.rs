@@ -64,11 +64,7 @@ impl CommandError {
             Self::Edit(err) => edit_details(err),
             Self::NodeNotFound(node_id) => ("nodeNotFound", node(node_id)),
             Self::Menu(detail) => ("menuFailed", vec![("detail", detail.clone())]),
-            Self::NewNodeSet(NewNodeSetError::EmptyNamespaceUri) => ("emptyNamespaceUri", vec![]),
-            Self::NewNodeSet(NewNodeSetError::ReservedNamespaceUri) => (
-                "reservedNamespaceUri",
-                vec![("uri", OPC_UA_NAMESPACE_URI.to_string())],
-            ),
+            Self::NewNodeSet(err) => new_nodeset_details(err),
             Self::NotSavedYet => ("notSavedYet", vec![]),
         }
     }
@@ -193,6 +189,30 @@ fn edit_details(err: &EditError) -> Details {
             reference_type,
             target,
         } => reference("referenceNotFound", node_id, reference_type, target),
+        EditError::InvalidNamespaceUri(err) => new_nodeset_details(err),
+        EditError::DuplicateNamespaceUri(uri) => {
+            ("duplicateNamespaceUri", vec![("uri", uri.clone())])
+        }
+        EditError::NamespaceInUse { index, uri } => (
+            "namespaceInUse",
+            vec![("index", index.to_string()), ("uri", uri.clone())],
+        ),
+        EditError::EmptyModelUri => ("emptyModelUri", vec![]),
+        EditError::UnknownModelUri(uri) => ("unknownModelUri", vec![("uri", uri.clone())]),
+        EditError::DuplicateModelUri(uri) => ("duplicateModelUri", vec![("uri", uri.clone())]),
+        EditError::InvalidPublicationDate(value) => {
+            ("invalidPublicationDate", vec![("value", value.clone())])
+        }
+    }
+}
+
+fn new_nodeset_details(err: &NewNodeSetError) -> Details {
+    match err {
+        NewNodeSetError::EmptyNamespaceUri => ("emptyNamespaceUri", vec![]),
+        NewNodeSetError::ReservedNamespaceUri => (
+            "reservedNamespaceUri",
+            vec![("uri", OPC_UA_NAMESPACE_URI.to_string())],
+        ),
     }
 }
 
@@ -476,6 +496,46 @@ mod tests {
                 .into(),
                 "referenceNotFound",
                 json!({ "nodeId": "ns=1;i=7", "referenceType": "HasComponent", "target": "ns=1;i=8" }),
+            ),
+            (
+                EditError::InvalidNamespaceUri(NewNodeSetError::EmptyNamespaceUri).into(),
+                "emptyNamespaceUri",
+                json!({}),
+            ),
+            (
+                EditError::InvalidNamespaceUri(NewNodeSetError::ReservedNamespaceUri).into(),
+                "reservedNamespaceUri",
+                json!({ "uri": "http://opcfoundation.org/UA/" }),
+            ),
+            (
+                EditError::DuplicateNamespaceUri("urn:a".into()).into(),
+                "duplicateNamespaceUri",
+                json!({ "uri": "urn:a" }),
+            ),
+            (
+                EditError::NamespaceInUse {
+                    index: 2,
+                    uri: "urn:a".into(),
+                }
+                .into(),
+                "namespaceInUse",
+                json!({ "index": "2", "uri": "urn:a" }),
+            ),
+            (EditError::EmptyModelUri.into(), "emptyModelUri", json!({})),
+            (
+                EditError::UnknownModelUri("urn:a".into()).into(),
+                "unknownModelUri",
+                json!({ "uri": "urn:a" }),
+            ),
+            (
+                EditError::DuplicateModelUri("urn:a".into()).into(),
+                "duplicateModelUri",
+                json!({ "uri": "urn:a" }),
+            ),
+            (
+                EditError::InvalidPublicationDate("soon".into()).into(),
+                "invalidPublicationDate",
+                json!({ "value": "soon" }),
             ),
             (
                 NewNodeSetError::EmptyNamespaceUri.into(),

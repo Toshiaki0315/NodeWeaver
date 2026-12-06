@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use super::{
     build_tree, definition_kinds, method_arguments, validate, DefinitionKind, MethodArguments,
-    NodeSet, TreeItem, UANode, ValidationIssue,
+    ModelTableEntry, NodeSet, TreeItem, UANode, ValidationIssue,
 };
 use crate::xml::variant::scalar_value_text;
 
@@ -20,6 +20,7 @@ pub struct ReportedIssue {
 #[serde(rename_all = "camelCase")]
 pub struct NodeSetOverview {
     pub namespace_uris: Vec<String>,
+    pub models: Vec<ModelTableEntry>,
     pub nodes: Vec<UANode>,
     pub tree: Vec<TreeItem>,
     pub issues: Vec<ReportedIssue>,
@@ -64,6 +65,7 @@ impl NodeSetOverview {
         let definition_kinds = definition_kinds(&set);
         Self {
             namespace_uris: set.namespace_uris,
+            models: set.models,
             nodes: set.nodes,
             tree,
             issues,
@@ -87,6 +89,7 @@ mod tests {
 
         let overview = NodeSetOverview::new(set.clone());
         assert_eq!(overview.namespace_uris, set.namespace_uris);
+        assert_eq!(overview.models, set.models);
         assert_eq!(overview.nodes, set.nodes);
         assert_eq!(overview.tree, build_tree(&set));
         assert_eq!(
@@ -111,6 +114,7 @@ mod tests {
         });
         let json = serde_json::to_value(&overview).unwrap();
         assert_eq!(json["namespaceUris"], serde_json::json!([]));
+        assert_eq!(json["models"], serde_json::json!([]));
         assert_eq!(json["nodes"][0]["nodeClass"], "Object");
         assert_eq!(json["tree"][0]["index"], 0);
         assert_eq!(json["issues"][0]["kind"], "duplicateNodeId");

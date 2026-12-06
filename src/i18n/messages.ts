@@ -208,6 +208,18 @@ const en = {
         return `${error.nodeId} has no ${error.referenceType} reference to ${error.target}`;
       case 'reservedNamespaceUri':
         return `${error.uri} is the namespace of the OPC UA base model`;
+      case 'duplicateNamespaceUri':
+        return `There is more than one namespace ${error.uri}`;
+      case 'namespaceInUse':
+        return `Namespace ${error.index} (${error.uri}) is still in use and cannot be removed`;
+      case 'emptyModelUri':
+        return 'A model has no URI';
+      case 'unknownModelUri':
+        return `Model ${error.uri} is not one of the namespaces of the NodeSet`;
+      case 'duplicateModelUri':
+        return `There is more than one model ${error.uri}`;
+      case 'invalidPublicationDate':
+        return `${error.value} is not a date and time such as 2026-07-30T00:00:00Z`;
       default:
         return untranslated(error);
     }
@@ -226,6 +238,22 @@ const en = {
   removeField: (n: number) => `Remove field ${n}`,
   moveFieldUp: (n: number) => `Move field ${n} up`,
   moveFieldDown: (n: number) => `Move field ${n} down`,
+  modelInfo: 'Model info…',
+  modelInfoTitle: 'Model info',
+  namespaces: 'Namespaces',
+  noNamespaces: 'No namespaces',
+  namespaceLabel: (index: number) => `Namespace ${index}`,
+  addNamespace: 'Add namespace',
+  removeNamespace: (index: number) => `Remove namespace ${index}`,
+  models: 'Models',
+  noModels: 'No models',
+  modelLabel: (uri: string) => `Model ${uri}`,
+  addModel: 'Add model',
+  removeModel: (uri: string) => `Remove model ${uri}`,
+  requiredModels: 'Required models',
+  noRequiredModels: 'No required models',
+  addRequiredModel: 'Add required model',
+  removeRequiredModel: (n: number) => `Remove required model ${n}`,
   deleteDialog: (label: string): ConfirmDialog => ({
     title: 'Delete node',
     message: `Delete "${label}"? References to this node will also be removed.`,
@@ -428,6 +456,18 @@ const ja: Messages = {
         return `${error.nodeId} には ${error.target} への ${error.referenceType} 参照がありません`;
       case 'reservedNamespaceUri':
         return `${error.uri} は OPC UA の基本モデルの名前空間のため使えません`;
+      case 'duplicateNamespaceUri':
+        return `名前空間 ${error.uri} が複数あります`;
+      case 'namespaceInUse':
+        return `名前空間 ${error.index}（${error.uri}）はまだ使われているので削除できません`;
+      case 'emptyModelUri':
+        return 'URI が空のモデルがあります';
+      case 'unknownModelUri':
+        return `モデル ${error.uri} は NodeSet の名前空間ではありません`;
+      case 'duplicateModelUri':
+        return `モデル ${error.uri} が複数あります`;
+      case 'invalidPublicationDate':
+        return `${error.value} は 2026-07-30T00:00:00Z のような日時ではありません`;
       default:
         return untranslated(error);
     }
@@ -446,6 +486,22 @@ const ja: Messages = {
   removeField: (n) => `フィールド ${n} を削除`,
   moveFieldUp: (n) => `フィールド ${n} を上へ移動`,
   moveFieldDown: (n) => `フィールド ${n} を下へ移動`,
+  modelInfo: 'モデル情報…',
+  modelInfoTitle: 'モデル情報',
+  namespaces: '名前空間',
+  noNamespaces: '名前空間はありません',
+  namespaceLabel: (index) => `名前空間 ${index}`,
+  addNamespace: '名前空間を追加',
+  removeNamespace: (index) => `名前空間 ${index} を削除`,
+  models: 'モデル',
+  noModels: 'モデルはありません',
+  modelLabel: (uri) => `モデル ${uri}`,
+  addModel: 'モデルを追加',
+  removeModel: (uri) => `モデル ${uri} を削除`,
+  requiredModels: '依存するモデル',
+  noRequiredModels: '依存するモデルはありません',
+  addRequiredModel: '依存するモデルを追加',
+  removeRequiredModel: (n) => `依存するモデル ${n} を削除`,
   deleteDialog: (label) => ({
     title: 'ノードの削除',
     message: `「${label}」を削除しますか？このノードへの参照も削除されます。`,

@@ -553,3 +553,83 @@ button {
 .row-editor .checkbox-cell input {
   width: auto;
 }
+
+.model-info-dialog {
+  width: min(760px, 94vw);
+  max-height: 88vh;
+  overflow: auto;
+}
+
+.model-info-dialog h3 {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.model-info-dialog h4 {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #486581;
+}
+
+.namespace-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.namespace-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.namespace-list input {
+  flex: 1;
+}
+
+.namespace-index {
+  min-width: 40px;
+  color: #829ab1;
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.model-entry {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #d9e2ec;
+  border-radius: 6px;
+}
+
+.model-fields {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.4fr auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.model-fields label {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.model-entry table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.model-entry th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 12px;
+  color: #486581;
+}
+
+.model-entry td input {
+  width: 100%;
+  box-sizing: border-box;
+}

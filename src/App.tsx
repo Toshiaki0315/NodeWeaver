@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AddReferenceForm } from './components/AddReferenceForm';
 import { AddTopLevelNodeForm, type NewTopLevelNode } from './components/AddTopLevelNodeForm';
 import { NewNodeSetDialog } from './components/NewNodeSetDialog';
+import { ModelInfoDialog } from './components/ModelInfoDialog';
 import { NodeActions, type NewChild, type NodeAttributesUpdate } from './components/NodeActions';
 import { MethodArgumentsForm } from './components/MethodArgumentsForm';
 import { DataTypeDefinitionForm } from './components/DataTypeDefinitionForm';
@@ -33,6 +34,7 @@ import type {
   ArgumentDirection,
   DataTypeField,
   EditorView,
+  ModelTableEntry,
   Reference,
   ReferenceGraph,
   UANode,
@@ -90,6 +92,8 @@ export function App() {
   const [detailsTab, setDetailsTab] = useState<DetailsTab>('attributes');
   /** 新規作成ダイアログの状態（閉じていれば null） */
   const [newDialog, setNewDialog] = useState<{ error?: Localized } | null>(null);
+  /** モデル情報ダイアログの状態（閉じていれば null） */
+  const [modelDialog, setModelDialog] = useState<{ error?: Localized } | null>(null);
   /** ファイル名（未保存の新規 NodeSet は「無題」） */
   const fileLabel = file ? (file.fileName ?? t.untitled) : null;
   const [graphResult, setGraphResult] = useState<GraphResult | null>(null);
@@ -178,6 +182,17 @@ export function App() {
       setStatus((m) => m.created);
     } catch (err) {
       setNewDialog({ error: describeError(err) });
+    }
+  };
+
+  /** 名前空間とモデル表を更新する。失敗したらダイアログを開いたまま理由を表示する */
+  const handleUpdateModelInfo = async (namespaceUris: string[], models: ModelTableEntry[]) => {
+    try {
+      const next = await applyEdit({ type: 'updateModelInfo', namespaceUris, models });
+      setModelDialog(null);
+      showView(next);
+    } catch (err) {
+      setModelDialog({ error: describeError(err) });
     }
   };
 
@@ -397,6 +412,9 @@ export function App() {
         <button type="button" onClick={handleRedo} disabled={!canRedo}>
           {t.redo}
         </button>
+        <button type="button" onClick={() => setModelDialog({})} disabled={!view}>
+          {t.modelInfo}
+        </button>
         {file && (
           <span
             className="file-name"
@@ -576,6 +594,16 @@ export function App() {
             ))}
           </ul>
         </section>
+      )}
+
+      {modelDialog && view && (
+        <ModelInfoDialog
+          namespaceUris={view.overview.namespaceUris}
+          models={view.overview.models}
+          error={modelDialog.error?.(t)}
+          onApply={handleUpdateModelInfo}
+          onCancel={() => setModelDialog(null)}
+        />
       )}
 
       {newDialog && (

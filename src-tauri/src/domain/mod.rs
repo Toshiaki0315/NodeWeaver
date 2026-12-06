@@ -7,6 +7,7 @@ pub mod graph;
 pub mod hierarchy;
 pub mod instantiate;
 pub mod method_arguments;
+pub mod model_info;
 pub mod new_nodeset;
 pub mod node;
 pub mod node_id;
