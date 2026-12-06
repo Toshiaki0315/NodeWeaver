@@ -83,6 +83,8 @@ const en = {
   removeReferenceLabel: ({ referenceType, target }: Reference) =>
     `Remove the ${referenceType} reference to ${target}`,
   referenceGraph: 'Reference graph',
+  variableAttributes: (nodeClass: string) => `${nodeClass} attributes`,
+  valueNotEditable: 'This value is not a scalar of a built-in type, so it cannot be edited here',
   deleteDialog: (label: string): ConfirmDialog => ({
     title: 'Delete node',
     message: `Delete "${label}"? References to this node will also be removed.`,
@@ -166,6 +168,8 @@ const ja: Messages = {
   removeReference: '削除',
   removeReferenceLabel: ({ referenceType, target }) => `${target} への ${referenceType} 参照を削除`,
   referenceGraph: '参照関係図',
+  variableAttributes: (nodeClass) => `${nodeClass} の属性`,
+  valueNotEditable: 'この値は組み込み型のスカラーではないため、ここでは編集できません',
   deleteDialog: (label) => ({
     title: 'ノードの削除',
     message: `「${label}」を削除しますか？このノードへの参照も削除されます。`,

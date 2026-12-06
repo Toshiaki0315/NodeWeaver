@@ -12,6 +12,7 @@ use super::{
     QualifiedName, Reference, UADataType, UAMethod, UANode, UAObject, UAObjectType,
     UAReferenceType, UAVariable, UAVariableType,
 };
+use crate::xml::variant::{scalar_value_xml, VariantError, SCALAR_TYPES};
 
 /// HasTypeDefinition / HasProperty と、新規インスタンスの既定 TypeDefinition（すべて ns=0）
 const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
@@ -35,6 +36,19 @@ pub struct ParentLink {
     pub node_id: NodeId,
     /// 親 → 子の階層参照型（例: `HasComponent`）。子側に逆方向参照として記録する
     pub reference_type: String,
+}
+
+/// Variable / VariableType の Value の変更方法
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ValueEdit {
+    /// 今の Value をそのまま残す
+    #[default]
+    Keep,
+    /// Value を取り除く
+    Clear,
+    /// DataType の組み込みスカラー型の値として設定する
+    Scalar { text: String },
 }
 
 /// Frontend から送られる編集コマンド
@@ -66,6 +80,23 @@ pub enum Edit {
         display_name: LocalizedText,
         #[serde(default)]
         description: Option<LocalizedText>,
+    },
+    /// Variable / VariableType の DataType などの属性と Value を更新する。
+    /// アクセス属性（`access_level` など）は Variable にだけ適用し、省略時は変えない
+    UpdateVariable {
+        node_id: NodeId,
+        data_type: String,
+        value_rank: i32,
+        #[serde(default)]
+        array_dimensions: Option<String>,
+        #[serde(default)]
+        access_level: Option<u8>,
+        #[serde(default)]
+        user_access_level: Option<u8>,
+        #[serde(default)]
+        historizing: Option<bool>,
+        #[serde(default)]
+        value: ValueEdit,
     },
     /// ノードを削除し、そのノードを指す参照・ParentNodeId も取り除く
     DeleteNode { node_id: NodeId },
@@ -99,6 +130,18 @@ pub enum EditError {
     NothingToRedo,
     #[error("{0:?} nodes cannot be added at the top level")]
     NoTopLevelPlacement(NodeClass),
+    #[error("Node {0} is not a Variable or VariableType")]
+    NotAVariable(NodeId),
+    #[error("The DataType is empty")]
+    EmptyDataType,
+    #[error("ValueRank {0} is not valid")]
+    InvalidValueRank(i32),
+    #[error("ArrayDimensions {0} is not valid")]
+    InvalidArrayDimensions(String),
+    #[error("Only scalar values of built-in types can be edited (DataType {0})")]
+    UnsupportedValue(String),
+    #[error(transparent)]
+    InvalidValue(VariantError),
     #[error("Target node {0} was not found")]
     TargetNotFound(NodeId),
     #[error("The reference type is empty")]
@@ -237,6 +280,28 @@ fn apply_edit(set: &mut NodeSet, edit: Edit) -> Result<Option<NodeId>, EditError
             base.description = description;
             Ok(Some(node_id))
         }
+        Edit::UpdateVariable {
+            node_id,
+            data_type,
+            value_rank,
+            array_dimensions,
+            access_level,
+            user_access_level,
+            historizing,
+            value,
+        } => {
+            let update = VariableUpdate {
+                data_type: data_type.trim().to_string(),
+                value_rank,
+                array_dimensions,
+                access_level,
+                user_access_level,
+                historizing,
+                value,
+            };
+            update_variable(set, &node_id, update)?;
+            Ok(Some(node_id))
+        }
         Edit::DeleteNode { node_id } => {
             delete_node(set, &node_id)?;
             Ok(None)
@@ -269,6 +334,127 @@ fn apply_edit(set: &mut NodeSet, edit: Edit) -> Result<Option<NodeId>, EditError
             };
             delete_reference(set, relation).map(Some)
         }
+    }
+}
+
+/// Variable / VariableType に適用する属性
+struct VariableUpdate {
+    data_type: String,
+    value_rank: i32,
+    array_dimensions: Option<String>,
+    access_level: Option<u8>,
+    user_access_level: Option<u8>,
+    historizing: Option<bool>,
+    value: ValueEdit,
+}
+
+/// ValueRank の下限（-3: ScalarOrOneDimension）
+const MIN_VALUE_RANK: i32 = -3;
+
+fn update_variable(
+    set: &mut NodeSet,
+    node_id: &NodeId,
+    update: VariableUpdate,
+) -> Result<(), EditError> {
+    let index = set
+        .nodes
+        .iter()
+        .position(|n| n.node_id() == node_id)
+        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+    if !matches!(
+        set.nodes[index],
+        UANode::Variable(_) | UANode::VariableType(_)
+    ) {
+        return Err(EditError::NotAVariable(node_id.clone()));
+    }
+    if update.data_type.is_empty() {
+        return Err(EditError::EmptyDataType);
+    }
+    if update.value_rank < MIN_VALUE_RANK {
+        return Err(EditError::InvalidValueRank(update.value_rank));
+    }
+    let array_dimensions = normalize_array_dimensions(update.array_dimensions)?;
+    let value = match update.value {
+        ValueEdit::Keep => None,
+        ValueEdit::Clear => Some(None),
+        ValueEdit::Scalar { text } => Some(Some(scalar_value(
+            set,
+            &update.data_type,
+            update.value_rank,
+            &text,
+        )?)),
+    };
+
+    match &mut set.nodes[index] {
+        UANode::Variable(var) => {
+            var.data_type = update.data_type;
+            var.value_rank = update.value_rank;
+            var.array_dimensions = array_dimensions;
+            var.access_level = update.access_level.unwrap_or(var.access_level);
+            var.user_access_level = update.user_access_level.unwrap_or(var.user_access_level);
+            var.historizing = update.historizing.unwrap_or(var.historizing);
+            if let Some(value) = value {
+                var.value = value;
+            }
+        }
+        UANode::VariableType(var_type) => {
+            var_type.data_type = update.data_type;
+            var_type.value_rank = update.value_rank;
+            var_type.array_dimensions = array_dimensions;
+            if let Some(value) = value {
+                var_type.value = value;
+            }
+        }
+        _ => unreachable!("checked above"),
+    }
+    Ok(())
+}
+
+/// カンマ区切りの次元の長さ（空なら省略）
+fn normalize_array_dimensions(raw: Option<String>) -> Result<Option<String>, EditError> {
+    let Some(raw) = raw.filter(|raw| !raw.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let lengths: Option<Vec<String>> = raw
+        .split(',')
+        .map(|part| part.trim().parse::<u32>().ok().map(|n| n.to_string()))
+        .collect();
+    lengths
+        .map(|lengths| Some(lengths.join(",")))
+        .ok_or(EditError::InvalidArrayDimensions(raw))
+}
+
+/// DataType の組み込みスカラー型の値として Variant の XML を作る
+fn scalar_value(
+    set: &NodeSet,
+    data_type: &str,
+    value_rank: i32,
+    text: &str,
+) -> Result<String, EditError> {
+    let unsupported = || EditError::UnsupportedValue(data_type.to_string());
+    // Scalar(-1) / Any(-2) / ScalarOrOneDimension(-3) だけがスカラー値を持てる
+    if !(MIN_VALUE_RANK..=-1).contains(&value_rank) {
+        return Err(unsupported());
+    }
+    let type_name = scalar_type_name(set, data_type).ok_or_else(unsupported)?;
+    scalar_value_xml(type_name, text).map_err(EditError::InvalidValue)
+}
+
+/// DataType（Alias・NodeId 文字列・型名）が組み込みスカラー型なら、その型名
+fn scalar_type_name(set: &NodeSet, data_type: &str) -> Option<&'static str> {
+    match set.resolve_node_id(data_type) {
+        Ok(NodeId {
+            namespace_index: 0,
+            identifier: Identifier::Numeric(id),
+        }) => SCALAR_TYPES
+            .iter()
+            .find(|(scalar_id, _)| *scalar_id == id)
+            .map(|(_, name)| *name),
+        Ok(_) => None,
+        Err(_) => SCALAR_TYPES
+            .iter()
+            .find(|(_, name)| *name == data_type)
+            .map(|(_, name)| *name),
     }
 }
 
@@ -644,7 +830,7 @@ impl EditorView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{Reference, UANode};
+    use crate::domain::{Reference, UANode, UAVariable};
 
     const MINIMAL: &str = include_str!("../../tests/fixtures/minimal_nodeset2.xml");
 
@@ -1475,5 +1661,258 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(edit, add_top_level(NodeClass::ObjectType, "1:BoilerType"));
+    }
+
+    fn update_variable(node_id: &NodeId, data_type: &str, value: ValueEdit) -> Edit {
+        Edit::UpdateVariable {
+            node_id: node_id.clone(),
+            data_type: data_type.into(),
+            value_rank: -1,
+            array_dimensions: None,
+            access_level: Some(3),
+            user_access_level: Some(1),
+            historizing: Some(true),
+            value,
+        }
+    }
+
+    fn variable(editor: &NodeSetEditor, node_id: &NodeId) -> UAVariable {
+        match find(editor, node_id) {
+            UANode::Variable(variable) => variable.clone(),
+            other => panic!("expected a variable, found {other:?}"),
+        }
+    }
+
+    const TYPES_NS: &str = "http://opcfoundation.org/UA/2008/02/Types.xsd";
+
+    #[test]
+    fn updates_variable_attributes_and_sets_a_scalar_value() {
+        let mut editor = editor();
+        let focus = editor
+            .apply(update_variable(
+                &temperature(),
+                " Float ",
+                ValueEdit::Scalar {
+                    text: "21.5".into(),
+                },
+            ))
+            .unwrap();
+        assert_eq!(focus, Some(temperature()));
+
+        let var = variable(&editor, &temperature());
+        assert_eq!(var.data_type, "Float");
+        assert_eq!(var.value_rank, -1);
+        assert_eq!(var.access_level, 3);
+        assert_eq!(var.user_access_level, 1);
+        assert!(var.historizing);
+        assert_eq!(
+            var.value.as_deref(),
+            Some(format!(r#"<Float xmlns="{TYPES_NS}">21.5</Float>"#).as_str())
+        );
+        assert!(editor.can_undo());
+    }
+
+    #[test]
+    fn resolves_the_data_type_of_a_value_by_alias_or_node_id() {
+        let mut editor = NodeSetEditor::new(crate::domain::new_nodeset("urn:boiler").unwrap());
+        let id = editor
+            .apply(add_top_level(NodeClass::Variable, "1:Count"))
+            .unwrap()
+            .unwrap();
+        for (data_type, element) in [
+            ("Int32", "Int32"),
+            ("i=7", "UInt32"),
+            ("ns=0;i=1", "Boolean"),
+        ] {
+            let text = if element == "Boolean" { "true" } else { "5" };
+            editor
+                .apply(update_variable(
+                    &id,
+                    data_type,
+                    ValueEdit::Scalar { text: text.into() },
+                ))
+                .unwrap();
+            assert!(
+                variable(&editor, &id)
+                    .value
+                    .unwrap()
+                    .starts_with(&format!("<{element} ")),
+                "{data_type}"
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_or_clears_the_value() {
+        let mut set = editor().set().clone();
+        let original = "<uax:Double>1</uax:Double>".to_string();
+        if let UANode::Variable(var) = &mut set.nodes[1] {
+            var.value = Some(original.clone());
+        }
+        let mut editor = NodeSetEditor::new(set);
+
+        editor
+            .apply(update_variable(&temperature(), "Double", ValueEdit::Keep))
+            .unwrap();
+        assert_eq!(variable(&editor, &temperature()).value, Some(original));
+
+        editor
+            .apply(update_variable(&temperature(), "Double", ValueEdit::Clear))
+            .unwrap();
+        assert_eq!(variable(&editor, &temperature()).value, None);
+    }
+
+    #[test]
+    fn updates_variable_types_without_access_attributes() {
+        let mut editor = editor();
+        let id = editor
+            .apply(add(NodeClass::VariableType, "1:SpeedType", None))
+            .unwrap()
+            .unwrap();
+        editor
+            .apply(Edit::UpdateVariable {
+                node_id: id.clone(),
+                data_type: "Double".into(),
+                value_rank: 1,
+                array_dimensions: Some(" 3 ".into()),
+                access_level: Some(3),
+                user_access_level: None,
+                historizing: None,
+                value: ValueEdit::Clear,
+            })
+            .unwrap();
+        let UANode::VariableType(var_type) = find(&editor, &id) else {
+            panic!("expected a variable type")
+        };
+        assert_eq!(var_type.data_type, "Double");
+        assert_eq!(var_type.value_rank, 1);
+        assert_eq!(var_type.array_dimensions.as_deref(), Some("3"));
+    }
+
+    #[test]
+    fn rejects_invalid_variable_updates_without_changing_state() {
+        let mut editor = editor();
+        let scalar = |text: &str| ValueEdit::Scalar { text: text.into() };
+        let with = |f: &dyn Fn(&mut Edit)| {
+            let mut edit = update_variable(&temperature(), "Double", ValueEdit::Keep);
+            f(&mut edit);
+            edit
+        };
+        let cases = [
+            (
+                update_variable(&device(), "Double", ValueEdit::Keep),
+                EditError::NotAVariable(device()),
+            ),
+            (
+                update_variable(&NodeId::numeric(1, 9), "Double", ValueEdit::Keep),
+                EditError::NodeNotFound(NodeId::numeric(1, 9)),
+            ),
+            (
+                update_variable(&temperature(), " ", ValueEdit::Keep),
+                EditError::EmptyDataType,
+            ),
+            (
+                with(&|edit| {
+                    if let Edit::UpdateVariable { value_rank, .. } = edit {
+                        *value_rank = -4;
+                    }
+                }),
+                EditError::InvalidValueRank(-4),
+            ),
+            (
+                with(&|edit| {
+                    if let Edit::UpdateVariable {
+                        array_dimensions, ..
+                    } = edit
+                    {
+                        *array_dimensions = Some("2,x".into());
+                    }
+                }),
+                EditError::InvalidArrayDimensions("2,x".into()),
+            ),
+            (
+                update_variable(&temperature(), "Double", scalar("hot")),
+                EditError::InvalidValue(crate::xml::variant::VariantError::InvalidValue {
+                    type_name: "Double".into(),
+                    value: "hot".into(),
+                }),
+            ),
+            (
+                update_variable(&temperature(), "i=24", scalar("1")),
+                EditError::UnsupportedValue("i=24".into()),
+            ),
+            (
+                with(&|edit| {
+                    if let Edit::UpdateVariable {
+                        value_rank, value, ..
+                    } = edit
+                    {
+                        *value_rank = 1;
+                        *value = ValueEdit::Scalar { text: "1".into() };
+                    }
+                }),
+                EditError::UnsupportedValue("Double".into()),
+            ),
+        ];
+        for (edit, expected) in cases {
+            assert_eq!(editor.apply(edit.clone()), Err(expected), "{edit:?}");
+        }
+        assert!(!editor.can_undo());
+        assert_eq!(
+            EditError::NotAVariable(device()).to_string(),
+            "Node ns=1;i=1001 is not a Variable or VariableType"
+        );
+        assert_eq!(
+            EditError::EmptyDataType.to_string(),
+            "The DataType is empty"
+        );
+        assert_eq!(
+            EditError::InvalidValueRank(-4).to_string(),
+            "ValueRank -4 is not valid"
+        );
+        assert_eq!(
+            EditError::InvalidArrayDimensions("2,x".into()).to_string(),
+            "ArrayDimensions 2,x is not valid"
+        );
+        assert_eq!(
+            EditError::UnsupportedValue("i=24".into()).to_string(),
+            "Only scalar values of built-in types can be edited (DataType i=24)"
+        );
+    }
+
+    #[test]
+    fn deserializes_variable_updates() {
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "updateVariable",
+            "nodeId": "ns=1;i=1002",
+            "dataType": "Double",
+            "valueRank": -1,
+            "accessLevel": 3,
+            "userAccessLevel": 1,
+            "historizing": true,
+            "value": {"kind": "scalar", "text": "1"}
+        }))
+        .unwrap();
+        assert_eq!(
+            edit,
+            update_variable(
+                &temperature(),
+                "Double",
+                ValueEdit::Scalar { text: "1".into() }
+            )
+        );
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "updateVariable", "nodeId": "ns=1;i=1002", "dataType": "Double",
+            "valueRank": -1, "value": {"kind": "clear"}
+        }))
+        .unwrap();
+        assert!(matches!(
+            edit,
+            Edit::UpdateVariable {
+                access_level: None,
+                value: ValueEdit::Clear,
+                ..
+            }
+        ));
     }
 }

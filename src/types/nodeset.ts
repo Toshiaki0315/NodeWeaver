@@ -1,13 +1,7 @@
 // Rust 側 `domain::NodeSetOverview` の JSON 表現（src-tauri/src/domain/overview.rs と対応）
 
 export type NodeClass =
-  | 'Object'
-  | 'Variable'
-  | 'Method'
-  | 'ObjectType'
-  | 'VariableType'
-  | 'DataType'
-  | 'ReferenceType';
+  'Object' | 'Variable' | 'Method' | 'ObjectType' | 'VariableType' | 'DataType' | 'ReferenceType';
 
 export interface LocalizedText {
   locale?: string;
@@ -40,6 +34,10 @@ export type UANode = NodeBase &
         valueRank: number;
         arrayDimensions?: string;
         accessLevel: number;
+        userAccessLevel: number;
+        historizing: boolean;
+        /** Value 要素の内容（Variant の XML 表現） */
+        value?: string;
       }
     | { nodeClass: 'Method'; parentNodeId?: string; executable: boolean }
     | { nodeClass: 'ObjectType'; isAbstract: boolean }
@@ -49,6 +47,7 @@ export type UANode = NodeBase &
         valueRank: number;
         arrayDimensions?: string;
         isAbstract: boolean;
+        value?: string;
       }
     | { nodeClass: 'DataType'; isAbstract: boolean }
     | {
@@ -75,6 +74,8 @@ export interface NodeSetOverview {
   nodes: UANode[];
   tree: TreeItem[];
   issues: ValidationIssue[];
+  /** `nodes` と同じ並びで、Value が組み込みスカラー型ならその文字列表現 */
+  scalarValues: (string | null)[];
 }
 
 /** Rust 側 `domain::EditorView` */
@@ -88,6 +89,23 @@ export interface EditorView {
   droppedContent: string[];
   /** 直前の編集で追加・更新されたノード */
   focusNodeId?: string;
+}
+
+/** Rust 側 `domain::ValueEdit`（Value の変更方法） */
+export type ValueEdit = { kind: 'keep' } | { kind: 'clear' } | { kind: 'scalar'; text: string };
+
+/** 値と DataType を持つノード */
+export type VariableNode = Extract<UANode, { nodeClass: 'Variable' | 'VariableType' }>;
+
+/** Variable / VariableType の属性の更新内容。アクセス属性は Variable のみ */
+export interface VariableUpdate {
+  dataType: string;
+  valueRank: number;
+  arrayDimensions?: string;
+  accessLevel?: number;
+  userAccessLevel?: number;
+  historizing?: boolean;
+  value: ValueEdit;
 }
 
 /** Rust 側 `domain::Edit`（apply_edit コマンドの入力） */
@@ -107,6 +125,7 @@ export type Edit =
       description?: LocalizedText;
     }
   | { type: 'addTopLevelNode'; nodeClass: NodeClass; browseName: string }
+  | ({ type: 'updateVariable'; nodeId: string } & VariableUpdate)
   | { type: 'deleteNode'; nodeId: string }
   | ({ type: 'addReference' | 'deleteReference'; nodeId: string } & Reference);
 

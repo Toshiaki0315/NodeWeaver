@@ -3,6 +3,7 @@ import { renderInEnglish, renderInJapanese } from './i18n';
 import { describe, it, expect, vi } from 'vitest';
 import { NodeDetails } from '../components/NodeDetails';
 import { sampleOverview } from './fixtures';
+import type { UANode } from '../types/nodeset';
 
 function field(label: string) {
   const term = screen.getByText(label, { selector: 'dt' });
@@ -23,6 +24,51 @@ describe('NodeDetails', () => {
     expect(field('BrowseName')).toHaveTextContent('1:Temperature');
     expect(field('DisplayName')).toHaveTextContent('Temperature [en]');
     expect(field('Description')).toHaveTextContent('Current temperature');
+  });
+
+  it('shows the attributes and value of a variable', () => {
+    renderInEnglish(<NodeDetails node={sampleOverview.nodes[1]} scalarValue="21.5" />);
+    expect(field('DataType')).toHaveTextContent('Double');
+    expect(field('ValueRank')).toHaveTextContent('Scalar (-1)');
+    expect(screen.queryByText('ArrayDimensions', { selector: 'dt' })).toBeNull();
+    expect(field('AccessLevel')).toHaveTextContent('3 (CurrentRead, CurrentWrite)');
+    expect(field('UserAccessLevel')).toHaveTextContent('1 (CurrentRead)');
+    expect(field('Historizing')).toHaveTextContent('false');
+    expect(field('Value')).toHaveTextContent(/^21\.5$/);
+  });
+
+  it('shows the raw XML of values that are not built-in scalars', () => {
+    const node = {
+      ...sampleOverview.nodes[1],
+      valueRank: 1,
+      arrayDimensions: '2',
+      accessLevel: 0,
+      value: '<ListOfInt32><Int32>1</Int32></ListOfInt32>',
+    } as UANode;
+    renderInEnglish(<NodeDetails node={node} scalarValue={null} />);
+    expect(field('ValueRank')).toHaveTextContent('OneDimension (1)');
+    expect(field('ArrayDimensions')).toHaveTextContent('2');
+    expect(field('AccessLevel')).toHaveTextContent(/^0$/);
+    expect(field('Value')).toHaveTextContent('<ListOfInt32><Int32>1</Int32></ListOfInt32>');
+  });
+
+  it('shows the attributes of a variable type', () => {
+    const node: UANode = {
+      nodeClass: 'VariableType',
+      nodeId: 'ns=1;i=5',
+      browseName: '1:SpeedType',
+      displayName: { text: 'SpeedType' },
+      references: [],
+      dataType: 'Double',
+      valueRank: 7,
+      isAbstract: true,
+    };
+    renderInEnglish(<NodeDetails node={node} />);
+    expect(field('DataType')).toHaveTextContent('Double');
+    expect(field('ValueRank')).toHaveTextContent(/^7$/);
+    expect(field('IsAbstract')).toHaveTextContent('true');
+    expect(screen.queryByText('Value', { selector: 'dt' })).toBeNull();
+    expect(screen.queryByText('AccessLevel', { selector: 'dt' })).toBeNull();
   });
 
   it('omits the description and locale when absent', () => {
