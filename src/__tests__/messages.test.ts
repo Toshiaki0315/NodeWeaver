@@ -65,6 +65,8 @@ describe('messages', () => {
       { code: 'duplicateFieldValue', value: '2', message: '' },
       { code: 'enumStringsNeedSequentialValues', message: '' },
       { code: 'targetNotFound', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'cannotMove', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'moveIntoOwnSubtree', nodeId: 'ns=1;i=1', message: '' },
       { code: 'menuFailed', detail: 'gone', message: '' },
       { code: 'malformedXml', detail: 'bad tag', message: '' },
       { code: 'unexpectedRoot', element: 'Foo', message: '' },

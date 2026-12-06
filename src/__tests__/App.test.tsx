@@ -596,6 +596,37 @@ describe('App', () => {
     });
   });
 
+  it('duplicates and moves the selected node', async () => {
+    renderInEnglish(<App />);
+    await openFile();
+    select('Reset');
+
+    applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true, dirty: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate node' }));
+    await screen.findByLabelText('Unsaved changes');
+    expect(applyMock).toHaveBeenLastCalledWith({ type: 'duplicateNode', nodeId: 'ns=1;i=2000' });
+
+    select('Reset');
+    applyMock.mockRejectedValueOnce({
+      code: 'moveIntoOwnSubtree',
+      nodeId: 'ns=1;i=2000',
+      message: 'ns=1;i=2000 cannot be moved under itself or one of its children',
+    });
+    const form = screen.getByRole('form', { name: 'Move to another parent' });
+    fireEvent.change(within(form).getByLabelText('New parent'), {
+      target: { value: 'ns=1;i=1001' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'ns=1;i=2000 cannot be moved under itself or one of its children',
+    );
+    expect(applyMock).toHaveBeenLastCalledWith({
+      type: 'moveNode',
+      nodeId: 'ns=1;i=2000',
+      parent: { nodeId: 'ns=1;i=1001', referenceType: 'HasComponent' },
+    });
+  });
+
   describe('new NodeSet', () => {
     it('creates an untitled NodeSet with the given namespace URI', async () => {
       renderInEnglish(<App />);

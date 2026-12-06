@@ -256,6 +256,8 @@ export type Edit =
   | { type: 'updateDataTypeDefinition'; nodeId: string; fields: DataTypeField[] }
   | { type: 'updateModelInfo'; namespaceUris: string[]; models: ModelTableEntry[] }
   | { type: 'deleteNode'; nodeId: string }
+  | { type: 'duplicateNode'; nodeId: string }
+  | { type: 'moveNode'; nodeId: string; parent: { nodeId: string; referenceType: string } }
   | ({ type: 'addReference' | 'deleteReference'; nodeId: string } & Reference);
 
 /** Rust 側 `domain::ReferenceGraph`（選択ノードを中心とした参照関係） */
