@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { TreeItem, UANode } from '../types/nodeset';
 import { nodeLabel } from './format';
+import { useI18n } from '../i18n/I18nProvider';
 
 interface NodeTreeProps {
   nodes: UANode[];
@@ -25,6 +26,7 @@ function pathTo(items: TreeItem[], target: number): number[] {
 
 /** 階層参照に基づくノードツリー。ルートのみ初期展開し、選択ノードの祖先は自動で展開する。 */
 export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps) {
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(
     () => new Set(tree.map((item) => item.index)),
   );
@@ -42,7 +44,7 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
   }, [selectedIndex, tree]);
 
   if (tree.length === 0) {
-    return <p className="placeholder">No nodes</p>;
+    return <p className="placeholder">{t.noNodes}</p>;
   }
 
   const toggle = (index: number) => {
@@ -75,7 +77,7 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
             <button
               type="button"
               className="tree-toggle"
-              aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${label}`}
+              aria-label={isExpanded ? t.collapse(label) : t.expand(label)}
               onClick={() => toggle(item.index)}
             >
               {isExpanded ? '▾' : '▸'}
@@ -86,7 +88,7 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
           <button
             type="button"
             className="tree-label"
-            aria-label={`Select ${label}`}
+            aria-label={t.select(label)}
             onClick={() => onSelect(item.index)}
           >
             <span className="node-class">{node.nodeClass}</span>
@@ -101,7 +103,7 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
   };
 
   return (
-    <ul role="tree" aria-label="Nodes" className="node-tree">
+    <ul role="tree" aria-label={t.nodes} className="node-tree">
       {tree.map((item) => renderItem(item, 1))}
     </ul>
   );

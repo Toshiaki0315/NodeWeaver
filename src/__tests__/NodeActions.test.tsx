@@ -1,4 +1,5 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
+import { renderInEnglish, renderInJapanese } from './i18n';
 import { describe, it, expect, vi } from 'vitest';
 import { NodeActions } from '../components/NodeActions';
 import { sampleOverview } from './fixtures';
@@ -8,7 +9,7 @@ const temperature = sampleOverview.nodes[1];
 
 function renderActions(node: UANode = temperature) {
   const handlers = { onUpdate: vi.fn(), onAddChild: vi.fn(), onDelete: vi.fn() };
-  render(<NodeActions node={node} {...handlers} />);
+  renderInEnglish(<NodeActions node={node} {...handlers} />);
   return handlers;
 }
 
@@ -113,5 +114,17 @@ describe('NodeActions', () => {
     const { onDelete } = renderActions();
     fireEvent.click(screen.getByRole('button', { name: 'Delete node' }));
     expect(onDelete).toHaveBeenCalled();
+  });
+
+  it('shows its labels in Japanese', () => {
+    renderInJapanese(
+      <NodeActions node={temperature} onUpdate={vi.fn()} onAddChild={vi.fn()} onDelete={vi.fn()} />,
+    );
+    expect(screen.getByRole('form', { name: '属性の編集' })).toBeInTheDocument();
+    expect(screen.getByLabelText('ロケール')).toBeInTheDocument();
+    expect(screen.getByLabelText('子の BrowseName')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '適用' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '子ノードを追加' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ノードを削除' })).toBeInTheDocument();
   });
 });

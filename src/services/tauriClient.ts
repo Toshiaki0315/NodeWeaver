@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, open, save } from '@tauri-apps/plugin-dialog';
+import type { ConfirmDialog, Language } from '../i18n/messages';
 import type { Edit, EditorView, ReferenceGraph } from '../types/nodeset';
 
 export async function getAppVersion(): Promise<string> {
@@ -52,26 +53,6 @@ export async function pickSavePath(defaultPath?: string): Promise<string | null>
   return save({ defaultPath, filters: NODESET_FILTERS });
 }
 
-/** 未保存の変更を破棄して別のファイルを開くかの確認ダイアログ */
-export async function confirmDiscardChanges(fileName: string): Promise<boolean> {
-  return ask(`${fileName} has unsaved changes. Discard them and open another file?`, {
-    title: 'Unsaved changes',
-    kind: 'warning',
-    okLabel: 'Discard',
-    cancelLabel: 'Cancel',
-  });
-}
-
-/** 未保存の変更を破棄してアプリを終了するかの確認ダイアログ */
-export async function confirmCloseWithUnsavedChanges(fileName: string): Promise<boolean> {
-  return ask(`${fileName} has unsaved changes. Quit NodeWeaver and discard them?`, {
-    title: 'Unsaved changes',
-    kind: 'warning',
-    okLabel: 'Quit',
-    cancelLabel: 'Cancel',
-  });
-}
-
 /**
  * ウィンドウを閉じる要求（閉じるボタン・Cmd+Q）を監視する。
  * handler が false を返すと閉じるのを取りやめる。戻り値は監視を解除する関数
@@ -84,21 +65,17 @@ export async function onCloseRequested(handler: () => Promise<boolean>): Promise
   });
 }
 
-/** 読み込み時に取り込めなかった内容が保存で失われることの確認ダイアログ */
-export async function confirmDataLoss(droppedContent: string[]): Promise<boolean> {
-  const items = droppedContent.map((item) => `• ${item}`).join('\n');
-  return ask(
-    `This file contains content NodeWeaver cannot keep. Saving will remove:\n\n${items}\n\nSave anyway?`,
-    { title: 'Content will be lost', kind: 'warning', okLabel: 'Save', cancelLabel: 'Cancel' },
-  );
+/** 警告付きの確認ダイアログ（文言は表示言語に合わせて呼び出し側が用意する） */
+export async function confirm({
+  title,
+  message,
+  okLabel,
+  cancelLabel,
+}: ConfirmDialog): Promise<boolean> {
+  return ask(message, { title, kind: 'warning', okLabel, cancelLabel });
 }
 
-/** ノード削除の確認ダイアログ */
-export async function confirmDeletion(label: string): Promise<boolean> {
-  return ask(`Delete "${label}"? References to this node will also be removed.`, {
-    title: 'Delete node',
-    kind: 'warning',
-    okLabel: 'Delete',
-    cancelLabel: 'Cancel',
-  });
+/** メニューバーの表示言語を切り替える */
+export async function setMenuLanguage(language: Language): Promise<void> {
+  await invoke('set_menu_language', { language });
 }

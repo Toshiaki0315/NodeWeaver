@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import { renderInEnglish, renderInJapanese } from './i18n';
 import { describe, it, expect } from 'vitest';
 import { NodeDetails } from '../components/NodeDetails';
 import { sampleOverview } from './fixtures';
@@ -10,12 +11,12 @@ function field(label: string) {
 
 describe('NodeDetails', () => {
   it('prompts for a selection when no node is selected', () => {
-    render(<NodeDetails node={null} />);
+    renderInEnglish(<NodeDetails node={null} />);
     expect(screen.getByText('Select a node to see its attributes')).toBeInTheDocument();
   });
 
   it('shows the common attributes of the node', () => {
-    render(<NodeDetails node={sampleOverview.nodes[1]} />);
+    renderInEnglish(<NodeDetails node={sampleOverview.nodes[1]} />);
     expect(screen.getByRole('heading', { name: 'Temperature' })).toBeInTheDocument();
     expect(field('NodeClass')).toHaveTextContent('Variable');
     expect(field('NodeId')).toHaveTextContent('ns=1;i=1002');
@@ -25,13 +26,13 @@ describe('NodeDetails', () => {
   });
 
   it('omits the description and locale when absent', () => {
-    render(<NodeDetails node={sampleOverview.nodes[0]} />);
+    renderInEnglish(<NodeDetails node={sampleOverview.nodes[0]} />);
     expect(field('DisplayName')).toHaveTextContent(/^SampleDevice$/);
     expect(screen.queryByText('Description', { selector: 'dt' })).toBeNull();
   });
 
   it('lists references with direction and target', () => {
-    render(<NodeDetails node={sampleOverview.nodes[0]} />);
+    renderInEnglish(<NodeDetails node={sampleOverview.nodes[0]} />);
     const table = screen.getByRole('table', { name: 'References' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(2);
@@ -44,8 +45,22 @@ describe('NodeDetails', () => {
   });
 
   it('shows a placeholder when the node has no references', () => {
-    render(<NodeDetails node={sampleOverview.nodes[3]} />);
+    renderInEnglish(<NodeDetails node={sampleOverview.nodes[3]} />);
     expect(screen.getByText('No references')).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('shows its labels in Japanese and keeps OPC UA attribute names', () => {
+    renderInJapanese(<NodeDetails node={sampleOverview.nodes[1]} />);
+    expect(screen.getByText('BrowseName')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: '参照' });
+    expect(within(table).getByRole('columnheader', { name: '方向' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: '参照先' })).toBeInTheDocument();
+    expect(within(table).getAllByText('逆方向').length).toBeGreaterThan(0);
+  });
+
+  it('prompts for a selection in Japanese', () => {
+    renderInJapanese(<NodeDetails node={null} />);
+    expect(screen.getByText('ノードを選択すると属性が表示されます')).toBeInTheDocument();
   });
 });

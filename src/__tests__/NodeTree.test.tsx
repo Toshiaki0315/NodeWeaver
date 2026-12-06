@@ -1,11 +1,12 @@
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { screen, fireEvent, within } from '@testing-library/react';
+import { renderInEnglish, renderInJapanese } from './i18n';
 import { describe, it, expect, vi } from 'vitest';
 import { NodeTree } from '../components/NodeTree';
 import { sampleOverview } from './fixtures';
 import type { UANode } from '../types/nodeset';
 
 function renderTree(selectedIndex: number | null = null, onSelect = vi.fn()) {
-  render(
+  renderInEnglish(
     <NodeTree
       nodes={sampleOverview.nodes}
       tree={sampleOverview.tree}
@@ -34,7 +35,10 @@ describe('NodeTree', () => {
 
   it('marks tree levels and node classes', () => {
     renderTree();
-    expect(screen.getByRole('treeitem', { name: 'SampleDevice' })).toHaveAttribute('aria-level', '1');
+    expect(screen.getByRole('treeitem', { name: 'SampleDevice' })).toHaveAttribute(
+      'aria-level',
+      '1',
+    );
     const temperature = screen.getByRole('treeitem', { name: 'Temperature' });
     expect(temperature).toHaveAttribute('aria-level', '2');
     expect(within(temperature).getByText('Variable')).toBeInTheDocument();
@@ -78,7 +82,7 @@ describe('NodeTree', () => {
     const nodes: UANode[] = [
       { ...sampleOverview.nodes[3], displayName: { text: '' }, browseName: '1:Unnamed' },
     ];
-    render(
+    renderInEnglish(
       <NodeTree
         nodes={nodes}
         tree={[{ index: 0, children: [] }]}
@@ -90,14 +94,14 @@ describe('NodeTree', () => {
   });
 
   it('shows a placeholder for an empty tree', () => {
-    render(<NodeTree nodes={[]} tree={[]} selectedIndex={null} onSelect={vi.fn()} />);
+    renderInEnglish(<NodeTree nodes={[]} tree={[]} selectedIndex={null} onSelect={vi.fn()} />);
     expect(screen.getByText('No nodes')).toBeInTheDocument();
     expect(screen.queryByRole('tree')).toBeNull();
   });
 
   it('expands the ancestors of the selected node', () => {
     const props = { nodes: sampleOverview.nodes, tree: sampleOverview.tree, onSelect: vi.fn() };
-    const { rerender } = render(<NodeTree {...props} selectedIndex={null} />);
+    const { rerender } = renderInEnglish(<NodeTree {...props} selectedIndex={null} />);
     expect(screen.queryByRole('treeitem', { name: 'Unit' })).toBeNull();
 
     rerender(<NodeTree {...props} selectedIndex={2} />);
@@ -106,5 +110,26 @@ describe('NodeTree', () => {
       'aria-expanded',
       'true',
     );
+  });
+
+  it('shows its labels in Japanese', () => {
+    renderInJapanese(
+      <NodeTree
+        nodes={sampleOverview.nodes}
+        tree={sampleOverview.tree}
+        selectedIndex={null}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('tree', { name: 'ノード' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SampleDevice を折りたたむ' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'SampleDevice を折りたたむ' }));
+    expect(screen.getByRole('button', { name: 'SampleDevice を展開' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SampleDevice を選択' })).toBeInTheDocument();
+  });
+
+  it('says there are no nodes in Japanese', () => {
+    renderInJapanese(<NodeTree nodes={[]} tree={[]} selectedIndex={null} onSelect={vi.fn()} />);
+    expect(screen.getByText('ノードがありません')).toBeInTheDocument();
   });
 });

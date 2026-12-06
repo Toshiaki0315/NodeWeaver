@@ -1,6 +1,6 @@
 pub mod commands;
 pub mod domain;
-mod menu;
+pub mod menu;
 pub mod xml;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -8,7 +8,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::AppState::default())
-        .menu(menu::build)
+        .menu(|app| menu::build(app, menu::Language::default()))
         .on_menu_event(menu::handle_event)
         .invoke_handler(tauri::generate_handler![
             commands::get_app_version,
@@ -18,6 +18,7 @@ pub fn run() {
             commands::redo,
             commands::save_nodeset,
             commands::save_nodeset_as,
+            commands::set_menu_language,
             commands::get_reference_graph
         ])
         .run(tauri::generate_context!())

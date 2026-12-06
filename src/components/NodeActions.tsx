@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { LocalizedText, NodeClass, UANode } from '../types/nodeset';
 import { hasQualifiedName, namespacePrefix } from './format';
+import { useI18n } from '../i18n/I18nProvider';
 
 export interface NodeAttributesUpdate {
   browseName: string;
@@ -42,6 +43,7 @@ const CHILD_REFERENCE_TYPES = [
 /** 選択ノードの編集・子ノード追加・削除。ノードや内容が変わったら親が key で作り直す。 */
 export function NodeActions({ node, onUpdate, onAddChild, onDelete }: NodeActionsProps) {
   const id = useId();
+  const { t } = useI18n();
   const prefix = namespacePrefix(node.browseName);
 
   const [browseName, setBrowseName] = useState(node.browseName);
@@ -89,7 +91,7 @@ export function NodeActions({ node, onUpdate, onAddChild, onDelete }: NodeAction
   return (
     <div className="node-actions">
       <form onSubmit={handleSave} aria-labelledby={`${id}-edit`}>
-        <h3 id={`${id}-edit`}>Edit attributes</h3>
+        <h3 id={`${id}-edit`}>{t.editAttributes}</h3>
         <label htmlFor={`${id}-browse`}>BrowseName</label>
         <input
           id={`${id}-browse`}
@@ -102,7 +104,7 @@ export function NodeActions({ node, onUpdate, onAddChild, onDelete }: NodeAction
           value={displayName}
           onChange={(e) => setDisplayName(e.target.value)}
         />
-        <label htmlFor={`${id}-locale`}>Locale</label>
+        <label htmlFor={`${id}-locale`}>{t.locale}</label>
         <input id={`${id}-locale`} value={locale} onChange={(e) => setLocale(e.target.value)} />
         <label htmlFor={`${id}-description`}>Description</label>
         <textarea
@@ -111,12 +113,12 @@ export function NodeActions({ node, onUpdate, onAddChild, onDelete }: NodeAction
           onChange={(e) => setDescription(e.target.value)}
         />
         <button type="submit" disabled={!canSave}>
-          Apply
+          {t.apply}
         </button>
       </form>
 
       <form onSubmit={handleAdd} aria-labelledby={`${id}-add`}>
-        <h3 id={`${id}-add`}>Add child</h3>
+        <h3 id={`${id}-add`}>{t.addChild}</h3>
         <label htmlFor={`${id}-class`}>NodeClass</label>
         <select
           id={`${id}-class`}
@@ -127,8 +129,12 @@ export function NodeActions({ node, onUpdate, onAddChild, onDelete }: NodeAction
             <option key={nodeClass}>{nodeClass}</option>
           ))}
         </select>
-        <label htmlFor={`${id}-child`}>Child BrowseName</label>
-        <input id={`${id}-child`} value={childName} onChange={(e) => setChildName(e.target.value)} />
+        <label htmlFor={`${id}-child`}>{t.childBrowseName}</label>
+        <input
+          id={`${id}-child`}
+          value={childName}
+          onChange={(e) => setChildName(e.target.value)}
+        />
         <label htmlFor={`${id}-reference`}>ReferenceType</label>
         <select
           id={`${id}-reference`}
@@ -140,12 +146,12 @@ export function NodeActions({ node, onUpdate, onAddChild, onDelete }: NodeAction
           ))}
         </select>
         <button type="submit" disabled={!canAdd}>
-          Add child
+          {t.addChild}
         </button>
       </form>
 
       <button type="button" className="danger" onClick={onDelete}>
-        Delete node
+        {t.deleteNode}
       </button>
     </div>
   );

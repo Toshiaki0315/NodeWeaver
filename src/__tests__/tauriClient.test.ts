@@ -24,10 +24,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 
 import {
   applyEdit,
-  confirmDataLoss,
-  confirmDeletion,
-  confirmCloseWithUnsavedChanges,
-  confirmDiscardChanges,
+  confirm,
   getAppVersion,
   getReferenceGraph,
   onCloseRequested,
@@ -37,6 +34,7 @@ import {
   redo,
   saveNodeSet,
   saveNodeSetAs,
+  setMenuLanguage,
   undo,
 } from '../services/tauriClient';
 import { sampleGraph, sampleView } from './fixtures';
@@ -71,16 +69,6 @@ describe('tauriClient', () => {
     expect(cancelled.preventDefault).toHaveBeenCalledTimes(1);
   });
 
-  it('confirmCloseWithUnsavedChanges warns before quitting', async () => {
-    askMock.mockResolvedValue(false);
-
-    await expect(confirmCloseWithUnsavedChanges('model.xml')).resolves.toBe(false);
-    expect(askMock).toHaveBeenCalledWith(
-      'model.xml has unsaved changes. Quit NodeWeaver and discard them?',
-      { title: 'Unsaved changes', kind: 'warning', okLabel: 'Quit', cancelLabel: 'Cancel' },
-    );
-  });
-
   it('saveNodeSet and saveNodeSetAs invoke the save commands', async () => {
     invokeMock.mockResolvedValue(sampleView);
 
@@ -102,25 +90,29 @@ describe('tauriClient', () => {
     });
   });
 
-  it('confirmDiscardChanges warns about unsaved changes', async () => {
+  it('confirm shows a warning dialog with the given text', async () => {
     askMock.mockResolvedValue(true);
+    const dialog = {
+      title: 'ノードの削除',
+      message: '「Temperature」を削除しますか？',
+      okLabel: '削除',
+      cancelLabel: 'キャンセル',
+    };
 
-    await expect(confirmDiscardChanges('model.xml')).resolves.toBe(true);
-    expect(askMock).toHaveBeenCalledWith(
-      'model.xml has unsaved changes. Discard them and open another file?',
-      { title: 'Unsaved changes', kind: 'warning', okLabel: 'Discard', cancelLabel: 'Cancel' },
-    );
+    await expect(confirm(dialog)).resolves.toBe(true);
+    expect(askMock).toHaveBeenCalledWith('「Temperature」を削除しますか？', {
+      title: 'ノードの削除',
+      kind: 'warning',
+      okLabel: '削除',
+      cancelLabel: 'キャンセル',
+    });
   });
 
-  it('confirmDataLoss lists the content that will not be saved', async () => {
-    askMock.mockResolvedValue(false);
+  it('setMenuLanguage invokes set_menu_language', async () => {
+    invokeMock.mockResolvedValue(undefined);
 
-    await expect(confirmDataLoss(['Extensions', 'UAObject@Symbolic'])).resolves.toBe(false);
-    expect(askMock).toHaveBeenCalledWith(
-      'This file contains content NodeWeaver cannot keep. Saving will remove:\n\n' +
-        '• Extensions\n• UAObject@Symbolic\n\nSave anyway?',
-      { title: 'Content will be lost', kind: 'warning', okLabel: 'Save', cancelLabel: 'Cancel' },
-    );
+    await setMenuLanguage('en');
+    expect(invokeMock).toHaveBeenCalledWith('set_menu_language', { language: 'en' });
   });
 
   it('getAppVersion invokes the get_app_version command', async () => {
@@ -171,16 +163,6 @@ describe('tauriClient', () => {
     expect(invokeMock).toHaveBeenLastCalledWith('undo');
     await expect(redo()).resolves.toBe(sampleView);
     expect(invokeMock).toHaveBeenLastCalledWith('redo');
-  });
-
-  it('confirmDeletion asks the user with a warning dialog', async () => {
-    askMock.mockResolvedValue(true);
-
-    await expect(confirmDeletion('Temperature')).resolves.toBe(true);
-    expect(askMock).toHaveBeenCalledWith(
-      'Delete "Temperature"? References to this node will also be removed.',
-      { title: 'Delete node', kind: 'warning', okLabel: 'Delete', cancelLabel: 'Cancel' },
-    );
   });
 
   it('getReferenceGraph invokes get_reference_graph with the node id', async () => {
