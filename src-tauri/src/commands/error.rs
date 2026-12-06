@@ -147,6 +147,8 @@ fn edit_details(err: &EditError) -> Details {
             vec![("nodeClass", format!("{node_class:?}"))],
         ),
         EditError::NotAVariable(id) => ("notAVariable", node(id)),
+        EditError::NotAType(id) => ("notAType", node(id)),
+        EditError::AbstractType(id) => ("abstractType", node(id)),
         EditError::EmptyDataType => ("emptyDataType", vec![]),
         EditError::InvalidValueRank(rank) => {
             ("invalidValueRank", vec![("valueRank", rank.to_string())])
@@ -341,6 +343,16 @@ mod tests {
             (
                 EditError::NotAVariable(node()).into(),
                 "notAVariable",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NotAType(node()).into(),
+                "notAType",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::AbstractType(node()).into(),
+                "abstractType",
                 json!({ "nodeId": "ns=1;i=7" }),
             ),
             (EditError::EmptyDataType.into(), "emptyDataType", json!({})),

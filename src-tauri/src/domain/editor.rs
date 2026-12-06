@@ -7,6 +7,7 @@ use thiserror::Error;
 
 use super::graph::OTHER_REFERENCE_TYPES;
 use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
+use super::instantiate::instantiate;
 use super::{
     defaults, Identifier, LocalizedText, NodeBase, NodeClass, NodeId, NodeSet, NodeSetOverview,
     QualifiedName, Reference, UADataType, UAMethod, UANode, UAObject, UAObjectType,
@@ -98,6 +99,14 @@ pub enum Edit {
         #[serde(default)]
         value: ValueEdit,
     },
+    /// 型（ObjectType / VariableType）からインスタンスを作り、Mandatory な子ノードも複製する。
+    /// `parent` 省略時は Objects フォルダの下に置く
+    Instantiate {
+        type_id: NodeId,
+        browse_name: QualifiedName,
+        #[serde(default)]
+        parent: Option<ParentLink>,
+    },
     /// ノードを削除し、そのノードを指す参照・ParentNodeId も取り除く
     DeleteNode { node_id: NodeId },
     /// `node_id` のノードに参照を記録する
@@ -132,6 +141,10 @@ pub enum EditError {
     NoTopLevelPlacement(NodeClass),
     #[error("Node {0} is not a Variable or VariableType")]
     NotAVariable(NodeId),
+    #[error("Node {0} is not an ObjectType or VariableType")]
+    NotAType(NodeId),
+    #[error("{0} is an abstract type and cannot be instantiated")]
+    AbstractType(NodeId),
     #[error("The DataType is empty")]
     EmptyDataType,
     #[error("ValueRank {0} is not valid")]
@@ -247,7 +260,7 @@ impl NodeSetEditor {
     }
 }
 
-fn ns0(id: u32) -> NodeId {
+pub(super) fn ns0(id: u32) -> NodeId {
     NodeId::numeric(0, id)
 }
 
@@ -302,6 +315,11 @@ fn apply_edit(set: &mut NodeSet, edit: Edit) -> Result<Option<NodeId>, EditError
             update_variable(set, &node_id, update)?;
             Ok(Some(node_id))
         }
+        Edit::Instantiate {
+            type_id,
+            browse_name,
+            parent,
+        } => instantiate(set, &type_id, browse_name, parent).map(Some),
         Edit::DeleteNode { node_id } => {
             delete_node(set, &node_id)?;
             Ok(None)
@@ -509,7 +527,7 @@ fn reference_type_id(set: &NodeSet, reference_type: &str) -> Option<NodeId> {
 }
 
 /// 表記が違っても（例: `HasComponent` と `i=47`）同じ参照型か
-fn same_reference_type(set: &NodeSet, a: &str, b: &str) -> bool {
+pub(super) fn same_reference_type(set: &NodeSet, a: &str, b: &str) -> bool {
     a.trim() == b.trim()
         || matches!(
             (reference_type_id(set, a), reference_type_id(set, b)),
@@ -599,7 +617,7 @@ fn clear_parent_without_link(set: &mut NodeSet, child: &NodeId, parent: &NodeId)
 }
 
 /// 名前空間内で最大の数値 Identifier + 1（未使用なら 1）
-fn next_numeric_node_id(set: &NodeSet, namespace_index: u16) -> NodeId {
+pub(super) fn next_numeric_node_id(set: &NodeSet, namespace_index: u16) -> NodeId {
     let max = set
         .nodes
         .iter()
@@ -1661,6 +1679,65 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(edit, add_top_level(NodeClass::ObjectType, "1:BoilerType"));
+    }
+
+    #[test]
+    fn deserializes_instantiation() {
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "instantiate", "typeId": "ns=1;i=1001", "browseName": "1:Boiler1",
+            "parent": { "nodeId": "ns=1;i=5000", "referenceType": "HasComponent" }
+        }))
+        .unwrap();
+        assert_eq!(
+            edit,
+            Edit::Instantiate {
+                type_id: NodeId::numeric(1, 1001),
+                browse_name: QualifiedName::parse("1:Boiler1").unwrap(),
+                parent: Some(ParentLink {
+                    node_id: NodeId::numeric(1, 5000),
+                    reference_type: "HasComponent".into(),
+                }),
+            }
+        );
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "instantiate", "typeId": "ns=1;i=1001", "browseName": "1:Boiler1"
+        }))
+        .unwrap();
+        assert!(matches!(edit, Edit::Instantiate { parent: None, .. }));
+    }
+
+    #[test]
+    fn instantiates_a_type_and_can_undo_it() {
+        let mut editor = editor();
+        let pump_type = editor
+            .apply(add_top_level(NodeClass::ObjectType, "1:PumpType"))
+            .unwrap()
+            .unwrap();
+        let before = editor.set().nodes.len();
+        let focus = editor
+            .apply(Edit::Instantiate {
+                type_id: pump_type.clone(),
+                browse_name: QualifiedName::parse("1:Pump2").unwrap(),
+                parent: None,
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(editor.set().nodes.len(), before + 1);
+        assert!(find(&editor, &focus)
+            .base()
+            .references
+            .iter()
+            .any(|r| r.reference_type == "HasTypeDefinition" && r.target == pump_type));
+        editor.undo().unwrap();
+        assert_eq!(editor.set().nodes.len(), before);
+        assert_eq!(
+            EditError::NotAType(device()).to_string(),
+            "Node ns=1;i=1001 is not an ObjectType or VariableType"
+        );
+        assert_eq!(
+            EditError::AbstractType(pump_type.clone()).to_string(),
+            format!("{pump_type} is an abstract type and cannot be instantiated")
+        );
     }
 
     fn update_variable(node_id: &NodeId, data_type: &str, value: ValueEdit) -> Edit {

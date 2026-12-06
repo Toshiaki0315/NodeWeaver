@@ -20,6 +20,7 @@ import {
 } from '../services/tauriClient';
 import { messages } from '../i18n/messages';
 import { sampleGraph, sampleOverview, sampleView } from './fixtures';
+import { boilerType } from './typeFixtures';
 import type { EditorView, ReferenceGraph, UANode } from '../types/nodeset';
 
 vi.mock('../services/tauriClient', () => ({
@@ -583,6 +584,51 @@ describe('App', () => {
     await openFile();
     select('SampleDevice');
     expect(screen.queryByRole('form', { name: /^(Variable|VariableType) attributes$/ })).toBeNull();
+  });
+
+  it('adds instances of types from the NodeSet as children and at the top level', async () => {
+    renderInEnglish(<App />);
+    const withType: EditorView = {
+      ...sampleView,
+      overview: { ...sampleOverview, nodes: [...sampleOverview.nodes, boilerType] },
+    };
+    await openFile('/models/model.xml', withType);
+    select('SampleDevice');
+
+    applyMock.mockResolvedValue({ ...withType, canUndo: true });
+    const addChild = screen.getByRole('form', { name: 'Add child' });
+    fireEvent.change(within(addChild).getByLabelText('NodeClass'), { target: { value: 'Object' } });
+    fireEvent.change(within(addChild).getByLabelText('TypeDefinition'), {
+      target: { value: 'ns=1;i=3001' },
+    });
+    fireEvent.change(within(addChild).getByLabelText('Child BrowseName'), {
+      target: { value: '1:Boiler1' },
+    });
+    fireEvent.click(within(addChild).getByRole('button', { name: 'Add child' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'instantiate',
+        typeId: 'ns=1;i=3001',
+        browseName: '1:Boiler1',
+        parent: { nodeId: 'ns=1;i=1001', referenceType: 'HasComponent' },
+      }),
+    );
+
+    const addNode = screen.getByRole('form', { name: 'Add node' });
+    fireEvent.change(within(addNode).getByLabelText('TypeDefinition'), {
+      target: { value: 'ns=1;i=3001' },
+    });
+    fireEvent.change(within(addNode).getByLabelText('BrowseName'), {
+      target: { value: '1:Boiler2' },
+    });
+    fireEvent.click(within(addNode).getByRole('button', { name: 'Add node' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'instantiate',
+        typeId: 'ns=1;i=3001',
+        browseName: '1:Boiler2',
+      }),
+    );
   });
 
   it('adds a reference to the selected node', async () => {

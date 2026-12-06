@@ -86,6 +86,7 @@ const en = {
   untitled: 'Untitled',
   created: 'Created a new NodeSet',
   addNode: 'Add node',
+  defaultTypeDefinition: 'Default',
   actions: 'Actions',
   removeReference: 'Remove',
   removeReferenceLabel: ({ referenceType, target }: Reference) =>
@@ -129,6 +130,10 @@ const en = {
         return `Parent node ${error.nodeId} was not found`;
       case 'notAVariable':
         return `Node ${error.nodeId} is not a Variable or VariableType`;
+      case 'notAType':
+        return `Node ${error.nodeId} is not an ObjectType or VariableType`;
+      case 'abstractType':
+        return `${error.nodeId} is an abstract type and cannot be instantiated`;
       case 'targetNotFound':
         return `Target node ${error.nodeId} was not found`;
       case 'menuFailed':
@@ -250,6 +255,7 @@ const ja: Messages = {
   untitled: '無題',
   created: '新しい NodeSet を作成しました',
   addNode: 'ノードを追加',
+  defaultTypeDefinition: '既定',
   actions: '操作',
   removeReference: '削除',
   removeReferenceLabel: ({ referenceType, target }) => `${target} への ${referenceType} 参照を削除`,
@@ -292,6 +298,10 @@ const ja: Messages = {
         return `親ノード ${error.nodeId} が見つかりません`;
       case 'notAVariable':
         return `ノード ${error.nodeId} は Variable でも VariableType でもありません`;
+      case 'notAType':
+        return `ノード ${error.nodeId} は ObjectType でも VariableType でもありません`;
+      case 'abstractType':
+        return `${error.nodeId} は抽象型のため、インスタンスを作れません`;
       case 'targetNotFound':
         return `参照先のノード ${error.nodeId} が見つかりません`;
       case 'menuFailed':

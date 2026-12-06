@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { LocalizedText, NodeClass, UANode } from '../types/nodeset';
 import { hasQualifiedName, namespacePrefix } from './format';
+import { TypeDefinitionSelect } from './TypeDefinitionSelect';
 import { useI18n } from '../i18n/I18nProvider';
 
 export interface NodeAttributesUpdate {
@@ -13,10 +14,14 @@ export interface NewChild {
   nodeClass: NodeClass;
   browseName: string;
   referenceType: string;
+  /** インスタンス化する型の NodeId（省略時は既定の TypeDefinition） */
+  typeDefinition?: string;
 }
 
 interface NodeActionsProps {
   node: UANode;
+  /** NodeSet のノード（インスタンス化できる型を子の TypeDefinition の候補にする） */
+  types?: UANode[];
   onUpdate: (update: NodeAttributesUpdate) => void;
   onAddChild: (child: NewChild) => void;
   onDelete: () => void;
@@ -41,7 +46,13 @@ const CHILD_REFERENCE_TYPES = [
 ];
 
 /** 選択ノードの編集・子ノード追加・削除。ノードや内容が変わったら親が key で作り直す。 */
-export function NodeActions({ node, onUpdate, onAddChild, onDelete }: NodeActionsProps) {
+export function NodeActions({
+  node,
+  types = [],
+  onUpdate,
+  onAddChild,
+  onDelete,
+}: NodeActionsProps) {
   const id = useId();
   const { t } = useI18n();
   const prefix = namespacePrefix(node.browseName);
@@ -54,6 +65,7 @@ export function NodeActions({ node, onUpdate, onAddChild, onDelete }: NodeAction
   const [childName, setChildName] = useState(prefix);
   const [childClass, setChildClass] = useState<NodeClass>('Variable');
   const [referenceType, setReferenceType] = useState(CHILD_REFERENCE_TYPES[0]);
+  const [typeDefinition, setTypeDefinition] = useState('');
 
   const canSave = hasQualifiedName(browseName);
   const canAdd = hasQualifiedName(childName);
@@ -84,8 +96,14 @@ export function NodeActions({ node, onUpdate, onAddChild, onDelete }: NodeAction
     if (!canAdd) {
       return;
     }
-    onAddChild({ nodeClass: childClass, browseName: childName.trim(), referenceType });
+    onAddChild({
+      nodeClass: childClass,
+      browseName: childName.trim(),
+      referenceType,
+      ...(typeDefinition && { typeDefinition }),
+    });
     setChildName(prefix);
+    setTypeDefinition('');
   };
 
   return (
@@ -123,12 +141,22 @@ export function NodeActions({ node, onUpdate, onAddChild, onDelete }: NodeAction
         <select
           id={`${id}-class`}
           value={childClass}
-          onChange={(e) => setChildClass(e.target.value as NodeClass)}
+          onChange={(e) => {
+            setChildClass(e.target.value as NodeClass);
+            setTypeDefinition('');
+          }}
         >
           {NODE_CLASSES.map((nodeClass) => (
             <option key={nodeClass}>{nodeClass}</option>
           ))}
         </select>
+        <TypeDefinitionSelect
+          id={`${id}-type`}
+          nodeClass={childClass}
+          types={types}
+          value={typeDefinition}
+          onChange={setTypeDefinition}
+        />
         <label htmlFor={`${id}-child`}>{t.childBrowseName}</label>
         <input
           id={`${id}-child`}
