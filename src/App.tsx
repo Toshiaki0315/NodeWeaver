@@ -313,18 +313,29 @@ export function App() {
   const handleUpdate = (node: UANode, update: NodeAttributesUpdate) =>
     runEdit(() => applyEdit({ type: 'updateNode', nodeId: node.nodeId, ...update }));
 
-  const handleAddChild = (node: UANode, { nodeClass, browseName, referenceType }: NewChild) =>
-    runEdit(() =>
-      applyEdit({
-        type: 'addNode',
-        nodeClass,
-        browseName,
-        parent: { nodeId: node.nodeId, referenceType },
-      }),
+  /** 型を選んでいればそのインスタンスを、選んでいなければ既定の TypeDefinition のノードを追加する */
+  const handleAddChild = (
+    node: UANode,
+    { nodeClass, browseName, referenceType, typeDefinition }: NewChild,
+  ) => {
+    const parent = { nodeId: node.nodeId, referenceType };
+    return runEdit(() =>
+      applyEdit(
+        typeDefinition
+          ? { type: 'instantiate', typeId: typeDefinition, browseName, parent }
+          : { type: 'addNode', nodeClass, browseName, parent },
+      ),
     );
+  };
 
-  const handleAddTopLevel = ({ nodeClass, browseName }: NewTopLevelNode) =>
-    runEdit(() => applyEdit({ type: 'addTopLevelNode', nodeClass, browseName }));
+  const handleAddTopLevel = ({ nodeClass, browseName, typeDefinition }: NewTopLevelNode) =>
+    runEdit(() =>
+      applyEdit(
+        typeDefinition
+          ? { type: 'instantiate', typeId: typeDefinition, browseName }
+          : { type: 'addTopLevelNode', nodeClass, browseName },
+      ),
+    );
 
   const handleAddReference = (node: UANode, reference: Reference) =>
     runEdit(() => applyEdit({ type: 'addReference', nodeId: node.nodeId, ...reference }));
@@ -419,6 +430,7 @@ export function App() {
             <AddTopLevelNodeForm
               key={`top:${viewVersion}`}
               namespacePrefix={view.overview.namespaceUris.length > 0 ? '1:' : ''}
+              types={nodes}
               onAdd={handleAddTopLevel}
             />
           </nav>
@@ -471,6 +483,7 @@ export function App() {
                     <NodeActions
                       key={`${selectedNode.nodeId}:${viewVersion}`}
                       node={selectedNode}
+                      types={nodes}
                       onUpdate={(update) => handleUpdate(selectedNode, update)}
                       onAddChild={(child) => handleAddChild(selectedNode, child)}
                       onDelete={() => handleDelete(selectedNode)}

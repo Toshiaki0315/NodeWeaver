@@ -50,6 +50,8 @@ describe('messages', () => {
       { code: 'duplicateNodeId', nodeId: 'ns=1;i=1', message: '' },
       { code: 'parentNotFound', nodeId: 'ns=1;i=1', message: '' },
       { code: 'notAVariable', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'notAType', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'abstractType', nodeId: 'ns=1;i=1', message: '' },
       { code: 'targetNotFound', nodeId: 'ns=1;i=1', message: '' },
       { code: 'menuFailed', detail: 'gone', message: '' },
       { code: 'malformedXml', detail: 'bad tag', message: '' },

@@ -1,8 +1,9 @@
-import { screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent, within } from '@testing-library/react';
 import { renderInEnglish, renderInJapanese } from './i18n';
 import { describe, it, expect, vi } from 'vitest';
 import { NodeActions } from '../components/NodeActions';
 import { sampleOverview } from './fixtures';
+import { types } from './typeFixtures';
 import type { UANode } from '../types/nodeset';
 
 const temperature = sampleOverview.nodes[1];
@@ -126,5 +127,29 @@ describe('NodeActions', () => {
     expect(screen.getByRole('button', { name: '適用' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '子ノードを追加' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'ノードを削除' })).toBeInTheDocument();
+  });
+
+  it('adds a child instance of a type chosen from the NodeSet', () => {
+    const handlers = { onUpdate: vi.fn(), onAddChild: vi.fn(), onDelete: vi.fn() };
+    renderInEnglish(<NodeActions node={sampleOverview.nodes[0]} types={types} {...handlers} />);
+    const select = screen.getByLabelText('TypeDefinition');
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Default', 'RangeType (ns=1;i=3003)']);
+    change('NodeClass', 'Object');
+    change('TypeDefinition', 'ns=1;i=3001');
+    change('Child BrowseName', '1:Boiler1');
+    fireEvent.click(screen.getByRole('button', { name: 'Add child' }));
+    expect(handlers.onAddChild).toHaveBeenCalledWith({
+      nodeClass: 'Object',
+      browseName: '1:Boiler1',
+      referenceType: 'HasComponent',
+      typeDefinition: 'ns=1;i=3001',
+    });
+    expect(screen.getByLabelText('TypeDefinition')).toHaveValue('');
+    change('NodeClass', 'Method');
+    expect(screen.queryByLabelText('TypeDefinition')).toBeNull();
   });
 });

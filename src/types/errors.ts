@@ -22,7 +22,13 @@ export type CommandError = { message: string } & (
     }
   | {
       code:
-        'nodeNotFound' | 'duplicateNodeId' | 'parentNotFound' | 'notAVariable' | 'targetNotFound';
+        | 'nodeNotFound'
+        | 'duplicateNodeId'
+        | 'parentNotFound'
+        | 'notAVariable'
+        | 'notAType'
+        | 'abstractType'
+        | 'targetNotFound';
       nodeId: string;
     }
   | { code: 'menuFailed' | 'malformedXml'; detail: string }

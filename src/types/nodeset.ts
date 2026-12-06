@@ -126,6 +126,12 @@ export type Edit =
     }
   | { type: 'addTopLevelNode'; nodeClass: NodeClass; browseName: string }
   | ({ type: 'updateVariable'; nodeId: string } & VariableUpdate)
+  | {
+      type: 'instantiate';
+      typeId: string;
+      browseName: string;
+      parent?: { nodeId: string; referenceType: string };
+    }
   | { type: 'deleteNode'; nodeId: string }
   | ({ type: 'addReference' | 'deleteReference'; nodeId: string } & Reference);
 
