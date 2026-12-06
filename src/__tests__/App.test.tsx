@@ -285,6 +285,26 @@ describe('App', () => {
     expect(issues).toHaveTextContent('NodeId ns=1;i=1001 is defined 2 times');
   });
 
+  it('selects the node of an issue when the issue is clicked', async () => {
+    renderInEnglish(<App />);
+    await openFile('/models/model.xml', {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        issues: [
+          {
+            kind: 'missingTypeDefinition',
+            nodeId: 'ns=1;i=1003',
+            message: 'ns=1;i=1003 has no type definition',
+          },
+        ],
+      },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'ns=1;i=1003 has no type definition' }));
+    expect(screen.getByRole('treeitem', { name: 'Unit' })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('hides the issue panel when there are no issues', async () => {
     renderInEnglish(<App />);
     await openFile();

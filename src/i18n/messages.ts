@@ -26,6 +26,8 @@ const bulletList = (items: string[]) => items.map((item) => `• ${item}`).join(
 
 /** 新しい Backend が未知の `code` を返したときは英語の文をそのまま使う */
 const untranslated = (error: never) => (error as CommandError).message;
+/** 新しい種類の検証の問題が増えて訳が無いときは、バックエンドの英語のメッセージを出す */
+const untranslatedIssue = (issue: never) => (issue as ValidationIssue).message;
 
 /**
  * 英語の文言。OPC UA の属性名（NodeClass, BrowseName など）は仕様上の用語のため、
@@ -51,10 +53,28 @@ const en = {
   loadingGraph: 'Loading graph…',
   failedToLoadGraph: (message: string) => `Failed to load graph: ${message}`,
   validationIssues: (count: number) => `Validation issues (${count})`,
-  issue: (issue: ValidationIssue) =>
-    issue.kind === 'duplicateNodeId'
-      ? `NodeId ${issue.nodeId} is defined ${issue.count} times`
-      : `${issue.nodeId} has a ${issue.referenceType} reference to missing node ${issue.target}`,
+  issue: (issue: ValidationIssue): string => {
+    switch (issue.kind) {
+      case 'duplicateNodeId':
+        return `NodeId ${issue.nodeId} is defined ${issue.count} times`;
+      case 'unresolvedReference':
+        return `${issue.nodeId} has a ${issue.referenceType} reference to missing node ${issue.target}`;
+      case 'missingTypeDefinition':
+        return `${issue.nodeId} has no type definition`;
+      case 'invalidTypeDefinition':
+        return `The type definition ${issue.typeDefinition} of ${issue.nodeId} is not a matching type`;
+      case 'unknownDataType':
+        return `${issue.nodeId} uses the unknown DataType ${issue.dataType}${
+          issue.field === undefined ? '' : ` in field ${issue.field}`
+        }`;
+      case 'missingMandatoryChild':
+        return `${issue.nodeId} lacks the mandatory child ${issue.browseName} of ${issue.typeDefinition}`;
+      case 'duplicateBrowseName':
+        return `${issue.nodeId} has ${issue.count} children named ${issue.browseName}`;
+      default:
+        return untranslatedIssue(issue);
+    }
+  },
   nodes: 'Nodes',
   noNodes: 'No nodes',
   searchNodes: 'Search nodes',
@@ -254,10 +274,28 @@ const ja: Messages = {
   loadingGraph: 'グラフを読み込み中…',
   failedToLoadGraph: (message) => `グラフを読み込めませんでした: ${message}`,
   validationIssues: (count) => `検証の問題 (${count})`,
-  issue: (issue) =>
-    issue.kind === 'duplicateNodeId'
-      ? `NodeId ${issue.nodeId} が ${issue.count} 回定義されています`
-      : `${issue.nodeId} の ${issue.referenceType} 参照先 ${issue.target} が見つかりません`,
+  issue: (issue) => {
+    switch (issue.kind) {
+      case 'duplicateNodeId':
+        return `NodeId ${issue.nodeId} が ${issue.count} 回定義されています`;
+      case 'unresolvedReference':
+        return `${issue.nodeId} の ${issue.referenceType} 参照先 ${issue.target} が見つかりません`;
+      case 'missingTypeDefinition':
+        return `${issue.nodeId} に型定義（HasTypeDefinition）がありません`;
+      case 'invalidTypeDefinition':
+        return `${issue.nodeId} の型定義 ${issue.typeDefinition} はノードの種類に合う型ではありません`;
+      case 'unknownDataType':
+        return issue.field === undefined
+          ? `${issue.nodeId} の DataType ${issue.dataType} が見つかりません`
+          : `${issue.nodeId} のフィールド ${issue.field} の DataType ${issue.dataType} が見つかりません`;
+      case 'missingMandatoryChild':
+        return `${issue.nodeId} に型 ${issue.typeDefinition} の Mandatory な子 ${issue.browseName} がありません`;
+      case 'duplicateBrowseName':
+        return `${issue.nodeId} の子に BrowseName ${issue.browseName} が ${issue.count} 個あります`;
+      default:
+        return untranslatedIssue(issue);
+    }
+  },
   nodes: 'ノード',
   noNodes: 'ノードがありません',
   searchNodes: 'ノードを検索',

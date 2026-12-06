@@ -34,6 +34,9 @@ if (typeof globalThis.localStorage?.getItem !== 'function') {
   });
 }
 
+/** jsdom は要素のスクロールを実装していないので、何もしない関数を置く */
+Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+
 afterEach(() => {
   localStorage.clear();
 });

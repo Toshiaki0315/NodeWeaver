@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { LANGUAGES, messages, type Messages } from '../i18n/messages';
 import type { CommandError } from '../types/errors';
+import type { ValidationIssue } from '../types/nodeset';
 
 type AnyMessage = string | ((...args: unknown[]) => unknown);
 
@@ -19,8 +20,8 @@ describe('messages', () => {
   it('translates every message', () => {
     const keys = Object.keys(messages.en) as (keyof Messages)[];
     expect(Object.keys(messages.ja).sort()).toEqual([...keys].sort());
-    // エラーの文は種類ごとに下のテストで確かめる
-    for (const key of keys.filter((key) => key !== 'commandError')) {
+    // エラーと検証の問題の文は種類ごとに下のテストで確かめる
+    for (const key of keys.filter((key) => key !== 'commandError' && key !== 'issue')) {
       const en = render(messages.en[key] as AnyMessage);
       const ja = render(messages.ja[key] as AnyMessage);
       expect(en, key).not.toBe('');
@@ -131,6 +132,50 @@ describe('messages', () => {
     expect(messages.ja.issue(unresolved)).toBe(
       'ns=1;i=1001 の HasComponent 参照先 ns=1;i=9 が見つかりません',
     );
+  });
+
+  it('describes model issues in each language', () => {
+    const base = { nodeId: 'ns=1;i=5', message: '' };
+    const issues = [
+      { ...base, kind: 'missingTypeDefinition' },
+      { ...base, kind: 'invalidTypeDefinition', typeDefinition: 'ns=1;i=2' },
+      { ...base, kind: 'unknownDataType', dataType: 'Nope' },
+      { ...base, kind: 'unknownDataType', dataType: 'Nope', field: 'X' },
+      {
+        ...base,
+        kind: 'missingMandatoryChild',
+        typeDefinition: 'ns=1;i=2',
+        browseName: '1:Speed',
+      },
+      { ...base, kind: 'duplicateBrowseName', browseName: '1:Speed', count: 2 },
+    ] as const;
+
+    expect(issues.map((issue) => messages.en.issue(issue))).toEqual([
+      'ns=1;i=5 has no type definition',
+      'The type definition ns=1;i=2 of ns=1;i=5 is not a matching type',
+      'ns=1;i=5 uses the unknown DataType Nope',
+      'ns=1;i=5 uses the unknown DataType Nope in field X',
+      'ns=1;i=5 lacks the mandatory child 1:Speed of ns=1;i=2',
+      'ns=1;i=5 has 2 children named 1:Speed',
+    ]);
+    expect(issues.map((issue) => messages.ja.issue(issue))).toEqual([
+      'ns=1;i=5 に型定義（HasTypeDefinition）がありません',
+      'ns=1;i=5 の型定義 ns=1;i=2 はノードの種類に合う型ではありません',
+      'ns=1;i=5 の DataType Nope が見つかりません',
+      'ns=1;i=5 のフィールド X の DataType Nope が見つかりません',
+      'ns=1;i=5 に型 ns=1;i=2 の Mandatory な子 1:Speed がありません',
+      'ns=1;i=5 の子に BrowseName 1:Speed が 2 個あります',
+    ]);
+  });
+
+  it('falls back to the backend message for issues it cannot translate', () => {
+    const future = {
+      kind: 'futureIssue',
+      nodeId: 'ns=1;i=5',
+      message: 'Something new',
+    } as unknown as ValidationIssue;
+    expect(messages.en.issue(future)).toBe('Something new');
+    expect(messages.ja.issue(future)).toBe('Something new');
   });
 
   it('lists the content that will be lost in the data-loss dialog', () => {

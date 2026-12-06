@@ -112,6 +112,33 @@ describe('NodeTree', () => {
     );
   });
 
+  it('scrolls the selected node into view once it is shown', () => {
+    const scrolled: Element[] = [];
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
+      this: Element,
+      options,
+    ) {
+      expect(options).toEqual({ block: 'nearest' });
+      scrolled.push(this);
+    });
+    const props = { nodes: sampleOverview.nodes, tree: sampleOverview.tree, onSelect: vi.fn() };
+    const { rerender } = renderInEnglish(<NodeTree {...props} selectedIndex={null} />);
+    expect(spy).not.toHaveBeenCalled();
+
+    rerender(<NodeTree {...props} selectedIndex={2} />);
+    expect(scrolled).toEqual([
+      within(screen.getByRole('treeitem', { name: 'Unit' })).getByRole('button', {
+        name: 'Select Unit',
+      }).parentElement,
+    ]);
+
+    // 別のノードを開閉しても、選択が変わらなければスクロールし直さない
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Temperature' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Temperature' }));
+    expect(scrolled).toHaveLength(1);
+    spy.mockRestore();
+  });
+
   it('shows its labels in Japanese', () => {
     renderInJapanese(
       <NodeTree
