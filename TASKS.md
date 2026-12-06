@@ -37,4 +37,4 @@
 - [x] BrowseName・DisplayName・NodeId でノードを検索・絞り込みし、該当ノードへ移動できるようにする
 - [x] ObjectType / VariableType からインスタンスを生成できるようにする（Mandatory な子ノードと HasTypeDefinition を含む、Undo/Redo 対応）
 - [x] Method の InputArguments / OutputArguments（引数名・DataType・ValueRank・説明）を表示・編集できるようにする
-- [ ] DataType の Definition（Structure の Field、Enumeration の値）を表示・編集できるようにする
+- [x] DataType の Definition（Structure の Field、Enumeration の値）を表示・編集できるようにする

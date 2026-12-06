@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { UANode, ValueEdit, VariableNode, VariableUpdate } from '../types/nodeset';
-import { ACCESS_LEVEL_BITS, BUILT_IN_SCALAR_TYPES, VALUE_RANKS, nodeLabel } from './format';
+import { ACCESS_LEVEL_BITS } from './format';
+import { DataTypeOptions, ValueRankOptions } from './rowEditing';
 import { useI18n } from '../i18n/I18nProvider';
 
 interface VariableAttributesFormProps {
@@ -34,10 +35,6 @@ export function VariableAttributesForm({
   // 組み込み型のスカラー以外の値（配列・構造体など）は XML のまま表示し、変更しない
   const valueEditable = node.value === undefined || scalarValue !== null;
   const canApply = dataType.trim() !== '';
-  const valueRanks = VALUE_RANKS.some(([rank]) => rank === node.valueRank)
-    ? VALUE_RANKS
-    : [...VALUE_RANKS, [node.valueRank, String(node.valueRank)] as [number, string]];
-
   const valueEdit = (): ValueEdit => {
     if (!valueEditable || value === initialValue) {
       return { kind: 'keep' };
@@ -70,25 +67,14 @@ export function VariableAttributesForm({
         value={dataType}
         onChange={(e) => setDataType(e.target.value)}
       />
-      <datalist id={`${id}-data-types`}>
-        {BUILT_IN_SCALAR_TYPES.map((type) => (
-          <option key={type} value={type} />
-        ))}
-        {dataTypes.map((type, i) => (
-          <option key={`${i}:${type.nodeId}`} value={type.nodeId} label={nodeLabel(type)} />
-        ))}
-      </datalist>
+      <DataTypeOptions id={`${id}-data-types`} dataTypes={dataTypes} />
       <label htmlFor={`${id}-value-rank`}>ValueRank</label>
       <select
         id={`${id}-value-rank`}
         value={valueRank}
         onChange={(e) => setValueRank(Number(e.target.value))}
       >
-        {valueRanks.map(([rank, name]) => (
-          <option key={rank} value={rank}>
-            {name === String(rank) ? name : `${name} (${rank})`}
-          </option>
-        ))}
+        <ValueRankOptions valueRank={node.valueRank} />
       </select>
       <label htmlFor={`${id}-array-dimensions`}>ArrayDimensions</label>
       <input

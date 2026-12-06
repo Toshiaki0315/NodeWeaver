@@ -5,13 +5,14 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::definition::update_definition;
 use super::graph::OTHER_REFERENCE_TYPES;
 use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
 use super::instantiate::instantiate;
 use super::method_arguments::{update_method_arguments, ArgumentDirection};
 use super::{
-    defaults, Argument, Identifier, LocalizedText, NodeBase, NodeClass, NodeId, NodeSet,
-    NodeSetOverview, QualifiedName, Reference, UADataType, UAMethod, UANode, UAObject,
+    defaults, Argument, DataTypeField, Identifier, LocalizedText, NodeBase, NodeClass, NodeId,
+    NodeSet, NodeSetOverview, QualifiedName, Reference, UADataType, UAMethod, UANode, UAObject,
     UAObjectType, UAReferenceType, UAVariable, UAVariableType,
 };
 use crate::xml::variant::{scalar_value_xml, VariantError, SCALAR_TYPES};
@@ -115,6 +116,11 @@ pub enum Edit {
         direction: ArgumentDirection,
         arguments: Vec<Argument>,
     },
+    /// DataType の定義の Field（列挙型・OptionSet では値）を置き換える。定義が無ければ作る
+    UpdateDataTypeDefinition {
+        node_id: NodeId,
+        fields: Vec<DataTypeField>,
+    },
     /// ノードを削除し、そのノードを指す参照・ParentNodeId も取り除く
     DeleteNode { node_id: NodeId },
     /// `node_id` のノードに参照を記録する
@@ -161,6 +167,20 @@ pub enum EditError {
     DuplicateArgumentName(String),
     #[error("DataType {0} is not a NodeId, an alias or a built-in type")]
     InvalidDataType(String),
+    #[error("Node {0} is not a DataType")]
+    NotADataType(NodeId),
+    #[error("DataType {0} is not a Structure, Union, Enumeration or OptionSet")]
+    NoDefinition(NodeId),
+    #[error("A field has no name")]
+    EmptyFieldName,
+    #[error("There is more than one field named {0}")]
+    DuplicateFieldName(String),
+    #[error("Field {0} has no value")]
+    MissingFieldValue(String),
+    #[error("More than one field has the value {0}")]
+    DuplicateFieldValue(i32),
+    #[error("EnumStrings can only hold the values 0, 1, 2, ... in order")]
+    EnumStringsNeedSequentialValues,
     #[error("The DataType is empty")]
     EmptyDataType,
     #[error("ValueRank {0} is not valid")]
@@ -342,6 +362,10 @@ fn apply_edit(set: &mut NodeSet, edit: Edit) -> Result<Option<NodeId>, EditError
             arguments,
         } => {
             update_method_arguments(set, &node_id, direction, arguments)?;
+            Ok(Some(node_id))
+        }
+        Edit::UpdateDataTypeDefinition { node_id, fields } => {
+            update_definition(set, &node_id, fields)?;
             Ok(Some(node_id))
         }
         Edit::DeleteNode { node_id } => {
@@ -1834,6 +1858,77 @@ mod tests {
             EditError::InvalidDataType("Speedy".into()).to_string(),
             "DataType Speedy is not a NodeId, an alias or a built-in type"
         );
+    }
+
+    #[test]
+    fn deserializes_definition_updates() {
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "updateDataTypeDefinition", "nodeId": "ns=1;i=7",
+            "fields": [{ "name": "X", "dataType": "Double", "valueRank": -1 }]
+        }))
+        .unwrap();
+        let mut x = DataTypeField::new("X");
+        x.data_type = "Double".into();
+        assert_eq!(
+            edit,
+            Edit::UpdateDataTypeDefinition {
+                node_id: NodeId::numeric(1, 7),
+                fields: vec![x],
+            }
+        );
+    }
+
+    #[test]
+    fn updates_data_type_definitions_and_can_undo_it() {
+        let mut editor = editor();
+        let point = editor
+            .apply(add_top_level(NodeClass::DataType, "1:PointType"))
+            .unwrap()
+            .unwrap();
+        let focus = editor
+            .apply(Edit::UpdateDataTypeDefinition {
+                node_id: point.clone(),
+                fields: vec![DataTypeField::new("X")],
+            })
+            .unwrap();
+        assert_eq!(focus, Some(point.clone()));
+        let fields = |editor: &NodeSetEditor| match find(editor, &point) {
+            UANode::DataType(data_type) => data_type.definition.clone().map(|d| d.fields.len()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(fields(&editor), Some(1));
+        editor.undo().unwrap();
+        assert_eq!(fields(&editor), None);
+        let messages = [
+            (
+                EditError::NotADataType(device()),
+                "Node ns=1;i=1001 is not a DataType",
+            ),
+            (
+                EditError::NoDefinition(device()),
+                "DataType ns=1;i=1001 is not a Structure, Union, Enumeration or OptionSet",
+            ),
+            (EditError::EmptyFieldName, "A field has no name"),
+            (
+                EditError::DuplicateFieldName("X".into()),
+                "There is more than one field named X",
+            ),
+            (
+                EditError::MissingFieldValue("X".into()),
+                "Field X has no value",
+            ),
+            (
+                EditError::DuplicateFieldValue(2),
+                "More than one field has the value 2",
+            ),
+            (
+                EditError::EnumStringsNeedSequentialValues,
+                "EnumStrings can only hold the values 0, 1, 2, ... in order",
+            ),
+        ];
+        for (error, message) in messages {
+            assert_eq!(error.to_string(), message);
+        }
     }
 
     fn update_variable(node_id: &NodeId, data_type: &str, value: ValueEdit) -> Edit {

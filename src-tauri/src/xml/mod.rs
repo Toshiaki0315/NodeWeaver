@@ -1,4 +1,5 @@
 pub mod argument;
+pub mod enum_values;
 pub mod reader;
 pub mod variant;
 pub mod writer;

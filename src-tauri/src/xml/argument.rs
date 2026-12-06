@@ -3,7 +3,7 @@
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
-use super::variant::{escape, TYPES_NAMESPACE};
+use super::variant::{escape, list_xml, localized_text_content};
 use crate::domain::{Argument, LocalizedText};
 
 /// `Argument` の XML エンコーディングの NodeId（`TypeId` に書く）
@@ -87,12 +87,10 @@ fn localized_text(element: &XmlElement) -> Option<Option<LocalizedText>> {
 
 /// 引数の一覧を値の XML にする。`data_type` は NodeId 文字列であること
 pub fn arguments_value_xml(arguments: &[Argument]) -> String {
-    let open = format!("<ListOfExtensionObject xmlns=\"{TYPES_NAMESPACE}\"");
-    if arguments.is_empty() {
-        return format!("{open}/>");
-    }
-    let items: String = arguments.iter().map(argument_xml).collect();
-    format!("{open}>{items}</ListOfExtensionObject>")
+    list_xml(
+        "ListOfExtensionObject",
+        arguments.iter().map(argument_xml).collect(),
+    )
 }
 
 fn argument_xml(argument: &Argument) -> String {
@@ -107,17 +105,10 @@ fn argument_xml(argument: &Argument) -> String {
         None => "<ArrayDimensions/>".to_string(),
     };
     let description = match &argument.description {
-        Some(text) => {
-            let locale = text
-                .locale
-                .as_ref()
-                .map(|locale| format!("<Locale>{}</Locale>", escape(locale)))
-                .unwrap_or_default();
-            format!(
-                "<Description>{locale}<Text>{}</Text></Description>",
-                escape(&text.text)
-            )
-        }
+        Some(text) => format!(
+            "<Description>{}</Description>",
+            localized_text_content(text)
+        ),
         None => "<Description/>".to_string(),
     };
     format!(

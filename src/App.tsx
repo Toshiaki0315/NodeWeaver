@@ -4,6 +4,7 @@ import { AddTopLevelNodeForm, type NewTopLevelNode } from './components/AddTopLe
 import { NewNodeSetDialog } from './components/NewNodeSetDialog';
 import { NodeActions, type NewChild, type NodeAttributesUpdate } from './components/NodeActions';
 import { MethodArgumentsForm } from './components/MethodArgumentsForm';
+import { DataTypeDefinitionForm } from './components/DataTypeDefinitionForm';
 import { NodeDetails } from './components/NodeDetails';
 import { VariableAttributesForm } from './components/VariableAttributesForm';
 import { NodeTree } from './components/NodeTree';
@@ -30,6 +31,7 @@ import { LANGUAGES, type Language, type Messages } from './i18n/messages';
 import type {
   Argument,
   ArgumentDirection,
+  DataTypeField,
   EditorView,
   Reference,
   ReferenceGraph,
@@ -287,6 +289,8 @@ export function App() {
   const selectedNode = selectedIndex >= 0 ? nodes[selectedIndex] : null;
   const selectedScalarValue =
     selectedIndex >= 0 ? (view?.overview.scalarValues[selectedIndex] ?? null) : null;
+  const selectedDefinitionKind =
+    selectedIndex >= 0 ? (view?.overview.definitionKinds[selectedIndex] ?? null) : null;
   const selectedArguments =
     selectedIndex >= 0 ? (view?.overview.methodArguments[selectedIndex] ?? null) : null;
   const issues = view?.overview.issues ?? [];
@@ -357,6 +361,9 @@ export function App() {
         arguments: args,
       }),
     );
+
+  const handleUpdateDefinition = (node: UANode, fields: DataTypeField[]) =>
+    runEdit(() => applyEdit({ type: 'updateDataTypeDefinition', nodeId: node.nodeId, fields }));
 
   const handleDeleteReference = (node: UANode, reference: Reference) =>
     runEdit(() => applyEdit({ type: 'deleteReference', nodeId: node.nodeId, ...reference }));
@@ -500,6 +507,15 @@ export function App() {
                           onUpdate={(args) => handleUpdateArguments(selectedNode, direction, args)}
                         />
                       ))}
+                    {selectedNode.nodeClass === 'DataType' && selectedDefinitionKind && (
+                      <DataTypeDefinitionForm
+                        key={`definition:${selectedNode.nodeId}:${viewVersion}`}
+                        kind={selectedDefinitionKind}
+                        fields={selectedNode.definition?.fields}
+                        dataTypes={nodes.filter((node) => node.nodeClass === 'DataType')}
+                        onUpdate={(fields) => handleUpdateDefinition(selectedNode, fields)}
+                      />
+                    )}
                     <AddReferenceForm
                       key={`reference:${selectedNode.nodeId}:${viewVersion}`}
                       node={selectedNode}

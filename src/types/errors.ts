@@ -19,7 +19,9 @@ export type CommandError = { message: string } & (
         | 'emptyDataType'
         | 'emptyReferenceType'
         | 'emptyNamespaceUri'
-        | 'emptyArgumentName';
+        | 'emptyArgumentName'
+        | 'emptyFieldName'
+        | 'enumStringsNeedSequentialValues';
     }
   | {
       code:
@@ -30,6 +32,8 @@ export type CommandError = { message: string } & (
         | 'notAType'
         | 'abstractType'
         | 'notAMethod'
+        | 'notADataType'
+        | 'noDefinition'
         | 'targetNotFound';
       nodeId: string;
     }
@@ -57,7 +61,8 @@ export type CommandError = { message: string } & (
       target: string;
     }
   | { code: 'reservedNamespaceUri'; uri: string }
-  | { code: 'duplicateArgumentName'; name: string }
+  | { code: 'duplicateArgumentName' | 'duplicateFieldName' | 'missingFieldValue'; name: string }
+  | { code: 'duplicateFieldValue'; value: string }
   | { code: 'invalidDataType'; dataType: string }
 );
 

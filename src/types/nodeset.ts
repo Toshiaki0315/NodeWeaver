@@ -49,7 +49,7 @@ export type UANode = NodeBase &
         isAbstract: boolean;
         value?: string;
       }
-    | { nodeClass: 'DataType'; isAbstract: boolean }
+    | { nodeClass: 'DataType'; isAbstract: boolean; definition?: DataTypeDefinition }
     | {
         nodeClass: 'ReferenceType';
         isAbstract: boolean;
@@ -57,6 +57,42 @@ export type UANode = NodeBase &
         inverseName?: LocalizedText;
       }
   );
+
+/** Rust 側 `domain::XmlExtras`（NodeWeaver が扱わず、XML のまま保持する属性・子要素） */
+export interface XmlExtras {
+  attributes?: [string, string][];
+  elements?: string[];
+}
+
+/** Rust 側 `domain::DataTypeField`（構造体のフィールド、または列挙型・OptionSet の値） */
+export interface DataTypeField {
+  name: string;
+  symbolicName?: string;
+  dataType: string;
+  valueRank: number;
+  arrayDimensions?: string;
+  maxStringLength: number;
+  /** 列挙値・OptionSet のビット位置 */
+  value?: number;
+  isOptional: boolean;
+  allowSubTypes: boolean;
+  displayNames?: LocalizedText[];
+  descriptions?: LocalizedText[];
+  extras?: XmlExtras;
+}
+
+/** Rust 側 `domain::DataTypeDefinition`（`Definition` 要素） */
+export interface DataTypeDefinition {
+  name: string;
+  symbolicName?: string;
+  isUnion: boolean;
+  isOptionSet: boolean;
+  fields: DataTypeField[];
+  extras?: XmlExtras;
+}
+
+/** Rust 側 `domain::DefinitionKind`（定義を持てる DataType の種類） */
+export type DefinitionKind = 'structure' | 'union' | 'enumeration' | 'optionSet';
 
 /** `index` は `NodeSetOverview.nodes` 内の位置 */
 export interface TreeItem {
@@ -83,6 +119,8 @@ export interface NodeSetOverview {
   scalarValues: (string | null)[];
   /** `nodes` と同じ並びで、Method ならその引数 */
   methodArguments: (MethodArguments | null)[];
+  /** `nodes` と同じ並びで、定義を持てる DataType ならその種類 */
+  definitionKinds: (DefinitionKind | null)[];
 }
 
 /** Rust 側 `domain::Argument`（Method の引数） */
@@ -164,6 +202,7 @@ export type Edit =
       direction: ArgumentDirection;
       arguments: Argument[];
     }
+  | { type: 'updateDataTypeDefinition'; nodeId: string; fields: DataTypeField[] }
   | { type: 'deleteNode'; nodeId: string }
   | ({ type: 'addReference' | 'deleteReference'; nodeId: string } & Reference);
 

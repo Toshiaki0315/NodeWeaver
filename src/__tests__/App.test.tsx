@@ -133,6 +133,7 @@ const emptyView: EditorView = {
     issues: [],
     scalarValues: [],
     methodArguments: [],
+    definitionKinds: [],
   },
 };
 
@@ -631,6 +632,60 @@ describe('App', () => {
     expect(within(output).getByText('No arguments')).toBeInTheDocument();
     select('SampleDevice');
     expect(screen.queryByRole('form', { name: 'InputArguments' })).toBeNull();
+  });
+
+  it('edits the definition of the selected data type', async () => {
+    renderInEnglish(<App />);
+    const modeEnum: UANode = {
+      nodeClass: 'DataType',
+      nodeId: 'ns=1;i=3100',
+      browseName: '1:ModeEnum',
+      displayName: { text: 'ModeEnum' },
+      references: [{ referenceType: 'HasSubtype', isForward: false, target: 'i=29' }],
+      isAbstract: false,
+      definition: {
+        name: '1:ModeEnum',
+        isUnion: false,
+        isOptionSet: false,
+        fields: [
+          {
+            name: 'Auto',
+            dataType: 'i=24',
+            valueRank: -1,
+            maxStringLength: 0,
+            value: 0,
+            isOptional: false,
+            allowSubTypes: false,
+          },
+        ],
+      },
+    };
+    const withEnum: EditorView = {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        nodes: [...sampleOverview.nodes, modeEnum],
+        tree: [...sampleOverview.tree, { index: 4, children: [] }],
+        definitionKinds: [null, null, null, null, 'enumeration'],
+      },
+    };
+    await openFile('/models/model.xml', withEnum);
+    select('ModeEnum');
+
+    applyMock.mockResolvedValueOnce({ ...withEnum, canUndo: true, focusNodeId: 'ns=1;i=3100' });
+    const form = screen.getByRole('form', { name: 'Definition (Enumeration)' });
+    fireEvent.change(within(form).getByLabelText('Name 1'), { target: { value: 'Automatic' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'updateDataTypeDefinition',
+        nodeId: 'ns=1;i=3100',
+        fields: [{ ...modeEnum.definition!.fields[0], name: 'Automatic' }],
+      }),
+    );
+
+    select('SampleDevice');
+    expect(screen.queryByRole('form', { name: /^Definition/ })).toBeNull();
   });
 
   it('has no variable form for other node classes', async () => {

@@ -142,6 +142,20 @@ const en = {
         return `There is more than one argument named ${error.name}`;
       case 'invalidDataType':
         return `DataType ${error.dataType} is not a NodeId, an alias or a built-in type`;
+      case 'notADataType':
+        return `Node ${error.nodeId} is not a DataType`;
+      case 'noDefinition':
+        return `DataType ${error.nodeId} is not a Structure, Union, Enumeration or OptionSet`;
+      case 'emptyFieldName':
+        return 'A field has no name';
+      case 'duplicateFieldName':
+        return `There is more than one field named ${error.name}`;
+      case 'missingFieldValue':
+        return `Field ${error.name} has no value`;
+      case 'duplicateFieldValue':
+        return `More than one field has the value ${error.value}`;
+      case 'enumStringsNeedSequentialValues':
+        return 'EnumStrings can only hold the values 0, 1, 2, … in order';
       case 'targetNotFound':
         return `Target node ${error.nodeId} was not found`;
       case 'menuFailed':
@@ -187,6 +201,11 @@ const en = {
   moveArgumentDown: (n: number) => `Move argument ${n} down`,
   argumentsNotEditable:
     'These arguments are not stored as a list of Arguments, so they cannot be edited here',
+  noFields: 'No fields',
+  addField: 'Add field',
+  removeField: (n: number) => `Remove field ${n}`,
+  moveFieldUp: (n: number) => `Move field ${n} up`,
+  moveFieldDown: (n: number) => `Move field ${n} down`,
   deleteDialog: (label: string): ConfirmDialog => ({
     title: 'Delete node',
     message: `Delete "${label}"? References to this node will also be removed.`,
@@ -325,6 +344,20 @@ const ja: Messages = {
         return `${error.name} という名前の引数が複数あります`;
       case 'invalidDataType':
         return `DataType ${error.dataType} は NodeId・Alias・組み込み型のいずれでもありません`;
+      case 'notADataType':
+        return `ノード ${error.nodeId} は DataType ではありません`;
+      case 'noDefinition':
+        return `DataType ${error.nodeId} は Structure・Union・Enumeration・OptionSet のいずれでもありません`;
+      case 'emptyFieldName':
+        return '名前のないフィールドがあります';
+      case 'duplicateFieldName':
+        return `${error.name} という名前のフィールドが複数あります`;
+      case 'missingFieldValue':
+        return `フィールド ${error.name} に値がありません`;
+      case 'duplicateFieldValue':
+        return `値 ${error.value} のフィールドが複数あります`;
+      case 'enumStringsNeedSequentialValues':
+        return 'EnumStrings を持つ列挙型の値は 0, 1, 2, … と順に並べる必要があります';
       case 'targetNotFound':
         return `参照先のノード ${error.nodeId} が見つかりません`;
       case 'menuFailed':
@@ -370,6 +403,11 @@ const ja: Messages = {
   moveArgumentDown: (n) => `引数 ${n} を下へ移動`,
   argumentsNotEditable:
     'この引数は Argument の一覧として保存されていないため、ここでは編集できません',
+  noFields: 'フィールドはありません',
+  addField: 'フィールドを追加',
+  removeField: (n) => `フィールド ${n} を削除`,
+  moveFieldUp: (n) => `フィールド ${n} を上へ移動`,
+  moveFieldDown: (n) => `フィールド ${n} を下へ移動`,
   deleteDialog: (label) => ({
     title: 'ノードの削除',
     message: `「${label}」を削除しますか？このノードへの参照も削除されます。`,

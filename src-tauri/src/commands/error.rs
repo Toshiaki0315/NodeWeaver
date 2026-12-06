@@ -157,6 +157,15 @@ fn edit_details(err: &EditError) -> Details {
         EditError::InvalidDataType(data_type) => {
             ("invalidDataType", vec![("dataType", data_type.clone())])
         }
+        EditError::NotADataType(id) => ("notADataType", node(id)),
+        EditError::NoDefinition(id) => ("noDefinition", node(id)),
+        EditError::EmptyFieldName => ("emptyFieldName", vec![]),
+        EditError::DuplicateFieldName(name) => ("duplicateFieldName", vec![("name", name.clone())]),
+        EditError::MissingFieldValue(name) => ("missingFieldValue", vec![("name", name.clone())]),
+        EditError::DuplicateFieldValue(value) => {
+            ("duplicateFieldValue", vec![("value", value.to_string())])
+        }
+        EditError::EnumStringsNeedSequentialValues => ("enumStringsNeedSequentialValues", vec![]),
         EditError::EmptyDataType => ("emptyDataType", vec![]),
         EditError::InvalidValueRank(rank) => {
             ("invalidValueRank", vec![("valueRank", rank.to_string())])
@@ -382,6 +391,41 @@ mod tests {
                 EditError::InvalidDataType("Speedy".into()).into(),
                 "invalidDataType",
                 json!({ "dataType": "Speedy" }),
+            ),
+            (
+                EditError::NotADataType(node()).into(),
+                "notADataType",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NoDefinition(node()).into(),
+                "noDefinition",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::EmptyFieldName.into(),
+                "emptyFieldName",
+                json!({}),
+            ),
+            (
+                EditError::DuplicateFieldName("X".into()).into(),
+                "duplicateFieldName",
+                json!({ "name": "X" }),
+            ),
+            (
+                EditError::MissingFieldValue("X".into()).into(),
+                "missingFieldValue",
+                json!({ "name": "X" }),
+            ),
+            (
+                EditError::DuplicateFieldValue(3).into(),
+                "duplicateFieldValue",
+                json!({ "value": "3" }),
+            ),
+            (
+                EditError::EnumStringsNeedSequentialValues.into(),
+                "enumStringsNeedSequentialValues",
+                json!({}),
             ),
             (EditError::EmptyDataType.into(), "emptyDataType", json!({})),
             (

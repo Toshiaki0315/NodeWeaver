@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import type { Argument, ArgumentDirection, UANode } from '../types/nodeset';
-import { BUILT_IN_SCALAR_TYPES, VALUE_RANKS, builtInTypeName, nodeLabel } from './format';
+import { builtInTypeName } from './format';
+import { DataTypeOptions, RowActions, ValueRankOptions, moveItem } from './rowEditing';
 import { useI18n } from '../i18n/I18nProvider';
 
 interface MethodArgumentsFormProps {
@@ -70,7 +71,7 @@ export function MethodArgumentsForm({
 
   if (initial === null) {
     return (
-      <section className="method-arguments" aria-labelledby={`${id}-heading`}>
+      <section className="row-editor" aria-labelledby={`${id}-heading`}>
         <h3 id={`${id}-heading`}>{heading}</h3>
         <p className="hint">{t.argumentsNotEditable}</p>
       </section>
@@ -85,13 +86,6 @@ export function MethodArgumentsForm({
 
   const update = (index: number, change: Partial<Row>) =>
     setRows((current) => current.map((row, i) => (i === index ? { ...row, ...change } : row)));
-
-  const move = (index: number, offset: number) =>
-    setRows((current) => {
-      const next = [...current];
-      [next[index], next[index + offset]] = [next[index + offset], next[index]];
-      return next;
-    });
 
   const add = () =>
     setRows((current) => [
@@ -113,13 +107,8 @@ export function MethodArgumentsForm({
     }
   };
 
-  const valueRanks = (valueRank: number) =>
-    VALUE_RANKS.some(([rank]) => rank === valueRank)
-      ? VALUE_RANKS
-      : [...VALUE_RANKS, [valueRank, String(valueRank)] as [number, string]];
-
   return (
-    <form className="method-arguments" onSubmit={handleSubmit} aria-labelledby={`${id}-heading`}>
+    <form className="row-editor" onSubmit={handleSubmit} aria-labelledby={`${id}-heading`}>
       <h3 id={`${id}-heading`}>{heading}</h3>
       {rows.length === 0 ? (
         <p className="placeholder">{t.noArguments}</p>
@@ -162,11 +151,7 @@ export function MethodArgumentsForm({
                       value={row.valueRank}
                       onChange={(e) => update(i, { valueRank: Number(e.target.value) })}
                     >
-                      {valueRanks(row.valueRank).map(([rank, name]) => (
-                        <option key={rank} value={rank}>
-                          {name === String(rank) ? name : `${name} (${rank})`}
-                        </option>
-                      ))}
+                      <ValueRankOptions valueRank={row.valueRank} />
                     </select>
                   </td>
                   <td>
@@ -184,45 +169,24 @@ export function MethodArgumentsForm({
                       onChange={(e) => update(i, { description: e.target.value })}
                     />
                   </td>
-                  <td className="row-actions">
-                    <button
-                      type="button"
-                      aria-label={t.moveArgumentUp(n)}
-                      disabled={i === 0}
-                      onClick={() => move(i, -1)}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={t.moveArgumentDown(n)}
-                      disabled={i === rows.length - 1}
-                      onClick={() => move(i, 1)}
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={t.removeArgument(n)}
-                      onClick={() => setRows((current) => current.filter((_, j) => j !== i))}
-                    >
-                      ×
-                    </button>
-                  </td>
+                  <RowActions
+                    index={i}
+                    count={rows.length}
+                    labels={{
+                      up: t.moveArgumentUp(n),
+                      down: t.moveArgumentDown(n),
+                      remove: t.removeArgument(n),
+                    }}
+                    onMove={(offset) => setRows((current) => moveItem(current, i, offset))}
+                    onRemove={() => setRows((current) => current.filter((_, j) => j !== i))}
+                  />
                 </tr>
               );
             })}
           </tbody>
         </table>
       )}
-      <datalist id={`${id}-data-types`}>
-        {BUILT_IN_SCALAR_TYPES.map((type) => (
-          <option key={type} value={type} />
-        ))}
-        {dataTypes.map((type, i) => (
-          <option key={`${i}:${type.nodeId}`} value={type.nodeId} label={nodeLabel(type)} />
-        ))}
-      </datalist>
+      <DataTypeOptions id={`${id}-data-types`} dataTypes={dataTypes} />
       <div className="form-buttons">
         <button type="button" onClick={add}>
           {t.addArgument}

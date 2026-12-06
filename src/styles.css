@@ -472,45 +472,45 @@ button {
   margin-top: 8px;
 }
 
-.method-arguments {
+.row-editor {
   margin-top: 16px;
   padding-top: 8px;
   border-top: 1px solid #d9e2ec;
 }
 
-.method-arguments h3 {
+.row-editor h3 {
   margin: 0 0 6px;
   font-size: 13px;
 }
 
-.method-arguments table {
+.row-editor table {
   border-collapse: collapse;
   width: 100%;
 }
 
-.method-arguments th {
+.row-editor th {
   text-align: left;
   font-weight: normal;
   color: #486581;
   padding: 2px 4px;
 }
 
-.method-arguments td {
+.row-editor td {
   padding: 2px 4px;
 }
 
-.method-arguments td input,
-.method-arguments td select {
+.row-editor td input,
+.row-editor td select {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
 }
 
-.method-arguments .row-actions {
+.row-editor .row-actions {
   white-space: nowrap;
 }
 
-.method-arguments .form-buttons {
+.row-editor .form-buttons {
   display: flex;
   gap: 8px;
   margin-top: 6px;
@@ -523,4 +523,12 @@ button {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+.row-editor .checkbox-cell {
+  text-align: center;
+}
+
+.row-editor .checkbox-cell input {
+  width: auto;
 }
