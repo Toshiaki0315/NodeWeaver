@@ -5,7 +5,7 @@ use quick_xml::Reader;
 use thiserror::Error;
 
 /// OPC UA の型の XML 名前空間（Variant の要素はこの名前空間に属する）
-const TYPES_NAMESPACE: &str = "http://opcfoundation.org/UA/2008/02/Types.xsd";
+pub(crate) const TYPES_NAMESPACE: &str = "http://opcfoundation.org/UA/2008/02/Types.xsd";
 
 /// 編集できる組み込みスカラー型（ns=0 の数値 NodeId, 型名 = XML の要素名）
 pub const SCALAR_TYPES: [(u32, &str); 13] = [
@@ -153,7 +153,7 @@ fn is_date_time(value: &str) -> bool {
     }
 }
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

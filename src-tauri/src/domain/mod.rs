@@ -1,9 +1,11 @@
+pub mod argument;
 pub mod data_type;
 pub mod defaults;
 pub mod editor;
 pub mod graph;
 pub mod hierarchy;
 pub mod instantiate;
+pub mod method_arguments;
 pub mod new_nodeset;
 pub mod node;
 pub mod node_id;
@@ -13,10 +15,12 @@ pub mod validation;
 
 use thiserror::Error;
 
+pub use argument::Argument;
 pub use data_type::{DataTypeDefinition, DataTypeField};
 pub use editor::{Edit, EditError, EditorView, NodeSetEditor, ParentLink, ValueEdit};
 pub use graph::{reference_graph, reference_type_name, GraphEdge, GraphNode, ReferenceGraph};
 pub use hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
+pub use method_arguments::{method_arguments, ArgumentDirection, MethodArguments};
 pub use new_nodeset::{new_nodeset, NewNodeSetError, OPC_UA_NAMESPACE_URI};
 pub use node::{
     LocalizedText, NodeBase, NodeClass, QualifiedName, Reference, ReleaseStatus, RolePermission,

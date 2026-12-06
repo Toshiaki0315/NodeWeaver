@@ -1,13 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AddReferenceForm } from './components/AddReferenceForm';
-import { AddTopLevelNodeForm, type NewTopLevelNode } from './components/AddTopLevelNodeForm';
-import { NewNodeSetDialog } from './components/NewNodeSetDialog';
-import { NodeActions, type NewChild, type NodeAttributesUpdate } from './components/NodeActions';
-import { NodeDetails } from './components/NodeDetails';
-import { VariableAttributesForm } from './components/VariableAttributesForm';
-import { NodeTree } from './components/NodeTree';
-import { ReferenceGraphView } from './components/ReferenceGraphView';
-import { nodeLabel } from './components/format';
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AddReferenceForm } from "./components/AddReferenceForm";
+import {
+  AddTopLevelNodeForm,
+  type NewTopLevelNode,
+} from "./components/AddTopLevelNodeForm";
+import { NewNodeSetDialog } from "./components/NewNodeSetDialog";
+import {
+  NodeActions,
+  type NewChild,
+  type NodeAttributesUpdate,
+} from "./components/NodeActions";
+import { MethodArgumentsForm } from "./components/MethodArgumentsForm";
+import { NodeDetails } from "./components/NodeDetails";
+import { VariableAttributesForm } from "./components/VariableAttributesForm";
+import { NodeTree } from "./components/NodeTree";
+import { ReferenceGraphView } from "./components/ReferenceGraphView";
+import { nodeLabel } from "./components/format";
 import {
   applyEdit,
   confirm,
@@ -22,17 +30,19 @@ import {
   saveNodeSetAs,
   setMenuLanguage,
   undo,
-} from './services/tauriClient';
-import { useI18n } from './i18n/I18nProvider';
-import { describeError, type Localized } from './i18n/describeError';
-import { LANGUAGES, type Language, type Messages } from './i18n/messages';
+} from "./services/tauriClient";
+import { useI18n } from "./i18n/I18nProvider";
+import { describeError, type Localized } from "./i18n/describeError";
+import { LANGUAGES, type Language, type Messages } from "./i18n/messages";
 import type {
+  Argument,
+  ArgumentDirection,
   EditorView,
   Reference,
   ReferenceGraph,
   UANode,
   VariableUpdate,
-} from './types/nodeset';
+} from "./types/nodeset";
 
 interface OpenedFile {
   /** 新規作成して一度も保存していなければ null */
@@ -42,7 +52,7 @@ interface OpenedFile {
   revision: number;
 }
 
-type DetailsTab = 'attributes' | 'graph';
+type DetailsTab = "attributes" | "graph";
 
 /** どの選択・どの版の View に対するグラフ取得結果か（古い応答を捨てるためのキー付き） */
 interface GraphResult {
@@ -52,7 +62,9 @@ interface GraphResult {
 }
 
 function baseName(path: string): string {
-  return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+  return path.slice(
+    Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1,
+  );
 }
 
 /** テキスト入力欄（フォーム要素・編集可能領域）の中か */
@@ -70,21 +82,34 @@ export function App() {
   /** View が更新されるたびに増え、編集フォームを最新の値で作り直すキーに使う */
   const [viewVersion, setViewVersion] = useState(0);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [status, setStatusState] = useState<Localized>(() => (m: Messages) => m.ready);
+  const [status, setStatusState] = useState<Localized>(
+    () => (m: Messages) => m.ready,
+  );
   const [error, setErrorState] = useState<Localized | null>(null);
   // 関数を state に入れるため、更新関数として解釈されないよう包んで渡す
-  const setStatus = useCallback((next: Localized) => setStatusState(() => next), []);
-  const setError = useCallback((next: Localized | null) => setErrorState(() => next), []);
+  const setStatus = useCallback(
+    (next: Localized) => setStatusState(() => next),
+    [],
+  );
+  const setError = useCallback(
+    (next: Localized | null) => setErrorState(() => next),
+    [],
+  );
   /** 失敗の理由を表示する（Backend のエラーは表示言語で） */
-  const showError = useCallback((err: unknown) => setError(describeError(err)), [setError]);
+  const showError = useCallback(
+    (err: unknown) => setError(describeError(err)),
+    [setError],
+  );
 
   useEffect(() => {
     // Tauri 外（ブラウザでの表示確認など）では切り替えられないが、画面の表示には影響しない
     setMenuLanguage(language).catch(() => {});
   }, [language]);
-  const [detailsTab, setDetailsTab] = useState<DetailsTab>('attributes');
+  const [detailsTab, setDetailsTab] = useState<DetailsTab>("attributes");
   /** 新規作成ダイアログの状態（閉じていれば null） */
-  const [newDialog, setNewDialog] = useState<{ error?: Localized } | null>(null);
+  const [newDialog, setNewDialog] = useState<{ error?: Localized } | null>(
+    null,
+  );
   /** ファイル名（未保存の新規 NodeSet は「無題」） */
   const fileLabel = file ? (file.fileName ?? t.untitled) : null;
   const [graphResult, setGraphResult] = useState<GraphResult | null>(null);
@@ -119,7 +144,11 @@ export function App() {
   const handleOpen = async () => {
     let fileName: string | null = null;
     try {
-      if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
+      if (
+        fileLabel &&
+        view?.dirty &&
+        !(await confirm(t.discardDialog(fileLabel)))
+      ) {
         return;
       }
       const path = await pickNodeSetFile();
@@ -142,14 +171,20 @@ export function App() {
     } catch (err) {
       const reason = describeError(err);
       const failedFile = fileName;
-      setError((m) => (failedFile ? m.failedToOpen(failedFile, reason(m)) : reason(m)));
+      setError((m) =>
+        failedFile ? m.failedToOpen(failedFile, reason(m)) : reason(m),
+      );
       setStatus((m) => m.ready);
     }
   };
 
   const handleNew = async () => {
     try {
-      if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
+      if (
+        fileLabel &&
+        view?.dirty &&
+        !(await confirm(t.discardDialog(fileLabel)))
+      ) {
         return;
       }
       setNewDialog({});
@@ -193,17 +228,26 @@ export function App() {
       const droppedContent = view?.droppedContent ?? [];
       const choosePath = asNewFile || !file?.path;
       try {
-        const path = choosePath ? await pickSavePath(file?.path ?? undefined) : file?.path;
+        const path = choosePath
+          ? await pickSavePath(file?.path ?? undefined)
+          : file?.path;
         if (!path) {
           return;
         }
-        if (droppedContent.length > 0 && !(await confirm(t.dataLossDialog(droppedContent)))) {
+        if (
+          droppedContent.length > 0 &&
+          !(await confirm(t.dataLossDialog(droppedContent)))
+        ) {
           return;
         }
-        const next = choosePath ? await saveNodeSetAs(path) : await saveNodeSet();
+        const next = choosePath
+          ? await saveNodeSetAs(path)
+          : await saveNodeSet();
         const name = baseName(path);
         setView(next);
-        setFile((previous) => previous && { ...previous, path, fileName: name });
+        setFile(
+          (previous) => previous && { ...previous, path, fileName: name },
+        );
         setError(null);
         setStatus((m) => m.saved(name));
       } catch (err) {
@@ -227,7 +271,10 @@ export function App() {
     let unlisten: (() => void) | undefined;
     onCloseRequested(async () => {
       const { unsavedFileName, t: messages } = closeGuard.current;
-      return unsavedFileName === null || confirm(messages.quitDialog(unsavedFileName));
+      return (
+        unsavedFileName === null ||
+        confirm(messages.quitDialog(unsavedFileName))
+      );
     }).then(
       (stop) => {
         if (disposed) {
@@ -251,7 +298,7 @@ export function App() {
         return;
       }
       const key = event.key.toLowerCase();
-      if (key === 's') {
+      if (key === "s") {
         event.preventDefault();
         if (event.shiftKey) {
           if (canSaveAs) {
@@ -263,7 +310,7 @@ export function App() {
         return;
       }
       // テキスト入力中の取り消しはブラウザ標準に任せる
-      if (key !== 'z' || isTextInput(event.target)) {
+      if (key !== "z" || isTextInput(event.target)) {
         return;
       }
       event.preventDefault();
@@ -275,21 +322,37 @@ export function App() {
         void handleUndo();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canUndo, canRedo, canSave, canSaveAs, handleUndo, handleRedo, handleSave]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    canUndo,
+    canRedo,
+    canSave,
+    canSaveAs,
+    handleUndo,
+    handleRedo,
+    handleSave,
+  ]);
 
   const nodes = view?.overview.nodes ?? [];
-  const selectedIndex = nodes.findIndex((node) => node.nodeId === selectedNodeId);
+  const selectedIndex = nodes.findIndex(
+    (node) => node.nodeId === selectedNodeId,
+  );
   const selectedNode = selectedIndex >= 0 ? nodes[selectedIndex] : null;
   const selectedScalarValue =
-    selectedIndex >= 0 ? (view?.overview.scalarValues[selectedIndex] ?? null) : null;
+    selectedIndex >= 0
+      ? (view?.overview.scalarValues[selectedIndex] ?? null)
+      : null;
+  const selectedArguments =
+    selectedIndex >= 0
+      ? (view?.overview.methodArguments[selectedIndex] ?? null)
+      : null;
   const issues = view?.overview.issues ?? [];
   const graphNodeId = selectedNode?.nodeId ?? null;
   const graphKey = `${graphNodeId}:${viewVersion}`;
 
   useEffect(() => {
-    if (detailsTab !== 'graph' || graphNodeId === null) {
+    if (detailsTab !== "graph" || graphNodeId === null) {
       return;
     }
     let current = true;
@@ -311,7 +374,9 @@ export function App() {
   }, [detailsTab, graphNodeId, graphKey]);
 
   const handleUpdate = (node: UANode, update: NodeAttributesUpdate) =>
-    runEdit(() => applyEdit({ type: 'updateNode', nodeId: node.nodeId, ...update }));
+    runEdit(() =>
+      applyEdit({ type: "updateNode", nodeId: node.nodeId, ...update }),
+    );
 
   /** 型を選んでいればそのインスタンスを、選んでいなければ既定の TypeDefinition のノードを追加する */
   const handleAddChild = (
@@ -322,34 +387,58 @@ export function App() {
     return runEdit(() =>
       applyEdit(
         typeDefinition
-          ? { type: 'instantiate', typeId: typeDefinition, browseName, parent }
-          : { type: 'addNode', nodeClass, browseName, parent },
+          ? { type: "instantiate", typeId: typeDefinition, browseName, parent }
+          : { type: "addNode", nodeClass, browseName, parent },
       ),
     );
   };
 
-  const handleAddTopLevel = ({ nodeClass, browseName, typeDefinition }: NewTopLevelNode) =>
+  const handleAddTopLevel = ({
+    nodeClass,
+    browseName,
+    typeDefinition,
+  }: NewTopLevelNode) =>
     runEdit(() =>
       applyEdit(
         typeDefinition
-          ? { type: 'instantiate', typeId: typeDefinition, browseName }
-          : { type: 'addTopLevelNode', nodeClass, browseName },
+          ? { type: "instantiate", typeId: typeDefinition, browseName }
+          : { type: "addTopLevelNode", nodeClass, browseName },
       ),
     );
 
   const handleAddReference = (node: UANode, reference: Reference) =>
-    runEdit(() => applyEdit({ type: 'addReference', nodeId: node.nodeId, ...reference }));
+    runEdit(() =>
+      applyEdit({ type: "addReference", nodeId: node.nodeId, ...reference }),
+    );
 
   const handleUpdateVariable = (node: UANode, update: VariableUpdate) =>
-    runEdit(() => applyEdit({ type: 'updateVariable', nodeId: node.nodeId, ...update }));
+    runEdit(() =>
+      applyEdit({ type: "updateVariable", nodeId: node.nodeId, ...update }),
+    );
+
+  const handleUpdateArguments = (
+    node: UANode,
+    direction: ArgumentDirection,
+    args: Argument[],
+  ) =>
+    runEdit(() =>
+      applyEdit({
+        type: "updateMethodArguments",
+        nodeId: node.nodeId,
+        direction,
+        arguments: args,
+      }),
+    );
 
   const handleDeleteReference = (node: UANode, reference: Reference) =>
-    runEdit(() => applyEdit({ type: 'deleteReference', nodeId: node.nodeId, ...reference }));
+    runEdit(() =>
+      applyEdit({ type: "deleteReference", nodeId: node.nodeId, ...reference }),
+    );
 
   const handleDelete = (node: UANode) =>
     runEdit(async () =>
       (await confirm(t.deleteDialog(nodeLabel(node))))
-        ? applyEdit({ type: 'deleteNode', nodeId: node.nodeId })
+        ? applyEdit({ type: "deleteNode", nodeId: node.nodeId })
         : null,
     );
 
@@ -363,10 +452,18 @@ export function App() {
         <button type="button" onClick={handleOpen}>
           {t.openNodeSet}
         </button>
-        <button type="button" onClick={() => handleSave(false)} disabled={!canSave}>
+        <button
+          type="button"
+          onClick={() => handleSave(false)}
+          disabled={!canSave}
+        >
           {t.save}
         </button>
-        <button type="button" onClick={() => handleSave(true)} disabled={!canSaveAs}>
+        <button
+          type="button"
+          onClick={() => handleSave(true)}
+          disabled={!canSaveAs}
+        >
           {t.saveAs}
         </button>
         <button type="button" onClick={handleUndo} disabled={!canUndo}>
@@ -429,7 +526,9 @@ export function App() {
             />
             <AddTopLevelNodeForm
               key={`top:${viewVersion}`}
-              namespacePrefix={view.overview.namespaceUris.length > 0 ? '1:' : ''}
+              namespacePrefix={
+                view.overview.namespaceUris.length > 0 ? "1:" : ""
+              }
               types={nodes}
               onAdd={handleAddTopLevel}
             />
@@ -440,8 +539,8 @@ export function App() {
                 <div role="tablist" className="tabs" aria-label={t.nodeViews}>
                   {(
                     [
-                      ['attributes', t.attributesTab],
-                      ['graph', t.graphTab],
+                      ["attributes", t.attributesTab],
+                      ["graph", t.graphTab],
                     ] as const
                   ).map(([tab, label]) => (
                     <button
@@ -455,7 +554,7 @@ export function App() {
                     </button>
                   ))}
                 </div>
-                {detailsTab === 'attributes' ? (
+                {detailsTab === "attributes" ? (
                   <div role="tabpanel" aria-label={t.attributesTab}>
                     <NodeDetails
                       node={selectedNode}
@@ -464,33 +563,60 @@ export function App() {
                       }
                       scalarValue={selectedScalarValue}
                     />
-                    {(selectedNode.nodeClass === 'Variable' ||
-                      selectedNode.nodeClass === 'VariableType') && (
+                    {(selectedNode.nodeClass === "Variable" ||
+                      selectedNode.nodeClass === "VariableType") && (
                       <VariableAttributesForm
                         key={`variable:${selectedNode.nodeId}:${viewVersion}`}
                         node={selectedNode}
                         scalarValue={selectedScalarValue}
-                        dataTypes={nodes.filter((node) => node.nodeClass === 'DataType')}
-                        onUpdate={(update) => handleUpdateVariable(selectedNode, update)}
+                        dataTypes={nodes.filter(
+                          (node) => node.nodeClass === "DataType",
+                        )}
+                        onUpdate={(update) =>
+                          handleUpdateVariable(selectedNode, update)
+                        }
                       />
                     )}
+                    {selectedNode.nodeClass === "Method" &&
+                      selectedArguments &&
+                      (["input", "output"] as const).map((direction) => (
+                        <MethodArgumentsForm
+                          key={`arguments:${direction}:${selectedNode.nodeId}:${viewVersion}`}
+                          direction={direction}
+                          arguments={selectedArguments[direction]}
+                          dataTypes={nodes.filter(
+                            (node) => node.nodeClass === "DataType",
+                          )}
+                          onUpdate={(args) =>
+                            handleUpdateArguments(selectedNode, direction, args)
+                          }
+                        />
+                      ))}
                     <AddReferenceForm
                       key={`reference:${selectedNode.nodeId}:${viewVersion}`}
                       node={selectedNode}
                       nodes={nodes}
-                      onAdd={(reference) => handleAddReference(selectedNode, reference)}
+                      onAdd={(reference) =>
+                        handleAddReference(selectedNode, reference)
+                      }
                     />
                     <NodeActions
                       key={`${selectedNode.nodeId}:${viewVersion}`}
                       node={selectedNode}
                       types={nodes}
                       onUpdate={(update) => handleUpdate(selectedNode, update)}
-                      onAddChild={(child) => handleAddChild(selectedNode, child)}
+                      onAddChild={(child) =>
+                        handleAddChild(selectedNode, child)
+                      }
                       onDelete={() => handleDelete(selectedNode)}
                     />
                   </div>
                 ) : (
-                  <div role="tabpanel" aria-label={t.graphTab} className="graph-panel">
+                  <div
+                    role="tabpanel"
+                    aria-label={t.graphTab}
+                    className="graph-panel"
+                  >
                     {graphResult?.key !== graphKey ? (
                       <p className="placeholder">{t.loadingGraph}</p>
                     ) : graphResult.graph ? (
@@ -500,7 +626,7 @@ export function App() {
                       />
                     ) : (
                       <p className="error-text">
-                        {t.failedToLoadGraph(graphResult.error?.(t) ?? '')}
+                        {t.failedToLoadGraph(graphResult.error?.(t) ?? "")}
                       </p>
                     )}
                   </div>
@@ -518,7 +644,10 @@ export function App() {
       )}
 
       {issues.length > 0 && (
-        <section className="issues-pane" aria-label={t.validationIssues(issues.length)}>
+        <section
+          className="issues-pane"
+          aria-label={t.validationIssues(issues.length)}
+        >
           <h2>{t.validationIssues(issues.length)}</h2>
           <ul>
             {issues.map((issue, i) => (

@@ -149,6 +149,14 @@ fn edit_details(err: &EditError) -> Details {
         EditError::NotAVariable(id) => ("notAVariable", node(id)),
         EditError::NotAType(id) => ("notAType", node(id)),
         EditError::AbstractType(id) => ("abstractType", node(id)),
+        EditError::NotAMethod(id) => ("notAMethod", node(id)),
+        EditError::EmptyArgumentName => ("emptyArgumentName", vec![]),
+        EditError::DuplicateArgumentName(name) => {
+            ("duplicateArgumentName", vec![("name", name.clone())])
+        }
+        EditError::InvalidDataType(data_type) => {
+            ("invalidDataType", vec![("dataType", data_type.clone())])
+        }
         EditError::EmptyDataType => ("emptyDataType", vec![]),
         EditError::InvalidValueRank(rank) => {
             ("invalidValueRank", vec![("valueRank", rank.to_string())])
@@ -354,6 +362,26 @@ mod tests {
                 EditError::AbstractType(node()).into(),
                 "abstractType",
                 json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NotAMethod(node()).into(),
+                "notAMethod",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::EmptyArgumentName.into(),
+                "emptyArgumentName",
+                json!({}),
+            ),
+            (
+                EditError::DuplicateArgumentName("Speed".into()).into(),
+                "duplicateArgumentName",
+                json!({ "name": "Speed" }),
+            ),
+            (
+                EditError::InvalidDataType("Speedy".into()).into(),
+                "invalidDataType",
+                json!({ "dataType": "Speedy" }),
             ),
             (EditError::EmptyDataType.into(), "emptyDataType", json!({})),
             (

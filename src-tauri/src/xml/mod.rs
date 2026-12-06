@@ -1,3 +1,4 @@
+pub mod argument;
 pub mod reader;
 pub mod variant;
 pub mod writer;

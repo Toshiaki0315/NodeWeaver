@@ -2,7 +2,10 @@
 
 use serde::Serialize;
 
-use super::{build_tree, validate, NodeSet, TreeItem, UANode, ValidationIssue};
+use super::{
+    build_tree, method_arguments, validate, MethodArguments, NodeSet, TreeItem, UANode,
+    ValidationIssue,
+};
 use crate::xml::variant::scalar_value_text;
 
 /// メッセージ付きのバリデーション結果
@@ -22,6 +25,8 @@ pub struct NodeSetOverview {
     pub issues: Vec<ReportedIssue>,
     /// `nodes` と同じ並びで、Value が組み込みスカラー型ならその文字列表現
     pub scalar_values: Vec<Option<String>>,
+    /// `nodes` と同じ並びで、Method ならその引数
+    pub method_arguments: Vec<Option<MethodArguments>>,
 }
 
 impl NodeSetOverview {
@@ -46,12 +51,21 @@ impl NodeSetOverview {
                 value.and_then(scalar_value_text)
             })
             .collect();
+        let method_arguments = set
+            .nodes
+            .iter()
+            .map(|node| match node {
+                UANode::Method(method) => Some(method_arguments(&set, &method.base.node_id)),
+                _ => None,
+            })
+            .collect();
         Self {
             namespace_uris: set.namespace_uris,
             nodes: set.nodes,
             tree,
             issues,
             scalar_values,
+            method_arguments,
         }
     }
 }
@@ -100,6 +114,25 @@ mod tests {
         assert_eq!(
             json["issues"][0]["message"],
             "NodeId ns=1;i=1001 is defined 2 times"
+        );
+    }
+
+    #[test]
+    fn exposes_the_arguments_of_methods() {
+        let xml = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Pump"><DisplayName>Pump</DisplayName></UAObject>
+  <UAMethod NodeId="ns=1;i=2" BrowseName="1:Start"><DisplayName>Start</DisplayName></UAMethod>
+</UANodeSet>"#;
+        let overview = NodeSetOverview::new(crate::xml::read_nodeset(xml).unwrap());
+        let none = MethodArguments {
+            input: Some(vec![]),
+            output: Some(vec![]),
+        };
+        assert_eq!(overview.method_arguments, [None, Some(none)]);
+        let json = serde_json::to_value(&overview).unwrap();
+        assert_eq!(
+            json["methodArguments"],
+            serde_json::json!([null, {"input": [], "output": []}])
         );
     }
 

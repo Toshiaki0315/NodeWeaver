@@ -8,10 +8,11 @@ use thiserror::Error;
 use super::graph::OTHER_REFERENCE_TYPES;
 use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
 use super::instantiate::instantiate;
+use super::method_arguments::{update_method_arguments, ArgumentDirection};
 use super::{
-    defaults, Identifier, LocalizedText, NodeBase, NodeClass, NodeId, NodeSet, NodeSetOverview,
-    QualifiedName, Reference, UADataType, UAMethod, UANode, UAObject, UAObjectType,
-    UAReferenceType, UAVariable, UAVariableType,
+    defaults, Argument, Identifier, LocalizedText, NodeBase, NodeClass, NodeId, NodeSet,
+    NodeSetOverview, QualifiedName, Reference, UADataType, UAMethod, UANode, UAObject,
+    UAObjectType, UAReferenceType, UAVariable, UAVariableType,
 };
 use crate::xml::variant::{scalar_value_xml, VariantError, SCALAR_TYPES};
 
@@ -107,6 +108,13 @@ pub enum Edit {
         #[serde(default)]
         parent: Option<ParentLink>,
     },
+    /// Method の InputArguments / OutputArguments を置き換える。
+    /// プロパティが無ければ作り、引数が無くなれば削除する
+    UpdateMethodArguments {
+        node_id: NodeId,
+        direction: ArgumentDirection,
+        arguments: Vec<Argument>,
+    },
     /// ノードを削除し、そのノードを指す参照・ParentNodeId も取り除く
     DeleteNode { node_id: NodeId },
     /// `node_id` のノードに参照を記録する
@@ -145,6 +153,14 @@ pub enum EditError {
     NotAType(NodeId),
     #[error("{0} is an abstract type and cannot be instantiated")]
     AbstractType(NodeId),
+    #[error("Node {0} is not a Method")]
+    NotAMethod(NodeId),
+    #[error("An argument has no name")]
+    EmptyArgumentName,
+    #[error("There is more than one argument named {0}")]
+    DuplicateArgumentName(String),
+    #[error("DataType {0} is not a NodeId, an alias or a built-in type")]
+    InvalidDataType(String),
     #[error("The DataType is empty")]
     EmptyDataType,
     #[error("ValueRank {0} is not valid")]
@@ -320,6 +336,14 @@ fn apply_edit(set: &mut NodeSet, edit: Edit) -> Result<Option<NodeId>, EditError
             browse_name,
             parent,
         } => instantiate(set, &type_id, browse_name, parent).map(Some),
+        Edit::UpdateMethodArguments {
+            node_id,
+            direction,
+            arguments,
+        } => {
+            update_method_arguments(set, &node_id, direction, arguments)?;
+            Ok(Some(node_id))
+        }
         Edit::DeleteNode { node_id } => {
             delete_node(set, &node_id)?;
             Ok(None)
@@ -367,7 +391,7 @@ struct VariableUpdate {
 }
 
 /// ValueRank の下限（-3: ScalarOrOneDimension）
-const MIN_VALUE_RANK: i32 = -3;
+pub(super) const MIN_VALUE_RANK: i32 = -3;
 
 fn update_variable(
     set: &mut NodeSet,
@@ -429,7 +453,7 @@ fn update_variable(
 }
 
 /// カンマ区切りの次元の長さ（空なら省略）
-fn normalize_array_dimensions(raw: Option<String>) -> Result<Option<String>, EditError> {
+pub(super) fn normalize_array_dimensions(raw: Option<String>) -> Result<Option<String>, EditError> {
     let Some(raw) = raw.filter(|raw| !raw.trim().is_empty()) else {
         return Ok(None);
     };
@@ -796,7 +820,7 @@ fn parent_node_id_mut(node: &mut UANode) -> Option<&mut Option<NodeId>> {
 }
 
 /// 最初に見つかったノードを削除する。同じ NodeId のノードが残らない場合のみ、それを指す参照も取り除く
-fn delete_node(set: &mut NodeSet, node_id: &NodeId) -> Result<(), EditError> {
+pub(super) fn delete_node(set: &mut NodeSet, node_id: &NodeId) -> Result<(), EditError> {
     let index = set
         .nodes
         .iter()
@@ -848,7 +872,7 @@ impl EditorView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{Reference, UANode, UAVariable};
+    use crate::domain::{method_arguments, Argument, Reference, UANode, UAVariable};
 
     const MINIMAL: &str = include_str!("../../tests/fixtures/minimal_nodeset2.xml");
 
@@ -1737,6 +1761,78 @@ mod tests {
         assert_eq!(
             EditError::AbstractType(pump_type.clone()).to_string(),
             format!("{pump_type} is an abstract type and cannot be instantiated")
+        );
+    }
+
+    #[test]
+    fn deserializes_method_argument_updates() {
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "updateMethodArguments", "nodeId": "ns=1;i=7", "direction": "input",
+            "arguments": [{ "name": "Speed", "dataType": "Double", "valueRank": -1 }]
+        }))
+        .unwrap();
+        assert_eq!(
+            edit,
+            Edit::UpdateMethodArguments {
+                node_id: NodeId::numeric(1, 7),
+                direction: ArgumentDirection::Input,
+                arguments: vec![Argument::new("Speed", "Double")],
+            }
+        );
+    }
+
+    #[test]
+    fn updates_method_arguments_and_can_undo_it() {
+        let mut editor = editor();
+        let method = editor
+            .apply(Edit::AddNode {
+                node_class: NodeClass::Method,
+                browse_name: QualifiedName::parse("1:Start").unwrap(),
+                node_id: None,
+                parent: Some(ParentLink {
+                    node_id: device(),
+                    reference_type: "HasComponent".into(),
+                }),
+            })
+            .unwrap()
+            .unwrap();
+        let focus = editor
+            .apply(Edit::UpdateMethodArguments {
+                node_id: method.clone(),
+                direction: ArgumentDirection::Output,
+                arguments: vec![Argument::new("Started", "Boolean")],
+            })
+            .unwrap();
+        assert_eq!(focus, Some(method.clone()));
+        assert_eq!(
+            method_arguments(editor.set(), &method).output,
+            Some(vec![Argument::new("Started", "i=1")])
+        );
+        editor.undo().unwrap();
+        assert_eq!(method_arguments(editor.set(), &method).output, Some(vec![]));
+        assert_eq!(
+            editor.apply(Edit::UpdateMethodArguments {
+                node_id: device(),
+                direction: ArgumentDirection::Input,
+                arguments: vec![],
+            }),
+            Err(EditError::NotAMethod(device()))
+        );
+        assert_eq!(
+            EditError::NotAMethod(device()).to_string(),
+            "Node ns=1;i=1001 is not a Method"
+        );
+        assert_eq!(
+            EditError::EmptyArgumentName.to_string(),
+            "An argument has no name"
+        );
+        assert_eq!(
+            EditError::DuplicateArgumentName("Speed".into()).to_string(),
+            "There is more than one argument named Speed"
+        );
+        assert_eq!(
+            EditError::InvalidDataType("Speedy".into()).to_string(),
+            "DataType Speedy is not a NodeId, an alias or a built-in type"
         );
     }
 
