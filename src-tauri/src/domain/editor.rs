@@ -166,6 +166,8 @@ pub enum EditError {
     NotAType(NodeId),
     #[error("{0} is an abstract type and cannot be instantiated")]
     AbstractType(NodeId),
+    #[error("Namespace {0} is not in the namespace table of the model")]
+    NamespaceNotInModel(String),
     #[error("Node {0} is not a Method")]
     NotAMethod(NodeId),
     #[error("An argument has no name")]
@@ -291,8 +293,17 @@ impl NodeSetEditor {
     /// 編集を適用し、画面でフォーカスすべきノード（追加・更新したノード）を返す。
     /// 失敗時は NodeSet・履歴とも変更しない。
     pub fn apply(&mut self, edit: Edit) -> Result<Option<NodeId>, EditError> {
+        self.apply_with_references(edit, &ReferenceLibrary::default())
+    }
+
+    /// `apply` と同じ。型のインスタンス化では、NodeSet に無い型を `library`（参照用 NodeSet）から探す
+    pub fn apply_with_references(
+        &mut self,
+        edit: Edit,
+        library: &ReferenceLibrary,
+    ) -> Result<Option<NodeId>, EditError> {
         let mut next = self.set.clone();
-        let focus = apply_edit(&mut next, edit)?;
+        let focus = apply_edit(&mut next, edit, library)?;
         self.undo_stack
             .push_back(std::mem::replace(&mut self.set, next));
         if self.undo_stack.len() > HISTORY_LIMIT {
@@ -321,7 +332,11 @@ pub(super) fn ns0(id: u32) -> NodeId {
     NodeId::numeric(0, id)
 }
 
-fn apply_edit(set: &mut NodeSet, edit: Edit) -> Result<Option<NodeId>, EditError> {
+fn apply_edit(
+    set: &mut NodeSet,
+    edit: Edit,
+    library: &ReferenceLibrary,
+) -> Result<Option<NodeId>, EditError> {
     match edit {
         Edit::AddNode {
             node_class,
@@ -376,7 +391,7 @@ fn apply_edit(set: &mut NodeSet, edit: Edit) -> Result<Option<NodeId>, EditError
             type_id,
             browse_name,
             parent,
-        } => instantiate(set, &type_id, browse_name, parent).map(Some),
+        } => instantiate(set, library, &type_id, browse_name, parent).map(Some),
         Edit::UpdateMethodArguments {
             node_id,
             direction,
@@ -862,7 +877,7 @@ fn new_node(class: NodeClass, base: NodeBase, parent_node_id: Option<NodeId>) ->
     }
 }
 
-fn parent_node_id_mut(node: &mut UANode) -> Option<&mut Option<NodeId>> {
+pub(super) fn parent_node_id_mut(node: &mut UANode) -> Option<&mut Option<NodeId>> {
     match node {
         UANode::Object(n) => Some(&mut n.parent_node_id),
         UANode::Variable(n) => Some(&mut n.parent_node_id),

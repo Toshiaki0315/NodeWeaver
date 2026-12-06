@@ -408,6 +408,58 @@ describe('App', () => {
       ).toBeInTheDocument();
     });
 
+    it('instantiates non-abstract ObjectTypes of reference NodeSets', async () => {
+      const topologyElementType: UANode = {
+        nodeClass: 'ObjectType',
+        references: [],
+        nodeId: 'ns=2;i=1001',
+        browseName: '2:TopologyElementType',
+        displayName: { text: 'TopologyElementType' },
+        isAbstract: true,
+      };
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', {
+        ...withReferences,
+        references: {
+          ...diReferences,
+          nodes: [...diReferences.nodes, topologyElementType],
+        },
+      });
+      const addNode = screen.getByRole('form', { name: 'Add node' });
+      const options = within(within(addNode).getByLabelText('TypeDefinition'))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+      expect(options).toContain('DeviceType (ns=2;i=1002)');
+      expect(options).not.toContain('TopologyElementType (ns=2;i=1001)');
+
+      applyMock.mockResolvedValue({ ...withReferences, canUndo: true });
+      fireEvent.change(within(addNode).getByLabelText('TypeDefinition'), {
+        target: { value: 'ns=2;i=1002' },
+      });
+      fireEvent.change(within(addNode).getByLabelText('BrowseName'), {
+        target: { value: '1:Device1' },
+      });
+      fireEvent.click(within(addNode).getByRole('button', { name: 'Add node' }));
+      await waitFor(() =>
+        expect(applyMock).toHaveBeenCalledWith({
+          type: 'instantiate',
+          typeId: 'ns=2;i=1002',
+          browseName: '1:Device1',
+        }),
+      );
+
+      select('SampleDevice');
+      const addChild = screen.getByRole('form', { name: 'Add child' });
+      fireEvent.change(within(addChild).getByLabelText('NodeClass'), {
+        target: { value: 'Object' },
+      });
+      expect(
+        within(within(addChild).getByLabelText('TypeDefinition')).getByRole('option', {
+          name: 'DeviceType (ns=2;i=1002)',
+        }),
+      ).toBeInTheDocument();
+    });
+
     it('does nothing when no file is chosen', async () => {
       renderInEnglish(<App />);
       await openFile();

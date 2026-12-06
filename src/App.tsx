@@ -503,7 +503,7 @@ export function App() {
             <AddTopLevelNodeForm
               key={`top:${viewVersion}`}
               namespacePrefix={view.overview.namespaceUris.length > 0 ? '1:' : ''}
-              types={nodes}
+              types={knownNodes}
               onAdd={handleAddTopLevel}
             />
           </nav>
@@ -577,7 +577,7 @@ export function App() {
                     <NodeActions
                       key={`${selectedNode.nodeId}:${viewVersion}`}
                       node={selectedNode}
-                      types={nodes}
+                      types={knownNodes}
                       onUpdate={(update) => handleUpdate(selectedNode, update)}
                       onAddChild={(child) => handleAddChild(selectedNode, child)}
                       onDelete={() => handleDelete(selectedNode)}

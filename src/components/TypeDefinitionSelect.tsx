@@ -8,7 +8,7 @@ const TYPE_CLASS: Partial<Record<NodeClass, NodeClass>> = {
   Variable: 'VariableType',
 };
 
-/** `nodeClass` のインスタンスを作れる NodeSet 内の型（抽象型を除く） */
+/** `nodeClass` のインスタンスを作れる型（抽象型を除く）。`types` には参照用 NodeSet の型も含めてよい */
 export function instantiableTypes(nodeClass: NodeClass, types: UANode[]): UANode[] {
   const typeClass = TYPE_CLASS[nodeClass];
   return types.filter(

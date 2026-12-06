@@ -212,6 +212,8 @@ const en = {
         return `${error.uri} is the namespace of the OPC UA base model`;
       case 'duplicateNamespaceUri':
         return `There is more than one namespace ${error.uri}`;
+      case 'namespaceNotInModel':
+        return `Namespace ${error.uri} is not in the namespace table of the model. Add it in Model info`;
       case 'namespaceInUse':
         return `Namespace ${error.index} (${error.uri}) is still in use and cannot be removed`;
       case 'emptyModelUri':
@@ -476,6 +478,8 @@ const ja: Messages = {
         return `${error.uri} は OPC UA の基本モデルの名前空間のため使えません`;
       case 'duplicateNamespaceUri':
         return `名前空間 ${error.uri} が複数あります`;
+      case 'namespaceNotInModel':
+        return `名前空間 ${error.uri} がモデルの名前空間にありません。モデル情報で追加してください`;
       case 'namespaceInUse':
         return `名前空間 ${error.index}（${error.uri}）はまだ使われているので削除できません`;
       case 'emptyModelUri':
