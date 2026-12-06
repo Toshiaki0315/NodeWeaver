@@ -4,69 +4,74 @@
  */
 export type CommandError = { message: string } & (
   | {
-      code: "readFailed" | "writeFailed";
+      code: 'readFailed' | 'writeFailed';
       path: string;
-      reason: "notFound" | "permissionDenied" | "other";
+      reason: 'notFound' | 'permissionDenied' | 'other';
       detail: string;
     }
   | {
       code:
-        | "noDocument"
-        | "notSavedYet"
-        | "emptyContent"
-        | "nothingToUndo"
-        | "nothingToRedo"
-        | "emptyDataType"
-        | "emptyReferenceType"
-        | "emptyNamespaceUri"
-        | "emptyArgumentName";
+        | 'noDocument'
+        | 'notSavedYet'
+        | 'emptyContent'
+        | 'nothingToUndo'
+        | 'nothingToRedo'
+        | 'emptyDataType'
+        | 'emptyReferenceType'
+        | 'emptyNamespaceUri'
+        | 'emptyArgumentName'
+        | 'emptyFieldName'
+        | 'enumStringsNeedSequentialValues';
     }
   | {
       code:
-        | "nodeNotFound"
-        | "duplicateNodeId"
-        | "parentNotFound"
-        | "notAVariable"
-        | "notAType"
-        | "abstractType"
-        | "notAMethod"
-        | "targetNotFound";
+        | 'nodeNotFound'
+        | 'duplicateNodeId'
+        | 'parentNotFound'
+        | 'notAVariable'
+        | 'notAType'
+        | 'abstractType'
+        | 'notAMethod'
+        | 'notADataType'
+        | 'noDefinition'
+        | 'targetNotFound';
       nodeId: string;
     }
-  | { code: "menuFailed" | "malformedXml"; detail: string }
-  | { code: "unexpectedRoot"; element: string }
-  | { code: "missingAttribute"; element: string; attribute: string }
+  | { code: 'menuFailed' | 'malformedXml'; detail: string }
+  | { code: 'unexpectedRoot'; element: string }
+  | { code: 'missingAttribute'; element: string; attribute: string }
   | {
-      code: "invalidAttribute";
+      code: 'invalidAttribute';
       element: string;
       attribute: string;
       value: string;
     }
   | {
-      code: "invalidNodeId" | "invalidQualifiedName" | "invalidArrayDimensions";
+      code: 'invalidNodeId' | 'invalidQualifiedName' | 'invalidArrayDimensions';
       value: string;
     }
-  | { code: "noTopLevelPlacement"; nodeClass: string }
-  | { code: "invalidValueRank"; valueRank: string }
-  | { code: "unsupportedValue"; dataType: string }
-  | { code: "invalidValue"; typeName: string; value: string }
+  | { code: 'noTopLevelPlacement'; nodeClass: string }
+  | { code: 'invalidValueRank'; valueRank: string }
+  | { code: 'unsupportedValue'; dataType: string }
+  | { code: 'invalidValue'; typeName: string; value: string }
   | {
-      code: "duplicateReference" | "referenceNotFound";
+      code: 'duplicateReference' | 'referenceNotFound';
       nodeId: string;
       referenceType: string;
       target: string;
     }
-  | { code: "reservedNamespaceUri"; uri: string }
-  | { code: "duplicateArgumentName"; name: string }
-  | { code: "invalidDataType"; dataType: string }
+  | { code: 'reservedNamespaceUri'; uri: string }
+  | { code: 'duplicateArgumentName' | 'duplicateFieldName' | 'missingFieldValue'; name: string }
+  | { code: 'duplicateFieldValue'; value: string }
+  | { code: 'invalidDataType'; dataType: string }
 );
 
 /** Backend から届いたエラーか（Tauri の引数エラーなどは文字列で届く） */
 export function isCommandError(value: unknown): value is CommandError {
   return (
-    typeof value === "object" &&
+    typeof value === 'object' &&
     value !== null &&
-    typeof (value as { code?: unknown }).code === "string" &&
-    typeof (value as { message?: unknown }).message === "string"
+    typeof (value as { code?: unknown }).code === 'string' &&
+    typeof (value as { message?: unknown }).message === 'string'
   );
 }

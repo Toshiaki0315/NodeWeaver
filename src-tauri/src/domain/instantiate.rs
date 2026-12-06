@@ -145,7 +145,7 @@ fn mandatory_children(set: &NodeSet, parent: &NodeId) -> Vec<(String, NodeId)> {
 }
 
 /// NodeSet 内に記録された直接の上位の型
-fn supertype(set: &NodeSet, type_id: &NodeId) -> Option<NodeId> {
+pub(super) fn supertype(set: &NodeSet, type_id: &NodeId) -> Option<NodeId> {
     set.nodes.iter().find_map(|node| {
         node.base().references.iter().find_map(|r| {
             if !is_reference_type(set, &r.reference_type, HAS_SUBTYPE_ID) {

@@ -1,6 +1,7 @@
 pub mod argument;
 pub mod data_type;
 pub mod defaults;
+pub mod definition;
 pub mod editor;
 pub mod graph;
 pub mod hierarchy;
@@ -11,12 +12,14 @@ pub mod node;
 pub mod node_id;
 pub mod nodeset;
 pub mod overview;
+pub mod property;
 pub mod validation;
 
 use thiserror::Error;
 
 pub use argument::Argument;
 pub use data_type::{DataTypeDefinition, DataTypeField};
+pub use definition::{definition_kind, definition_kinds, DefinitionKind};
 pub use editor::{Edit, EditError, EditorView, NodeSetEditor, ParentLink, ValueEdit};
 pub use graph::{reference_graph, reference_type_name, GraphEdge, GraphNode, ReferenceGraph};
 pub use hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};

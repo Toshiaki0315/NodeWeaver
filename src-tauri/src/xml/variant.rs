@@ -153,6 +153,25 @@ fn is_date_time(value: &str) -> bool {
     }
 }
 
+/// `LocalizedText` 型の要素の中身（`<Locale>` と `<Text>`）
+pub(crate) fn localized_text_content(text: &crate::domain::LocalizedText) -> String {
+    let locale = text
+        .locale
+        .as_ref()
+        .map(|locale| format!("<Locale>{}</Locale>", escape(locale)))
+        .unwrap_or_default();
+    format!("{locale}<Text>{}</Text>", escape(&text.text))
+}
+
+/// `ListOf...` 配列要素（中身が空なら自己終了タグ）
+pub(crate) fn list_xml(name: &str, items: String) -> String {
+    if items.is_empty() {
+        format!("<{name} xmlns=\"{TYPES_NAMESPACE}\"/>")
+    } else {
+        format!("<{name} xmlns=\"{TYPES_NAMESPACE}\">{items}</{name}>")
+    }
+}
+
 pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")

@@ -3,8 +3,8 @@
 use serde::Serialize;
 
 use super::{
-    build_tree, method_arguments, validate, MethodArguments, NodeSet, TreeItem, UANode,
-    ValidationIssue,
+    build_tree, definition_kinds, method_arguments, validate, DefinitionKind, MethodArguments,
+    NodeSet, TreeItem, UANode, ValidationIssue,
 };
 use crate::xml::variant::scalar_value_text;
 
@@ -27,6 +27,8 @@ pub struct NodeSetOverview {
     pub scalar_values: Vec<Option<String>>,
     /// `nodes` と同じ並びで、Method ならその引数
     pub method_arguments: Vec<Option<MethodArguments>>,
+    /// `nodes` と同じ並びで、定義を持てる DataType ならその種類
+    pub definition_kinds: Vec<Option<DefinitionKind>>,
 }
 
 impl NodeSetOverview {
@@ -59,6 +61,7 @@ impl NodeSetOverview {
                 _ => None,
             })
             .collect();
+        let definition_kinds = definition_kinds(&set);
         Self {
             namespace_uris: set.namespace_uris,
             nodes: set.nodes,
@@ -66,6 +69,7 @@ impl NodeSetOverview {
             issues,
             scalar_values,
             method_arguments,
+            definition_kinds,
         }
     }
 }
@@ -133,6 +137,27 @@ mod tests {
         assert_eq!(
             json["methodArguments"],
             serde_json::json!([null, {"input": [], "output": []}])
+        );
+    }
+
+    #[test]
+    fn exposes_the_kinds_of_data_type_definitions() {
+        let xml = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Pump"><DisplayName>Pump</DisplayName></UAObject>
+  <UADataType NodeId="ns=1;i=2" BrowseName="1:ModeEnum">
+    <DisplayName>ModeEnum</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=29</Reference></References>
+  </UADataType>
+</UANodeSet>"#;
+        let overview = NodeSetOverview::new(crate::xml::read_nodeset(xml).unwrap());
+        assert_eq!(
+            overview.definition_kinds,
+            [None, Some(DefinitionKind::Enumeration)]
+        );
+        let json = serde_json::to_value(&overview).unwrap();
+        assert_eq!(
+            json["definitionKinds"],
+            serde_json::json!([null, "enumeration"])
         );
     }
 

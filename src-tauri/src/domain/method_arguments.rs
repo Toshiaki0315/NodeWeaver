@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::editor::{
-    delete_node, next_numeric_node_id, normalize_array_dimensions, ns0, same_reference_type,
-    EditError, MIN_VALUE_RANK,
+    delete_node, next_numeric_node_id, normalize_array_dimensions, ns0, EditError, MIN_VALUE_RANK,
 };
+use super::property::{find_property, is_reference_type};
 use super::{
     defaults, Argument, NodeBase, NodeId, NodeSet, QualifiedName, Reference, UANode, UAVariable,
 };
@@ -18,7 +18,6 @@ use crate::xml::variant::SCALAR_TYPES;
 const HAS_PROPERTY: &str = "HasProperty";
 const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
 const HAS_MODELLING_RULE: &str = "HasModellingRule";
-const HAS_PROPERTY_ID: u32 = 46;
 const HAS_MODELLING_RULE_ID: u32 = 37;
 const PROPERTY_TYPE_ID: u32 = 68;
 const MANDATORY_ID: u32 = 78;
@@ -54,10 +53,11 @@ pub struct MethodArguments {
 
 /// `method` の引数を読む
 pub fn method_arguments(set: &NodeSet, method: &NodeId) -> MethodArguments {
-    let read = |direction| match property(set, method, direction) {
-        Some((_, var)) => arguments_from_value(var.value.as_deref().unwrap_or_default()),
-        None => Some(Vec::new()),
-    };
+    let read =
+        |direction: ArgumentDirection| match find_property(set, method, &direction.browse_name()) {
+            Some((_, var)) => arguments_from_value(var.value.as_deref().unwrap_or_default()),
+            None => Some(Vec::new()),
+        };
     MethodArguments {
         input: read(ArgumentDirection::Input),
         output: read(ArgumentDirection::Output),
@@ -82,8 +82,8 @@ pub(super) fn update_method_arguments(
             r.is_forward && is_reference_type(set, &r.reference_type, HAS_MODELLING_RULE_ID)
         });
     let arguments = normalize_arguments(set, arguments)?;
-    let existing =
-        property(set, method, direction).map(|(index, var)| (index, var.base.node_id.clone()));
+    let existing = find_property(set, method, &direction.browse_name())
+        .map(|(index, var)| (index, var.base.node_id.clone()));
 
     match existing {
         Some((_, property_id)) if arguments.is_empty() => delete_node(set, &property_id),
@@ -102,41 +102,6 @@ pub(super) fn update_method_arguments(
             Ok(())
         }
     }
-}
-
-fn is_reference_type(set: &NodeSet, reference_type: &str, id: u32) -> bool {
-    same_reference_type(set, reference_type, &ns0(id).to_string())
-}
-
-/// `method` の `direction` の引数プロパティ（位置, ノード）。
-/// HasProperty は子の逆方向参照・Method の順方向参照のどちらに記録されていてもよい
-fn property<'a>(
-    set: &'a NodeSet,
-    method: &NodeId,
-    direction: ArgumentDirection,
-) -> Option<(usize, &'a UAVariable)> {
-    let name = direction.browse_name();
-    let method_references = set
-        .find_node(method)
-        .map(|node| node.base().references.as_slice())
-        .unwrap_or_default();
-    let is_property =
-        |reference: &Reference| is_reference_type(set, &reference.reference_type, HAS_PROPERTY_ID);
-    set.nodes.iter().enumerate().find_map(|(index, node)| {
-        let UANode::Variable(var) = node else {
-            return None;
-        };
-        let recorded_by_child = var
-            .base
-            .references
-            .iter()
-            .any(|r| !r.is_forward && &r.target == method && is_property(r));
-        let recorded_by_method = method_references
-            .iter()
-            .any(|r| r.is_forward && r.target == var.base.node_id && is_property(r));
-        (var.base.browse_name == name && (recorded_by_child || recorded_by_method))
-            .then_some((index, var))
-    })
 }
 
 /// 名前・DataType などを検証し、保存する形（前後の空白なし、DataType は NodeId 文字列）にそろえる
@@ -170,7 +135,7 @@ fn normalize_arguments(
 }
 
 /// DataType（Alias・NodeId 文字列・組み込み型名）の NodeId
-fn data_type_id(set: &NodeSet, data_type: &str) -> Result<NodeId, EditError> {
+pub(super) fn data_type_id(set: &NodeSet, data_type: &str) -> Result<NodeId, EditError> {
     let data_type = data_type.trim();
     if data_type.is_empty() {
         return Err(EditError::EmptyDataType);

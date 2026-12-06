@@ -1,13 +1,13 @@
-import type { Reference, ValidationIssue } from "../types/nodeset";
-import type { CommandError } from "../types/errors";
+import type { Reference, ValidationIssue } from '../types/nodeset';
+import type { CommandError } from '../types/errors';
 
 /** UI の表示言語 */
-export type Language = "ja" | "en";
+export type Language = 'ja' | 'en';
 
 /** 言語の選択肢（各言語の表記で表示する。先頭が既定） */
 export const LANGUAGES: readonly { code: Language; label: string }[] = [
-  { code: "ja", label: "日本語" },
-  { code: "en", label: "English" },
+  { code: 'ja', label: '日本語' },
+  { code: 'en', label: 'English' },
 ];
 
 export function isLanguage(value: unknown): value is Language {
@@ -22,8 +22,7 @@ export interface ConfirmDialog {
   cancelLabel: string;
 }
 
-const bulletList = (items: string[]) =>
-  items.map((item) => `• ${item}`).join("\n");
+const bulletList = (items: string[]) => items.map((item) => `• ${item}`).join('\n');
 
 /** 新しい Backend が未知の `code` を返したときは英語の文をそのまま使う */
 const untranslated = (error: never) => (error as CommandError).message;
@@ -33,374 +32,405 @@ const untranslated = (error: never) => (error as CommandError).message;
  * どの言語でも翻訳しない
  */
 const en = {
-  language: "Language",
-  openNodeSet: "Open NodeSet…",
-  save: "Save",
-  saveAs: "Save As…",
-  undo: "Undo",
-  redo: "Redo",
-  unsavedChanges: "Unsaved changes",
-  ready: "Ready",
+  language: 'Language',
+  openNodeSet: 'Open NodeSet…',
+  save: 'Save',
+  saveAs: 'Save As…',
+  undo: 'Undo',
+  redo: 'Redo',
+  unsavedChanges: 'Unsaved changes',
+  ready: 'Ready',
   loading: (fileName: string) => `Loading ${fileName}…`,
-  loaded: (count: number, fileName: string) =>
-    `Loaded ${count} nodes from ${fileName}`,
+  loaded: (count: number, fileName: string) => `Loaded ${count} nodes from ${fileName}`,
   saved: (fileName: string) => `Saved ${fileName}`,
-  failedToOpen: (fileName: string, message: string) =>
-    `Failed to open ${fileName}: ${message}`,
-  emptyState: "Open a NodeSet2.xml file to get started",
-  nodeViews: "Node views",
-  attributesTab: "Attributes",
-  graphTab: "Graph",
-  loadingGraph: "Loading graph…",
+  failedToOpen: (fileName: string, message: string) => `Failed to open ${fileName}: ${message}`,
+  emptyState: 'Open a NodeSet2.xml file to get started',
+  nodeViews: 'Node views',
+  attributesTab: 'Attributes',
+  graphTab: 'Graph',
+  loadingGraph: 'Loading graph…',
   failedToLoadGraph: (message: string) => `Failed to load graph: ${message}`,
   validationIssues: (count: number) => `Validation issues (${count})`,
   issue: (issue: ValidationIssue) =>
-    issue.kind === "duplicateNodeId"
+    issue.kind === 'duplicateNodeId'
       ? `NodeId ${issue.nodeId} is defined ${issue.count} times`
       : `${issue.nodeId} has a ${issue.referenceType} reference to missing node ${issue.target}`,
-  nodes: "Nodes",
-  noNodes: "No nodes",
-  searchNodes: "Search nodes",
-  searchPlaceholder: "Name or NodeId",
-  matchCount: (count: number) => (count === 1 ? "1 match" : `${count} matches`),
-  noMatches: "No matching nodes",
+  nodes: 'Nodes',
+  noNodes: 'No nodes',
+  searchNodes: 'Search nodes',
+  searchPlaceholder: 'Name or NodeId',
+  matchCount: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
+  noMatches: 'No matching nodes',
   expand: (label: string) => `Expand ${label}`,
   collapse: (label: string) => `Collapse ${label}`,
   select: (label: string) => `Select ${label}`,
-  selectNodePrompt: "Select a node to see its attributes",
-  references: "References",
-  noReferences: "No references",
-  direction: "Direction",
-  target: "Target",
-  forward: "Forward",
-  inverse: "Inverse",
-  editAttributes: "Edit attributes",
-  locale: "Locale",
-  apply: "Apply",
-  addChild: "Add child",
-  childBrowseName: "Child BrowseName",
-  deleteNode: "Delete node",
-  addReference: "Add reference",
-  newNodeSet: "New…",
-  newNodeSetTitle: "New NodeSet",
-  namespaceUri: "Namespace URI",
-  create: "Create",
-  cancel: "Cancel",
-  untitled: "Untitled",
-  created: "Created a new NodeSet",
-  addNode: "Add node",
-  defaultTypeDefinition: "Default",
-  actions: "Actions",
-  removeReference: "Remove",
+  selectNodePrompt: 'Select a node to see its attributes',
+  references: 'References',
+  noReferences: 'No references',
+  direction: 'Direction',
+  target: 'Target',
+  forward: 'Forward',
+  inverse: 'Inverse',
+  editAttributes: 'Edit attributes',
+  locale: 'Locale',
+  apply: 'Apply',
+  addChild: 'Add child',
+  childBrowseName: 'Child BrowseName',
+  deleteNode: 'Delete node',
+  addReference: 'Add reference',
+  newNodeSet: 'New…',
+  newNodeSetTitle: 'New NodeSet',
+  namespaceUri: 'Namespace URI',
+  create: 'Create',
+  cancel: 'Cancel',
+  untitled: 'Untitled',
+  created: 'Created a new NodeSet',
+  addNode: 'Add node',
+  defaultTypeDefinition: 'Default',
+  actions: 'Actions',
+  removeReference: 'Remove',
   removeReferenceLabel: ({ referenceType, target }: Reference) =>
     `Remove the ${referenceType} reference to ${target}`,
-  referenceGraph: "Reference graph",
+  referenceGraph: 'Reference graph',
   commandError: (error: CommandError): string => {
     switch (error.code) {
-      case "readFailed":
-        return error.reason === "notFound"
+      case 'readFailed':
+        return error.reason === 'notFound'
           ? `${error.path} was not found`
-          : error.reason === "permissionDenied"
+          : error.reason === 'permissionDenied'
             ? `You do not have permission to read ${error.path}`
             : `Failed to read ${error.path}: ${error.detail}`;
-      case "writeFailed":
-        return error.reason === "notFound"
+      case 'writeFailed':
+        return error.reason === 'notFound'
           ? `The folder to save ${error.path} in was not found`
-          : error.reason === "permissionDenied"
+          : error.reason === 'permissionDenied'
             ? `You do not have permission to write ${error.path}`
             : `Failed to write ${error.path}: ${error.detail}`;
-      case "noDocument":
-        return "No NodeSet is open";
-      case "notSavedYet":
-        return "This NodeSet has not been saved yet. Choose where to save it";
-      case "emptyContent":
-        return "The file is empty";
-      case "nothingToUndo":
-        return "Nothing to undo";
-      case "nothingToRedo":
-        return "Nothing to redo";
-      case "emptyDataType":
-        return "The DataType is empty";
-      case "emptyReferenceType":
-        return "The reference type is empty";
-      case "emptyNamespaceUri":
-        return "The namespace URI is empty";
-      case "nodeNotFound":
+      case 'noDocument':
+        return 'No NodeSet is open';
+      case 'notSavedYet':
+        return 'This NodeSet has not been saved yet. Choose where to save it';
+      case 'emptyContent':
+        return 'The file is empty';
+      case 'nothingToUndo':
+        return 'Nothing to undo';
+      case 'nothingToRedo':
+        return 'Nothing to redo';
+      case 'emptyDataType':
+        return 'The DataType is empty';
+      case 'emptyReferenceType':
+        return 'The reference type is empty';
+      case 'emptyNamespaceUri':
+        return 'The namespace URI is empty';
+      case 'nodeNotFound':
         return `Node ${error.nodeId} was not found`;
-      case "duplicateNodeId":
+      case 'duplicateNodeId':
         return `NodeId ${error.nodeId} already exists`;
-      case "parentNotFound":
+      case 'parentNotFound':
         return `Parent node ${error.nodeId} was not found`;
-      case "notAVariable":
+      case 'notAVariable':
         return `Node ${error.nodeId} is not a Variable or VariableType`;
-      case "notAType":
+      case 'notAType':
         return `Node ${error.nodeId} is not an ObjectType or VariableType`;
-      case "abstractType":
+      case 'abstractType':
         return `${error.nodeId} is an abstract type and cannot be instantiated`;
-      case "notAMethod":
+      case 'notAMethod':
         return `Node ${error.nodeId} is not a Method`;
-      case "emptyArgumentName":
-        return "An argument has no name";
-      case "duplicateArgumentName":
+      case 'emptyArgumentName':
+        return 'An argument has no name';
+      case 'duplicateArgumentName':
         return `There is more than one argument named ${error.name}`;
-      case "invalidDataType":
+      case 'invalidDataType':
         return `DataType ${error.dataType} is not a NodeId, an alias or a built-in type`;
-      case "targetNotFound":
+      case 'notADataType':
+        return `Node ${error.nodeId} is not a DataType`;
+      case 'noDefinition':
+        return `DataType ${error.nodeId} is not a Structure, Union, Enumeration or OptionSet`;
+      case 'emptyFieldName':
+        return 'A field has no name';
+      case 'duplicateFieldName':
+        return `There is more than one field named ${error.name}`;
+      case 'missingFieldValue':
+        return `Field ${error.name} has no value`;
+      case 'duplicateFieldValue':
+        return `More than one field has the value ${error.value}`;
+      case 'enumStringsNeedSequentialValues':
+        return 'EnumStrings can only hold the values 0, 1, 2, … in order';
+      case 'targetNotFound':
         return `Target node ${error.nodeId} was not found`;
-      case "menuFailed":
+      case 'menuFailed':
         return `Failed to update the menu: ${error.detail}`;
-      case "malformedXml":
+      case 'malformedXml':
         return `The XML is malformed: ${error.detail}`;
-      case "unexpectedRoot":
+      case 'unexpectedRoot':
         return `This is not a NodeSet2.xml file (the root element is ${error.element}, not UANodeSet)`;
-      case "missingAttribute":
+      case 'missingAttribute':
         return `<${error.element}> is missing the required attribute ${error.attribute}`;
-      case "invalidAttribute":
+      case 'invalidAttribute':
         return `<${error.element}> has an invalid ${error.attribute}: ${error.value}`;
-      case "invalidNodeId":
+      case 'invalidNodeId':
         return `${error.value} is not a valid NodeId`;
-      case "invalidQualifiedName":
+      case 'invalidQualifiedName':
         return `${error.value} is not a valid QualifiedName`;
-      case "invalidArrayDimensions":
+      case 'invalidArrayDimensions':
         return `ArrayDimensions ${error.value} is not valid`;
-      case "noTopLevelPlacement":
+      case 'noTopLevelPlacement':
         return `${error.nodeClass} nodes cannot be added at the top level`;
-      case "invalidValueRank":
+      case 'invalidValueRank':
         return `ValueRank ${error.valueRank} is not valid`;
-      case "unsupportedValue":
+      case 'unsupportedValue':
         return `Only scalar values of built-in types can be edited (DataType ${error.dataType})`;
-      case "invalidValue":
+      case 'invalidValue':
         return `${error.value} is not a valid ${error.typeName} value`;
-      case "duplicateReference":
+      case 'duplicateReference':
         return `${error.nodeId} already has a ${error.referenceType} reference to ${error.target}`;
-      case "referenceNotFound":
+      case 'referenceNotFound':
         return `${error.nodeId} has no ${error.referenceType} reference to ${error.target}`;
-      case "reservedNamespaceUri":
+      case 'reservedNamespaceUri':
         return `${error.uri} is the namespace of the OPC UA base model`;
       default:
         return untranslated(error);
     }
   },
   variableAttributes: (nodeClass: string) => `${nodeClass} attributes`,
-  valueNotEditable:
-    "This value is not a scalar of a built-in type, so it cannot be edited here",
-  noArguments: "No arguments",
-  addArgument: "Add argument",
+  valueNotEditable: 'This value is not a scalar of a built-in type, so it cannot be edited here',
+  noArguments: 'No arguments',
+  addArgument: 'Add argument',
   removeArgument: (n: number) => `Remove argument ${n}`,
   moveArgumentUp: (n: number) => `Move argument ${n} up`,
   moveArgumentDown: (n: number) => `Move argument ${n} down`,
   argumentsNotEditable:
-    "These arguments are not stored as a list of Arguments, so they cannot be edited here",
+    'These arguments are not stored as a list of Arguments, so they cannot be edited here',
+  noFields: 'No fields',
+  addField: 'Add field',
+  removeField: (n: number) => `Remove field ${n}`,
+  moveFieldUp: (n: number) => `Move field ${n} up`,
+  moveFieldDown: (n: number) => `Move field ${n} down`,
   deleteDialog: (label: string): ConfirmDialog => ({
-    title: "Delete node",
+    title: 'Delete node',
     message: `Delete "${label}"? References to this node will also be removed.`,
-    okLabel: "Delete",
-    cancelLabel: "Cancel",
+    okLabel: 'Delete',
+    cancelLabel: 'Cancel',
   }),
   discardDialog: (fileName: string): ConfirmDialog => ({
-    title: "Unsaved changes",
+    title: 'Unsaved changes',
     message: `${fileName} has unsaved changes. Discard them and open another file?`,
-    okLabel: "Discard",
-    cancelLabel: "Cancel",
+    okLabel: 'Discard',
+    cancelLabel: 'Cancel',
   }),
   quitDialog: (fileName: string): ConfirmDialog => ({
-    title: "Unsaved changes",
+    title: 'Unsaved changes',
     message: `${fileName} has unsaved changes. Quit NodeWeaver and discard them?`,
-    okLabel: "Quit",
-    cancelLabel: "Cancel",
+    okLabel: 'Quit',
+    cancelLabel: 'Cancel',
   }),
   dataLossDialog: (items: string[]): ConfirmDialog => ({
-    title: "Content will be lost",
+    title: 'Content will be lost',
     message: `This file contains content NodeWeaver cannot keep. Saving will remove:\n\n${bulletList(items)}\n\nSave anyway?`,
-    okLabel: "Save",
-    cancelLabel: "Cancel",
+    okLabel: 'Save',
+    cancelLabel: 'Cancel',
   }),
 };
 
 export type Messages = typeof en;
 
 const ja: Messages = {
-  language: "言語",
-  openNodeSet: "NodeSet を開く…",
-  save: "保存",
-  saveAs: "別名で保存…",
-  undo: "取り消す",
-  redo: "やり直す",
-  unsavedChanges: "未保存の変更",
-  ready: "準備完了",
+  language: '言語',
+  openNodeSet: 'NodeSet を開く…',
+  save: '保存',
+  saveAs: '別名で保存…',
+  undo: '取り消す',
+  redo: 'やり直す',
+  unsavedChanges: '未保存の変更',
+  ready: '準備完了',
   loading: (fileName) => `${fileName} を読み込み中…`,
-  loaded: (count, fileName) =>
-    `${fileName} から ${count} 個のノードを読み込みました`,
+  loaded: (count, fileName) => `${fileName} から ${count} 個のノードを読み込みました`,
   saved: (fileName) => `${fileName} を保存しました`,
-  failedToOpen: (fileName, message) =>
-    `${fileName} を開けませんでした: ${message}`,
-  emptyState: "NodeSet2.xml ファイルを開いてください",
-  nodeViews: "ノードの表示",
-  attributesTab: "属性",
-  graphTab: "グラフ",
-  loadingGraph: "グラフを読み込み中…",
+  failedToOpen: (fileName, message) => `${fileName} を開けませんでした: ${message}`,
+  emptyState: 'NodeSet2.xml ファイルを開いてください',
+  nodeViews: 'ノードの表示',
+  attributesTab: '属性',
+  graphTab: 'グラフ',
+  loadingGraph: 'グラフを読み込み中…',
   failedToLoadGraph: (message) => `グラフを読み込めませんでした: ${message}`,
   validationIssues: (count) => `検証の問題 (${count})`,
   issue: (issue) =>
-    issue.kind === "duplicateNodeId"
+    issue.kind === 'duplicateNodeId'
       ? `NodeId ${issue.nodeId} が ${issue.count} 回定義されています`
       : `${issue.nodeId} の ${issue.referenceType} 参照先 ${issue.target} が見つかりません`,
-  nodes: "ノード",
-  noNodes: "ノードがありません",
-  searchNodes: "ノードを検索",
-  searchPlaceholder: "名前または NodeId",
+  nodes: 'ノード',
+  noNodes: 'ノードがありません',
+  searchNodes: 'ノードを検索',
+  searchPlaceholder: '名前または NodeId',
   matchCount: (count) => `${count} 件`,
-  noMatches: "一致するノードはありません",
+  noMatches: '一致するノードはありません',
   expand: (label) => `${label} を展開`,
   collapse: (label) => `${label} を折りたたむ`,
   select: (label) => `${label} を選択`,
-  selectNodePrompt: "ノードを選択すると属性が表示されます",
-  references: "参照",
-  noReferences: "参照はありません",
-  direction: "方向",
-  target: "参照先",
-  forward: "順方向",
-  inverse: "逆方向",
-  editAttributes: "属性の編集",
-  locale: "ロケール",
-  apply: "適用",
-  addChild: "子ノードを追加",
-  childBrowseName: "子の BrowseName",
-  deleteNode: "ノードを削除",
-  addReference: "参照を追加",
-  newNodeSet: "新規作成…",
-  newNodeSetTitle: "新しい NodeSet",
-  namespaceUri: "名前空間 URI",
-  create: "作成",
-  cancel: "キャンセル",
-  untitled: "無題",
-  created: "新しい NodeSet を作成しました",
-  addNode: "ノードを追加",
-  defaultTypeDefinition: "既定",
-  actions: "操作",
-  removeReference: "削除",
-  removeReferenceLabel: ({ referenceType, target }) =>
-    `${target} への ${referenceType} 参照を削除`,
-  referenceGraph: "参照関係図",
+  selectNodePrompt: 'ノードを選択すると属性が表示されます',
+  references: '参照',
+  noReferences: '参照はありません',
+  direction: '方向',
+  target: '参照先',
+  forward: '順方向',
+  inverse: '逆方向',
+  editAttributes: '属性の編集',
+  locale: 'ロケール',
+  apply: '適用',
+  addChild: '子ノードを追加',
+  childBrowseName: '子の BrowseName',
+  deleteNode: 'ノードを削除',
+  addReference: '参照を追加',
+  newNodeSet: '新規作成…',
+  newNodeSetTitle: '新しい NodeSet',
+  namespaceUri: '名前空間 URI',
+  create: '作成',
+  cancel: 'キャンセル',
+  untitled: '無題',
+  created: '新しい NodeSet を作成しました',
+  addNode: 'ノードを追加',
+  defaultTypeDefinition: '既定',
+  actions: '操作',
+  removeReference: '削除',
+  removeReferenceLabel: ({ referenceType, target }) => `${target} への ${referenceType} 参照を削除`,
+  referenceGraph: '参照関係図',
   commandError: (error) => {
     switch (error.code) {
-      case "readFailed":
-        return error.reason === "notFound"
+      case 'readFailed':
+        return error.reason === 'notFound'
           ? `${error.path} が見つかりません`
-          : error.reason === "permissionDenied"
+          : error.reason === 'permissionDenied'
             ? `${error.path} を読み込む権限がありません`
             : `${error.path} を読み込めませんでした: ${error.detail}`;
-      case "writeFailed":
-        return error.reason === "notFound"
+      case 'writeFailed':
+        return error.reason === 'notFound'
           ? `${error.path} の保存先のフォルダが見つかりません`
-          : error.reason === "permissionDenied"
+          : error.reason === 'permissionDenied'
             ? `${error.path} に書き込む権限がありません`
             : `${error.path} に書き込めませんでした: ${error.detail}`;
-      case "noDocument":
-        return "NodeSet が開かれていません";
-      case "notSavedYet":
-        return "この NodeSet はまだ保存されていません。保存先を選んでください";
-      case "emptyContent":
-        return "ファイルが空です";
-      case "nothingToUndo":
-        return "取り消す操作はありません";
-      case "nothingToRedo":
-        return "やり直す操作はありません";
-      case "emptyDataType":
-        return "DataType が空です";
-      case "emptyReferenceType":
-        return "参照の種類が空です";
-      case "emptyNamespaceUri":
-        return "名前空間 URI が空です";
-      case "nodeNotFound":
+      case 'noDocument':
+        return 'NodeSet が開かれていません';
+      case 'notSavedYet':
+        return 'この NodeSet はまだ保存されていません。保存先を選んでください';
+      case 'emptyContent':
+        return 'ファイルが空です';
+      case 'nothingToUndo':
+        return '取り消す操作はありません';
+      case 'nothingToRedo':
+        return 'やり直す操作はありません';
+      case 'emptyDataType':
+        return 'DataType が空です';
+      case 'emptyReferenceType':
+        return '参照の種類が空です';
+      case 'emptyNamespaceUri':
+        return '名前空間 URI が空です';
+      case 'nodeNotFound':
         return `ノード ${error.nodeId} が見つかりません`;
-      case "duplicateNodeId":
+      case 'duplicateNodeId':
         return `NodeId ${error.nodeId} はすでに存在します`;
-      case "parentNotFound":
+      case 'parentNotFound':
         return `親ノード ${error.nodeId} が見つかりません`;
-      case "notAVariable":
+      case 'notAVariable':
         return `ノード ${error.nodeId} は Variable でも VariableType でもありません`;
-      case "notAType":
+      case 'notAType':
         return `ノード ${error.nodeId} は ObjectType でも VariableType でもありません`;
-      case "abstractType":
+      case 'abstractType':
         return `${error.nodeId} は抽象型のため、インスタンスを作れません`;
-      case "notAMethod":
+      case 'notAMethod':
         return `ノード ${error.nodeId} は Method ではありません`;
-      case "emptyArgumentName":
-        return "名前のない引数があります";
-      case "duplicateArgumentName":
+      case 'emptyArgumentName':
+        return '名前のない引数があります';
+      case 'duplicateArgumentName':
         return `${error.name} という名前の引数が複数あります`;
-      case "invalidDataType":
+      case 'invalidDataType':
         return `DataType ${error.dataType} は NodeId・Alias・組み込み型のいずれでもありません`;
-      case "targetNotFound":
+      case 'notADataType':
+        return `ノード ${error.nodeId} は DataType ではありません`;
+      case 'noDefinition':
+        return `DataType ${error.nodeId} は Structure・Union・Enumeration・OptionSet のいずれでもありません`;
+      case 'emptyFieldName':
+        return '名前のないフィールドがあります';
+      case 'duplicateFieldName':
+        return `${error.name} という名前のフィールドが複数あります`;
+      case 'missingFieldValue':
+        return `フィールド ${error.name} に値がありません`;
+      case 'duplicateFieldValue':
+        return `値 ${error.value} のフィールドが複数あります`;
+      case 'enumStringsNeedSequentialValues':
+        return 'EnumStrings を持つ列挙型の値は 0, 1, 2, … と順に並べる必要があります';
+      case 'targetNotFound':
         return `参照先のノード ${error.nodeId} が見つかりません`;
-      case "menuFailed":
+      case 'menuFailed':
         return `メニューを更新できませんでした: ${error.detail}`;
-      case "malformedXml":
+      case 'malformedXml':
         return `XML の形式が正しくありません: ${error.detail}`;
-      case "unexpectedRoot":
+      case 'unexpectedRoot':
         return `NodeSet2.xml ではありません（ルート要素が UANodeSet ではなく ${error.element} です）`;
-      case "missingAttribute":
+      case 'missingAttribute':
         return `<${error.element}> に必須の属性 ${error.attribute} がありません`;
-      case "invalidAttribute":
+      case 'invalidAttribute':
         return `<${error.element}> の ${error.attribute} が正しくありません: ${error.value}`;
-      case "invalidNodeId":
+      case 'invalidNodeId':
         return `${error.value} は NodeId として正しくありません`;
-      case "invalidQualifiedName":
+      case 'invalidQualifiedName':
         return `${error.value} は QualifiedName として正しくありません`;
-      case "invalidArrayDimensions":
+      case 'invalidArrayDimensions':
         return `ArrayDimensions ${error.value} は正しくありません`;
-      case "noTopLevelPlacement":
+      case 'noTopLevelPlacement':
         return `${error.nodeClass} ノードは最上位に追加できません`;
-      case "invalidValueRank":
+      case 'invalidValueRank':
         return `ValueRank ${error.valueRank} は正しくありません`;
-      case "unsupportedValue":
+      case 'unsupportedValue':
         return `値を編集できるのは組み込み型のスカラーだけです（DataType ${error.dataType}）`;
-      case "invalidValue":
+      case 'invalidValue':
         return `${error.value} は ${error.typeName} の値として正しくありません`;
-      case "duplicateReference":
+      case 'duplicateReference':
         return `${error.nodeId} には ${error.target} への ${error.referenceType} 参照がすでにあります`;
-      case "referenceNotFound":
+      case 'referenceNotFound':
         return `${error.nodeId} には ${error.target} への ${error.referenceType} 参照がありません`;
-      case "reservedNamespaceUri":
+      case 'reservedNamespaceUri':
         return `${error.uri} は OPC UA の基本モデルの名前空間のため使えません`;
       default:
         return untranslated(error);
     }
   },
   variableAttributes: (nodeClass) => `${nodeClass} の属性`,
-  valueNotEditable:
-    "この値は組み込み型のスカラーではないため、ここでは編集できません",
-  noArguments: "引数はありません",
-  addArgument: "引数を追加",
+  valueNotEditable: 'この値は組み込み型のスカラーではないため、ここでは編集できません',
+  noArguments: '引数はありません',
+  addArgument: '引数を追加',
   removeArgument: (n) => `引数 ${n} を削除`,
   moveArgumentUp: (n) => `引数 ${n} を上へ移動`,
   moveArgumentDown: (n) => `引数 ${n} を下へ移動`,
   argumentsNotEditable:
-    "この引数は Argument の一覧として保存されていないため、ここでは編集できません",
+    'この引数は Argument の一覧として保存されていないため、ここでは編集できません',
+  noFields: 'フィールドはありません',
+  addField: 'フィールドを追加',
+  removeField: (n) => `フィールド ${n} を削除`,
+  moveFieldUp: (n) => `フィールド ${n} を上へ移動`,
+  moveFieldDown: (n) => `フィールド ${n} を下へ移動`,
   deleteDialog: (label) => ({
-    title: "ノードの削除",
+    title: 'ノードの削除',
     message: `「${label}」を削除しますか？このノードへの参照も削除されます。`,
-    okLabel: "削除",
-    cancelLabel: "キャンセル",
+    okLabel: '削除',
+    cancelLabel: 'キャンセル',
   }),
   discardDialog: (fileName) => ({
-    title: "未保存の変更",
+    title: '未保存の変更',
     message: `${fileName} には保存されていない変更があります。変更を破棄して別のファイルを開きますか？`,
-    okLabel: "破棄",
-    cancelLabel: "キャンセル",
+    okLabel: '破棄',
+    cancelLabel: 'キャンセル',
   }),
   quitDialog: (fileName) => ({
-    title: "未保存の変更",
+    title: '未保存の変更',
     message: `${fileName} には保存されていない変更があります。変更を破棄して NodeWeaver を終了しますか？`,
-    okLabel: "終了",
-    cancelLabel: "キャンセル",
+    okLabel: '終了',
+    cancelLabel: 'キャンセル',
   }),
   dataLossDialog: (items) => ({
-    title: "失われる内容があります",
+    title: '失われる内容があります',
     message: `このファイルには NodeWeaver が保持できない内容が含まれています。保存すると次の内容が削除されます:\n\n${bulletList(items)}\n\n保存しますか？`,
-    okLabel: "保存",
-    cancelLabel: "キャンセル",
+    okLabel: '保存',
+    cancelLabel: 'キャンセル',
   }),
 };
 
