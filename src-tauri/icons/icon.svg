@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- NodeWeaver: 3 つのノードを 2 本の糸が交差しながら結ぶ（織り目） -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#26357A"/>
+      <stop offset="1" stop-color="#0E1638"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="threadA" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5EF2DC"/>
+      <stop offset="1" stop-color="#1FB5C9"/>
+    </linearGradient>
+    <linearGradient id="threadB" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#B7A8FF"/>
+      <stop offset="1" stop-color="#7B6CF0"/>
+    </linearGradient>
+    <radialGradient id="hub" cx="0.38" cy="0.32" r="0.75">
+      <stop offset="0" stop-color="#FFE29A"/>
+      <stop offset="1" stop-color="#FF9F2E"/>
+    </radialGradient>
+    <radialGradient id="leaf" cx="0.38" cy="0.32" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D9E1F5"/>
+    </radialGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+    <!-- 上を通る糸 A の周りだけ糸 B を切り欠いて、織り目の上下を表す -->
+    <mask id="underA" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#FFFFFF"/>
+      <path d="M512 318 C 700 440, 430 600, 318 700" fill="none" stroke="#000000" stroke-width="98" stroke-linecap="round"/>
+    </mask>
+  </defs>
+
+  <!-- macOS のアイコン枠（824 × 824、角丸） -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)" filter="url(#shadow)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#sheen)"/>
+
+  <!-- 下の 2 ノードを結ぶ糸 -->
+  <path d="M318 700 Q 512 790, 706 700" fill="none" stroke="#5566C8" stroke-width="40" stroke-linecap="round"/>
+  <!-- 糸 B（下を通る） -->
+  <path d="M512 318 C 324 440, 594 600, 706 700" fill="none" stroke="url(#threadB)" stroke-width="58" stroke-linecap="round" mask="url(#underA)"/>
+  <!-- 糸 A（上を通る） -->
+  <path d="M512 318 C 700 440, 430 600, 318 700" fill="none" stroke="url(#threadA)" stroke-width="58" stroke-linecap="round"/>
+
+  <!-- ノード -->
+  <g filter="url(#glow)">
+    <circle cx="512" cy="318" r="92" fill="url(#hub)"/>
+    <circle cx="318" cy="700" r="80" fill="url(#leaf)"/>
+    <circle cx="706" cy="700" r="80" fill="url(#leaf)"/>
+  </g>
+  <circle cx="318" cy="700" r="34" fill="#1FB5C9"/>
+  <circle cx="706" cy="700" r="34" fill="#7B6CF0"/>
+</svg>

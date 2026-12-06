@@ -15,6 +15,21 @@ npm install
 cargo install cargo-llvm-cov
 ```
 
+## ビルドコマンド
+```bash
+# 開発モードで起動 (ホットリロード)
+make dev
+
+# リリースビルドの NodeWeaver.app を作る → src-tauri/target/release/bundle/macos/
+make app
+
+# 配布用の .dmg を作る → src-tauri/target/release/bundle/dmg/
+make dmg
+
+# src-tauri/icons/icon.svg を編集したあと、アプリアイコン一式を作り直す
+make icon
+```
+
 ## 開発・テストコマンド
 ```bash
 # アプリ起動 (開発モード)
