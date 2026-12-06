@@ -571,6 +571,40 @@ button {
   color: #486581;
 }
 
+.reference-dialog {
+  display: grid;
+  gap: 8px;
+  width: min(760px, 94vw);
+  max-height: 88vh;
+  overflow: auto;
+}
+
+.reference-dialog table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.reference-dialog th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 12px;
+  color: #486581;
+}
+
+.reference-dialog td {
+  padding: 2px 6px 2px 0;
+  vertical-align: top;
+}
+
+.reference-uri {
+  word-break: break-all;
+}
+
+.dialog-help {
+  margin: 0;
+  color: #486581;
+}
+
 .namespace-list {
   display: grid;
   gap: 4px;

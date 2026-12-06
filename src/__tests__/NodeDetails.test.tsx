@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { NodeDetails } from '../components/NodeDetails';
 import { sampleOverview } from './fixtures';
 import type { UANode } from '../types/nodeset';
+import { deviceHealthEnumeration, deviceType } from './typeFixtures';
 
 function field(label: string) {
   const term = screen.getByText(label, { selector: 'dt' });
@@ -136,5 +137,23 @@ describe('NodeDetails', () => {
   it('prompts for a selection in Japanese', () => {
     renderInJapanese(<NodeDetails node={null} />);
     expect(screen.getByText('ノードを選択すると属性が表示されます')).toBeInTheDocument();
+  });
+
+  it('names reference targets and DataTypes that are known nodes', () => {
+    const node = {
+      ...sampleOverview.nodes[1],
+      dataType: 'ns=2;i=6244',
+      references: [
+        { referenceType: 'HasInterface', isForward: true, target: 'ns=2;i=1002' },
+        { referenceType: 'HasTypeDefinition', isForward: true, target: 'i=63' },
+      ],
+    } as UANode;
+    renderInEnglish(<NodeDetails node={node} knownNodes={[deviceType, deviceHealthEnumeration]} />);
+    expect(field('DataType')).toHaveTextContent('DeviceHealthEnumeration (ns=2;i=6244)');
+    const table = screen.getByRole('table', { name: 'References' });
+    expect(
+      within(table).getByRole('cell', { name: 'DeviceType (ns=2;i=1002)' }),
+    ).toBeInTheDocument();
+    expect(within(table).getByRole('cell', { name: 'i=63' })).toBeInTheDocument();
   });
 });

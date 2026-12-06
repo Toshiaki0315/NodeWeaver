@@ -36,6 +36,8 @@ pub enum CommandError {
     NewNodeSet(#[from] NewNodeSetError),
     #[error("This NodeSet has not been saved yet. Choose where to save it")]
     NotSavedYet,
+    #[error("No reference NodeSet defines {0}")]
+    ReferenceNotLoaded(String),
 }
 
 /// エラーの種類と、文に埋め込む値（名前と文字列）
@@ -66,6 +68,7 @@ impl CommandError {
             Self::Menu(detail) => ("menuFailed", vec![("detail", detail.clone())]),
             Self::NewNodeSet(err) => new_nodeset_details(err),
             Self::NotSavedYet => ("notSavedYet", vec![]),
+            Self::ReferenceNotLoaded(uri) => ("referenceNotLoaded", vec![("uri", uri.clone())]),
         }
     }
 }
@@ -305,6 +308,11 @@ mod tests {
         let node = || id("ns=1;i=7");
         let cases: Vec<(CommandError, &str, Value)> = vec![
             (CommandError::NotSavedYet, "notSavedYet", json!({})),
+            (
+                CommandError::ReferenceNotLoaded("urn:x".into()),
+                "referenceNotLoaded",
+                json!({ "uri": "urn:x" }),
+            ),
             (
                 CommandError::NodeNotFound(node()),
                 "nodeNotFound",

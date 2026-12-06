@@ -56,6 +56,7 @@ export type CommandError = { message: string } & (
       value: string;
     }
   | { code: 'noTopLevelPlacement'; nodeClass: string }
+  | { code: 'referenceNotLoaded'; uri: string }
   | { code: 'invalidValueRank'; valueRank: string }
   | { code: 'unsupportedValue'; dataType: string }
   | { code: 'invalidValue'; typeName: string; value: string }

@@ -14,6 +14,7 @@ pub mod node_id;
 pub mod nodeset;
 pub mod overview;
 pub mod property;
+pub mod references;
 pub mod validation;
 
 use thiserror::Error;
@@ -34,6 +35,7 @@ pub use node::{
 pub use node_id::{Identifier, NodeId};
 pub use nodeset::{Alias, ModelTableEntry, NodeSet};
 pub use overview::{NodeSetOverview, ReportedIssue};
+pub use references::{ReferenceLibrary, ReferenceNodeSet, ReferenceSummary, ReferenceView};
 pub use validation::{validate, ValidationIssue};
 
 #[derive(Debug, Error, PartialEq, Eq)]

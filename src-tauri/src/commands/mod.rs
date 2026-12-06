@@ -7,7 +7,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, State};
 
 use crate::domain::{
-    new_nodeset, reference_graph, Edit, EditorView, NodeId, NodeSetEditor, ReferenceGraph,
+    new_nodeset, reference_graph, Edit, EditorView, NodeId, NodeSet, NodeSetEditor, ReferenceGraph,
+    ReferenceLibrary, ReferenceNodeSet,
 };
 use crate::menu::{self, Language};
 use crate::xml::{read_nodeset_with_report, write_nodeset};
@@ -22,23 +23,24 @@ struct Document {
     path: Option<PathBuf>,
 }
 
-/// アプリ全体で共有する状態（現在開いている NodeSet のエディタ）
+/// アプリ全体で共有する状態（現在開いている NodeSet のエディタと、参照用に読み込んだ NodeSet）。
+/// 両方をロックするときは `document`、`references` の順にする
 #[derive(Debug, Default)]
 pub struct AppState {
     document: Mutex<Option<Document>>,
+    /// 開き直しても読み込んだままにする
+    references: Mutex<ReferenceLibrary>,
 }
 
 impl AppState {
     /// NodeSet2.xml を開いて編集対象にする。失敗時は現在のドキュメントを維持する
     pub fn open(&self, path: String) -> Result<EditorView, CommandError> {
-        let xml = std::fs::read_to_string(&path).map_err(|err| CommandError::Io {
-            path: path.clone(),
-            source: err,
-        })?;
+        let xml = read_file(&path)?;
         let (set, report) = read_nodeset_with_report(&xml)?;
         let editor = NodeSetEditor::new(set).with_dropped_content(report.dropped);
-        let view = EditorView::new(&editor, None);
-        *self.lock() = Some(Document {
+        let mut document = self.lock();
+        let view = self.view(&editor, None);
+        *document = Some(Document {
             editor,
             path: Some(PathBuf::from(path)),
         });
@@ -48,47 +50,76 @@ impl AppState {
     /// 名前空間 URI を指定して空の NodeSet を新規作成し、編集対象にする。失敗時は現在のドキュメントを維持する
     pub fn create(&self, namespace_uri: String) -> Result<EditorView, CommandError> {
         let editor = NodeSetEditor::new(new_nodeset(&namespace_uri)?);
-        let view = EditorView::new(&editor, None);
-        *self.lock() = Some(Document { editor, path: None });
+        let mut document = self.lock();
+        let view = self.view(&editor, None);
+        *document = Some(Document { editor, path: None });
         Ok(view)
     }
 
     pub fn apply(&self, edit: Edit) -> Result<EditorView, CommandError> {
         self.with_editor(|editor| {
             let focus = editor.apply(edit)?;
-            Ok(EditorView::new(editor, focus))
+            Ok(self.view(editor, focus))
         })
     }
 
     pub fn undo(&self) -> Result<EditorView, CommandError> {
         self.with_editor(|editor| {
             editor.undo()?;
-            Ok(EditorView::new(editor, None))
+            Ok(self.view(editor, None))
         })
     }
 
     pub fn redo(&self) -> Result<EditorView, CommandError> {
         self.with_editor(|editor| {
             editor.redo()?;
-            Ok(EditorView::new(editor, None))
+            Ok(self.view(editor, None))
         })
+    }
+
+    /// NodeSet2.xml を参照用に読み込む（同じ名前空間を定義する NodeSet は置き換える）。
+    /// 編集の履歴には入れず、開いている NodeSet が変わっても読み込んだままにする
+    pub fn load_reference(&self, path: String) -> Result<EditorView, CommandError> {
+        self.with_editor(|editor| {
+            let set: NodeSet = read_nodeset_with_report(&read_file(&path)?)?.0;
+            let name = Path::new(&path)
+                .file_name()
+                .map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
+            self.lock_references().add(ReferenceNodeSet { name, set });
+            Ok(self.view(editor, None))
+        })
+    }
+
+    /// `namespace_uri` を定義する参照用 NodeSet を外す
+    pub fn remove_reference(&self, namespace_uri: String) -> Result<EditorView, CommandError> {
+        self.with_editor(|editor| {
+            if !self.lock_references().remove(&namespace_uri) {
+                return Err(CommandError::ReferenceNotLoaded(namespace_uri));
+            }
+            Ok(self.view(editor, None))
+        })
+    }
+
+    /// 参照用 NodeSet を加えたエディタの状態（`document` をロックしたまま呼んでよい）
+    fn view(&self, editor: &NodeSetEditor, focus: Option<NodeId>) -> EditorView {
+        EditorView::new(editor, focus).with_references(editor, &self.lock_references())
     }
 
     /// 開いているファイルへ上書き保存する
     pub fn save(&self) -> Result<EditorView, CommandError> {
         self.with_document(|document| {
             let path = document.path.clone().ok_or(CommandError::NotSavedYet)?;
-            Self::write(document, path)
+            self.write(document, path)
         })
     }
 
     /// 指定したパスへ保存し、以後の保存先をそのパスにする
     pub fn save_as(&self, path: String) -> Result<EditorView, CommandError> {
-        self.with_document(|document| Self::write(document, PathBuf::from(path)))
+        self.with_document(|document| self.write(document, PathBuf::from(path)))
     }
 
     /// 書き込みに成功したときだけ保存先と保存済み状態を更新する
-    fn write(document: &mut Document, path: PathBuf) -> Result<EditorView, CommandError> {
+    fn write(&self, document: &mut Document, path: PathBuf) -> Result<EditorView, CommandError> {
         let xml = write_nodeset(document.editor.set());
         write_atomically(&path, &xml).map_err(|err| CommandError::Write {
             path: path.to_string_lossy().into_owned(),
@@ -96,13 +127,15 @@ impl AppState {
         })?;
         document.path = Some(path);
         document.editor.mark_saved();
-        Ok(EditorView::new(&document.editor, None))
+        Ok(self.view(&document.editor, None))
     }
 
     /// 指定ノードを中心とした参照関係グラフ
     pub fn reference_graph(&self, node_id: NodeId) -> Result<ReferenceGraph, CommandError> {
         self.with_editor(|editor| {
-            reference_graph(editor.set(), &node_id).ok_or(CommandError::NodeNotFound(node_id))
+            let external = self.lock_references().view(editor.set()).nodes;
+            reference_graph(editor.set(), &node_id, &external)
+                .ok_or(CommandError::NodeNotFound(node_id))
         })
     }
 
@@ -116,6 +149,12 @@ impl AppState {
     /// 編集中にパニックしても状態自体は一貫しているため、ポイズンは無視して使い続ける
     fn lock(&self) -> MutexGuard<'_, Option<Document>> {
         self.document.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_references(&self) -> MutexGuard<'_, ReferenceLibrary> {
+        self.references
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn with_document<T>(
@@ -133,6 +172,13 @@ impl AppState {
     ) -> Result<T, CommandError> {
         self.with_document(|document| f(&mut document.editor))
     }
+}
+
+fn read_file(path: &str) -> Result<String, CommandError> {
+    std::fs::read_to_string(path).map_err(|err| CommandError::Io {
+        path: path.to_string(),
+        source: err,
+    })
 }
 
 /// 同じディレクトリの一時ファイルへ書いてから置き換え、途中で失敗しても既存のファイルを壊さない
@@ -206,6 +252,23 @@ pub fn save_nodeset_as(
 #[tauri::command]
 pub fn set_menu_language(app: AppHandle, language: Language) -> Result<(), CommandError> {
     menu::apply(&app, language).map_err(|err| CommandError::Menu(err.to_string()))
+}
+
+/// NodeSet2.xml を参照用に読み込む
+#[tauri::command(async)]
+pub fn load_reference_nodeset(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<EditorView, CommandError> {
+    state.load_reference(path)
+}
+
+#[tauri::command]
+pub fn remove_reference_nodeset(
+    state: State<'_, AppState>,
+    namespace_uri: String,
+) -> Result<EditorView, CommandError> {
+    state.remove_reference(namespace_uri)
 }
 
 #[tauri::command]
@@ -379,6 +442,136 @@ mod tests {
             state.undo(),
             Err(CommandError::Edit(EditError::NothingToUndo))
         ));
+    }
+
+    const DI: &str = "http://opcfoundation.org/UA/DI/";
+
+    /// DI の型を 1 つだけ持つ参照用 NodeSet を一時ファイルに書く
+    fn write_di_nodeset(dir: &std::path::Path) -> String {
+        let path = dir.join("Opc.Ua.Di.NodeSet2.xml");
+        std::fs::write(
+            &path,
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>http://opcfoundation.org/UA/DI/</Uri></NamespaceUris>
+  <Models><Model ModelUri="http://opcfoundation.org/UA/DI/" Version="1.04.0"/></Models>
+  <UAObjectType NodeId="ns=1;i=1002" BrowseName="1:DeviceType"><DisplayName>DeviceType</DisplayName></UAObjectType>
+</UANodeSet>"#,
+        )
+        .unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    fn add_di_namespace() -> Edit {
+        serde_json::from_value(serde_json::json!({
+            "type": "updateModelInfo",
+            "namespaceUris": ["http://example.com/NodeWeaver/Sample", DI],
+            "models": []
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn reference_nodesets_add_their_types_to_every_view() {
+        let dir = scratch_dir("references");
+        let path = write_di_nodeset(&dir);
+        let state = opened();
+
+        let view = state.load_reference(path.clone()).unwrap();
+        let summary = &view.references.nodesets[0];
+        assert_eq!(summary.name, "Opc.Ua.Di.NodeSet2.xml");
+        assert_eq!(summary.namespace_uri, DI);
+        assert!(
+            !summary.available,
+            "the open NodeSet has no DI namespace yet"
+        );
+        assert!(view.references.nodes.is_empty());
+        assert!(!view.can_undo, "loading a reference is not an edit");
+
+        let view = state.apply(add_di_namespace()).unwrap();
+        assert!(view.references.nodesets[0].available);
+        let ids: Vec<String> = view
+            .references
+            .nodes
+            .iter()
+            .map(|node| node.node_id().to_string())
+            .collect();
+        assert_eq!(ids, ["ns=2;i=1002"]);
+        assert!(state.undo().unwrap().references.nodes.is_empty());
+        assert_eq!(state.redo().unwrap().references.nodes.len(), 1);
+
+        let view = state.open(fixture("minimal_nodeset2.xml")).unwrap();
+        assert_eq!(
+            view.references.nodesets.len(),
+            1,
+            "references stay loaded for the next NodeSet"
+        );
+
+        let view = state.remove_reference(DI.into()).unwrap();
+        assert!(view.references.nodesets.is_empty());
+        let err = state.remove_reference(DI.into()).unwrap_err();
+        assert!(matches!(&err, CommandError::ReferenceNotLoaded(uri) if uri == DI));
+        assert_eq!(
+            err.to_string(),
+            "No reference NodeSet defines http://opcfoundation.org/UA/DI/"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn graph_labels_nodes_of_reference_nodesets() {
+        let dir = scratch_dir("reference-graph");
+        let state = opened();
+        state.load_reference(write_di_nodeset(&dir)).unwrap();
+        state.apply(add_di_namespace()).unwrap();
+        state
+            .apply(
+                serde_json::from_value(serde_json::json!({
+                    "type": "addReference", "nodeId": "ns=1;i=1001",
+                    "referenceType": "HasInterface", "isForward": true, "target": "ns=2;i=1002"
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+
+        let graph = state.reference_graph(NodeId::numeric(1, 1001)).unwrap();
+        let node = graph
+            .nodes
+            .iter()
+            .find(|node| node.node_id == NodeId::numeric(2, 1002))
+            .unwrap();
+        assert_eq!(node.label, "DeviceType");
+        assert_eq!(
+            node.node_class, None,
+            "it is still outside the open NodeSet"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn loading_references_needs_a_readable_nodeset_and_an_open_document() {
+        let dir = scratch_dir("reference-errors");
+        let path = write_di_nodeset(&dir);
+        assert!(matches!(
+            AppState::default().load_reference(path),
+            Err(CommandError::NoDocument)
+        ));
+        assert!(matches!(
+            AppState::default().remove_reference(DI.into()),
+            Err(CommandError::NoDocument)
+        ));
+
+        let state = opened();
+        assert!(matches!(
+            state.load_reference(fixture("does_not_exist.xml")),
+            Err(CommandError::Io { .. })
+        ));
+        let invalid = dir.join("invalid.xml");
+        std::fs::write(&invalid, "<NotANodeSet/>").unwrap();
+        assert!(matches!(
+            state.load_reference(invalid.to_string_lossy().into_owned()),
+            Err(CommandError::Xml(_))
+        ));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// テストごとに独立した一時ディレクトリ

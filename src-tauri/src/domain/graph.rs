@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
-use super::{Identifier, NodeClass, NodeId, NodeSet};
+use super::{Identifier, NodeClass, NodeId, NodeSet, UANode};
 
 /// 階層参照以外の標準参照型（名前, ns=0 の数値 NodeId）
 pub(super) const OTHER_REFERENCE_TYPES: [(&str, u32); 8] = [
@@ -81,7 +81,11 @@ pub struct ReferenceGraph {
 /// - ノードの並びは中心 → 出現順の隣接ノード
 ///
 /// `center` が NodeSet に存在しない場合は `None`。
-pub fn reference_graph(set: &NodeSet, center: &NodeId) -> Option<ReferenceGraph> {
+pub fn reference_graph(
+    set: &NodeSet,
+    center: &NodeId,
+    external: &[UANode],
+) -> Option<ReferenceGraph> {
     let center_node = set.find_node(center)?;
     let mut edges: Vec<GraphEdge> = Vec::new();
     let mut push = |source: &NodeId, target: &NodeId, reference_type: &str| {
@@ -117,31 +121,28 @@ pub fn reference_graph(set: &NodeSet, center: &NodeId) -> Option<ReferenceGraph>
         }
     }
 
-    let mut nodes = vec![graph_node(set, center, true)];
+    let mut nodes = vec![graph_node(set, external, center, true)];
     for edge in &edges {
         for node_id in [&edge.source, &edge.target] {
             if !nodes.iter().any(|n| &n.node_id == node_id) {
-                nodes.push(graph_node(set, node_id, false));
+                nodes.push(graph_node(set, external, node_id, false));
             }
         }
     }
     Some(ReferenceGraph { nodes, edges })
 }
 
-fn graph_node(set: &NodeSet, node_id: &NodeId, is_center: bool) -> GraphNode {
+/// グラフのノード。NodeSet 外のノードは参照用 NodeSet の型（`external`）か標準ノードの名前で表す
+fn graph_node(set: &NodeSet, external: &[UANode], node_id: &NodeId, is_center: bool) -> GraphNode {
     let (label, node_class) = match set.find_node(node_id) {
-        Some(node) => {
-            let base = node.base();
-            let label = if base.display_name.text.is_empty() {
-                base.browse_name.to_string()
-            } else {
-                base.display_name.text.clone()
-            };
-            (label, Some(node.node_class()))
-        }
+        Some(node) => (node_label(node), Some(node.node_class())),
         None => (
-            standard_name(&STANDARD_NODES, node_id)
-                .map_or_else(|| node_id.to_string(), String::from),
+            external
+                .iter()
+                .find(|node| node.node_id() == node_id)
+                .map(node_label)
+                .or_else(|| standard_name(&STANDARD_NODES, node_id).map(String::from))
+                .unwrap_or_else(|| node_id.to_string()),
             None,
         ),
     };
@@ -150,6 +151,16 @@ fn graph_node(set: &NodeSet, node_id: &NodeId, is_center: bool) -> GraphNode {
         label,
         node_class,
         is_center,
+    }
+}
+
+/// DisplayName、空なら BrowseName
+fn node_label(node: &UANode) -> String {
+    let base = node.base();
+    if base.display_name.text.is_empty() {
+        base.browse_name.to_string()
+    } else {
+        base.display_name.text.clone()
     }
 }
 
@@ -241,7 +252,7 @@ mod tests {
             object(4, "Other", vec![r("Organizes", true, ns1(3))]),
         ]);
 
-        let graph = reference_graph(&set, &ns1(1)).unwrap();
+        let graph = reference_graph(&set, &ns1(1), &[]).unwrap();
         assert_eq!(
             graph.edges,
             vec![
@@ -294,11 +305,11 @@ mod tests {
             object(1, "Parent", vec![r("HasComponent", true, ns1(2))]),
             variable(2, "Child", vec![r("i=47", false, ns1(1))]),
         ]);
-        let graph = reference_graph(&set, &ns1(1)).unwrap();
+        let graph = reference_graph(&set, &ns1(1), &[]).unwrap();
         assert_eq!(graph.edges, vec![edge(ns1(1), ns1(2), "HasComponent")]);
         assert_eq!(graph.nodes.len(), 2);
 
-        let from_child = reference_graph(&set, &ns1(2)).unwrap();
+        let from_child = reference_graph(&set, &ns1(2), &[]).unwrap();
         assert_eq!(from_child.edges, vec![edge(ns1(1), ns1(2), "HasComponent")]);
     }
 
@@ -312,7 +323,7 @@ mod tests {
                 r("ns=2;i=5000", true, NodeId::numeric(2, 7)),
             ],
         )]);
-        let graph = reference_graph(&set, &ns1(1)).unwrap();
+        let graph = reference_graph(&set, &ns1(1), &[]).unwrap();
         assert_eq!(
             graph.edges,
             vec![
@@ -329,14 +340,37 @@ mod tests {
     fn uses_browse_name_when_display_name_is_empty() {
         let mut node = object(1, "Unnamed", vec![]);
         node.base_mut().display_name.text.clear();
-        let graph = reference_graph(&set_with(vec![node]), &ns1(1)).unwrap();
+        let graph = reference_graph(&set_with(vec![node]), &ns1(1), &[]).unwrap();
         assert_eq!(graph.nodes[0].label, "1:Unnamed");
         assert!(graph.edges.is_empty());
     }
 
     #[test]
+    fn labels_nodes_of_reference_nodesets() {
+        let device_type = NodeId::numeric(2, 1002);
+        let set = set_with(vec![object(
+            1,
+            "Device",
+            vec![r("HasTypeDefinition", true, device_type.clone())],
+        )]);
+        let mut external = object(1002, "DeviceType", vec![]);
+        external.base_mut().node_id = device_type.clone();
+
+        let graph = reference_graph(&set, &ns1(1), &[external]).unwrap();
+        assert_eq!(
+            graph.nodes[1],
+            GraphNode {
+                node_id: device_type,
+                label: "DeviceType".into(),
+                node_class: None,
+                is_center: false,
+            }
+        );
+    }
+
+    #[test]
     fn returns_none_for_unknown_center() {
-        assert_eq!(reference_graph(&NodeSet::default(), &ns1(1)), None);
+        assert_eq!(reference_graph(&NodeSet::default(), &ns1(1), &[]), None);
     }
 
     #[test]
@@ -367,7 +401,7 @@ mod tests {
             "Device",
             vec![r("Organizes", false, NodeId::numeric(0, 85))],
         )]);
-        let json = serde_json::to_value(reference_graph(&set, &ns1(1)).unwrap()).unwrap();
+        let json = serde_json::to_value(reference_graph(&set, &ns1(1), &[]).unwrap()).unwrap();
         assert_eq!(json["nodes"][0]["nodeId"], "ns=1;i=1");
         assert_eq!(json["nodes"][0]["nodeClass"], "Object");
         assert_eq!(json["nodes"][0]["isCenter"], true);

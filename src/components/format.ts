@@ -5,6 +5,12 @@ export function nodeLabel(node: UANode): string {
   return node.displayName.text || node.browseName;
 }
 
+/** NodeId の表示。`nodes` にあるノードなら名前を添える（例: "DeviceType (ns=2;i=1002)"） */
+export function nodeIdLabel(nodeId: string, nodes: UANode[]): string {
+  const node = nodes.find((candidate) => candidate.nodeId === nodeId);
+  return node ? `${nodeLabel(node)} (${nodeId})` : nodeId;
+}
+
 export function formatLocalizedText(text: LocalizedText): string {
   return text.locale ? `${text.text} [${text.locale}]` : text.text;
 }

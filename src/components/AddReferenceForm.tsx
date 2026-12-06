@@ -6,7 +6,7 @@ import { useI18n } from '../i18n/I18nProvider';
 interface AddReferenceFormProps {
   /** 参照を記録するノード */
   node: UANode;
-  /** NodeSet のノード（参照先の候補と、独自の参照型の一覧に使う） */
+  /** NodeSet のノードと参照用 NodeSet の型（参照先の候補と、独自の参照型の一覧に使う） */
   nodes: UANode[];
   onAdd: (reference: Reference) => void;
 }

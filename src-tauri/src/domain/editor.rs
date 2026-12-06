@@ -11,6 +11,7 @@ use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
 use super::instantiate::instantiate;
 use super::method_arguments::{update_method_arguments, ArgumentDirection};
 use super::model_info::update_model_info;
+use super::references::{ReferenceLibrary, ReferenceView};
 use super::{
     defaults, Argument, DataTypeField, Identifier, LocalizedText, ModelTableEntry, NewNodeSetError,
     NodeBase, NodeClass, NodeId, NodeSet, NodeSetOverview, QualifiedName, Reference, UADataType,
@@ -893,7 +894,7 @@ pub(super) fn delete_node(set: &mut NodeSet, node_id: &NodeId) -> Result<(), Edi
 }
 
 /// エディタの現在状態（IPC で Frontend に渡すペイロード）
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorView {
     pub overview: NodeSetOverview,
@@ -905,6 +906,8 @@ pub struct EditorView {
     pub dropped_content: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub focus_node_id: Option<NodeId>,
+    /// 参照用に読み込んだ NodeSet と、そこから使える型
+    pub references: ReferenceView,
 }
 
 impl EditorView {
@@ -916,7 +919,14 @@ impl EditorView {
             dirty: editor.is_dirty(),
             dropped_content: editor.dropped_content().to_vec(),
             focus_node_id,
+            references: ReferenceView::default(),
         }
+    }
+
+    /// 参照用 NodeSet を `editor` の NodeSet から見た形で加える
+    pub fn with_references(mut self, editor: &NodeSetEditor, library: &ReferenceLibrary) -> Self {
+        self.references = library.view(editor.set());
+        self
     }
 }
 

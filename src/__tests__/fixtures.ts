@@ -82,6 +82,7 @@ export const sampleView: EditorView = {
   canRedo: false,
   dirty: false,
   droppedContent: [],
+  references: { nodesets: [], nodes: [] },
 };
 
 /** SampleDevice を中心とした参照関係グラフ */

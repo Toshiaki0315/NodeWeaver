@@ -25,7 +25,9 @@ pub fn run() {
             commands::save_nodeset,
             commands::save_nodeset_as,
             commands::set_menu_language,
-            commands::get_reference_graph
+            commands::get_reference_graph,
+            commands::load_reference_nodeset,
+            commands::remove_reference_nodeset
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

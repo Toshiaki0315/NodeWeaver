@@ -196,6 +196,8 @@ const en = {
         return `ArrayDimensions ${error.value} is not valid`;
       case 'noTopLevelPlacement':
         return `${error.nodeClass} nodes cannot be added at the top level`;
+      case 'referenceNotLoaded':
+        return `No reference NodeSet defines ${error.uri}`;
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} is not valid`;
       case 'unsupportedValue':
@@ -254,6 +256,20 @@ const en = {
   noRequiredModels: 'No required models',
   addRequiredModel: 'Add required model',
   removeRequiredModel: (n: number) => `Remove required model ${n}`,
+  referenceNodeSets: 'Reference NodeSets…',
+  referenceNodeSetsTitle: 'Reference NodeSets',
+  referenceNodeSetsHelp:
+    'Types of these NodeSets can be chosen as DataTypes and reference targets. They are not edited or saved.',
+  noReferenceNodeSets: 'No reference NodeSets are loaded',
+  file: 'File',
+  namespace: 'Namespace',
+  typeCount: 'Types',
+  state: 'Status',
+  referenceAvailable: 'Available',
+  referenceUnavailable: 'Add this namespace in Model info to use its types',
+  removeReferenceNodeSet: (name: string) => `Remove ${name}`,
+  loadReferenceNodeSet: 'Load NodeSet…',
+  close: 'Close',
   deleteDialog: (label: string): ConfirmDialog => ({
     title: 'Delete node',
     message: `Delete "${label}"? References to this node will also be removed.`,
@@ -444,6 +460,8 @@ const ja: Messages = {
         return `ArrayDimensions ${error.value} は正しくありません`;
       case 'noTopLevelPlacement':
         return `${error.nodeClass} ノードは最上位に追加できません`;
+      case 'referenceNotLoaded':
+        return `${error.uri} を定義する参照 NodeSet は読み込まれていません`;
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} は正しくありません`;
       case 'unsupportedValue':
@@ -502,6 +520,20 @@ const ja: Messages = {
   noRequiredModels: '依存するモデルはありません',
   addRequiredModel: '依存するモデルを追加',
   removeRequiredModel: (n) => `依存するモデル ${n} を削除`,
+  referenceNodeSets: '参照 NodeSet…',
+  referenceNodeSetsTitle: '参照 NodeSet',
+  referenceNodeSetsHelp:
+    'ここで読み込んだ NodeSet の型を DataType や参照先として選べます。読み込んだ NodeSet は編集・保存しません。',
+  noReferenceNodeSets: '参照 NodeSet はまだ読み込まれていません',
+  file: 'ファイル',
+  namespace: '名前空間',
+  typeCount: '型の数',
+  state: '状態',
+  referenceAvailable: '使用可能',
+  referenceUnavailable: 'モデル情報でこの名前空間を追加すると型を使えます',
+  removeReferenceNodeSet: (name) => `${name} を外す`,
+  loadReferenceNodeSet: 'NodeSet を読み込む…',
+  close: '閉じる',
   deleteDialog: (label) => ({
     title: 'ノードの削除',
     message: `「${label}」を削除しますか？このノードへの参照も削除されます。`,

@@ -3,6 +3,7 @@ import { AddReferenceForm } from './components/AddReferenceForm';
 import { AddTopLevelNodeForm, type NewTopLevelNode } from './components/AddTopLevelNodeForm';
 import { NewNodeSetDialog } from './components/NewNodeSetDialog';
 import { ModelInfoDialog } from './components/ModelInfoDialog';
+import { ReferenceNodeSetsDialog } from './components/ReferenceNodeSetsDialog';
 import { NodeActions, type NewChild, type NodeAttributesUpdate } from './components/NodeActions';
 import { MethodArgumentsForm } from './components/MethodArgumentsForm';
 import { DataTypeDefinitionForm } from './components/DataTypeDefinitionForm';
@@ -16,11 +17,13 @@ import {
   confirm,
   createNodeSet,
   getReferenceGraph,
+  loadReferenceNodeSet,
   onCloseRequested,
   openNodeSet,
   pickNodeSetFile,
   pickSavePath,
   redo,
+  removeReferenceNodeSet,
   saveNodeSet,
   saveNodeSetAs,
   setMenuLanguage,
@@ -94,6 +97,8 @@ export function App() {
   const [newDialog, setNewDialog] = useState<{ error?: Localized } | null>(null);
   /** モデル情報ダイアログの状態（閉じていれば null） */
   const [modelDialog, setModelDialog] = useState<{ error?: Localized } | null>(null);
+  /** 参照 NodeSet ダイアログの状態（閉じていれば null） */
+  const [referenceDialog, setReferenceDialog] = useState<{ error?: Localized } | null>(null);
   /** ファイル名（未保存の新規 NodeSet は「無題」） */
   const fileLabel = file ? (file.fileName ?? t.untitled) : null;
   const [graphResult, setGraphResult] = useState<GraphResult | null>(null);
@@ -195,6 +200,28 @@ export function App() {
       setModelDialog({ error: describeError(err) });
     }
   };
+
+  /** 参照用 NodeSet を読み込む・外す。結果はダイアログを開いたまま表示する */
+  const changeReferences = async (action: () => Promise<EditorView | null>) => {
+    try {
+      const next = await action();
+      if (next) {
+        showView(next);
+        setReferenceDialog({});
+      }
+    } catch (err) {
+      setReferenceDialog({ error: describeError(err) });
+    }
+  };
+
+  const handleLoadReference = () =>
+    changeReferences(async () => {
+      const path = await pickNodeSetFile();
+      return path === null ? null : loadReferenceNodeSet(path);
+    });
+
+  const handleRemoveReference = (namespaceUri: string) =>
+    changeReferences(() => removeReferenceNodeSet(namespaceUri));
 
   const canUndo = view?.canUndo ?? false;
   const canRedo = view?.canRedo ?? false;
@@ -300,6 +327,9 @@ export function App() {
   }, [canUndo, canRedo, canSave, canSaveAs, handleUndo, handleRedo, handleSave]);
 
   const nodes = view?.overview.nodes ?? [];
+  /** NodeSet のノードと、参照用 NodeSet から使える型（選択肢と表示名に使う） */
+  const knownNodes = view ? [...nodes, ...view.references.nodes] : nodes;
+  const dataTypes = knownNodes.filter((node) => node.nodeClass === 'DataType');
   const selectedIndex = nodes.findIndex((node) => node.nodeId === selectedNodeId);
   const selectedNode = selectedIndex >= 0 ? nodes[selectedIndex] : null;
   const selectedScalarValue =
@@ -415,6 +445,9 @@ export function App() {
         <button type="button" onClick={() => setModelDialog({})} disabled={!view}>
           {t.modelInfo}
         </button>
+        <button type="button" onClick={() => setReferenceDialog({})} disabled={!view}>
+          {t.referenceNodeSets}
+        </button>
         {file && (
           <span
             className="file-name"
@@ -503,6 +536,7 @@ export function App() {
                         handleDeleteReference(selectedNode, reference)
                       }
                       scalarValue={selectedScalarValue}
+                      knownNodes={knownNodes}
                     />
                     {(selectedNode.nodeClass === 'Variable' ||
                       selectedNode.nodeClass === 'VariableType') && (
@@ -510,7 +544,7 @@ export function App() {
                         key={`variable:${selectedNode.nodeId}:${viewVersion}`}
                         node={selectedNode}
                         scalarValue={selectedScalarValue}
-                        dataTypes={nodes.filter((node) => node.nodeClass === 'DataType')}
+                        dataTypes={dataTypes}
                         onUpdate={(update) => handleUpdateVariable(selectedNode, update)}
                       />
                     )}
@@ -521,7 +555,7 @@ export function App() {
                           key={`arguments:${direction}:${selectedNode.nodeId}:${viewVersion}`}
                           direction={direction}
                           arguments={selectedArguments[direction]}
-                          dataTypes={nodes.filter((node) => node.nodeClass === 'DataType')}
+                          dataTypes={dataTypes}
                           onUpdate={(args) => handleUpdateArguments(selectedNode, direction, args)}
                         />
                       ))}
@@ -530,14 +564,14 @@ export function App() {
                         key={`definition:${selectedNode.nodeId}:${viewVersion}`}
                         kind={selectedDefinitionKind}
                         fields={selectedNode.definition?.fields}
-                        dataTypes={nodes.filter((node) => node.nodeClass === 'DataType')}
+                        dataTypes={dataTypes}
                         onUpdate={(fields) => handleUpdateDefinition(selectedNode, fields)}
                       />
                     )}
                     <AddReferenceForm
                       key={`reference:${selectedNode.nodeId}:${viewVersion}`}
                       node={selectedNode}
-                      nodes={nodes}
+                      nodes={knownNodes}
                       onAdd={(reference) => handleAddReference(selectedNode, reference)}
                     />
                     <NodeActions
@@ -603,6 +637,16 @@ export function App() {
           error={modelDialog.error?.(t)}
           onApply={handleUpdateModelInfo}
           onCancel={() => setModelDialog(null)}
+        />
+      )}
+
+      {referenceDialog && view && (
+        <ReferenceNodeSetsDialog
+          nodesets={view.references.nodesets}
+          error={referenceDialog.error?.(t)}
+          onLoad={handleLoadReference}
+          onRemove={handleRemoveReference}
+          onClose={() => setReferenceDialog(null)}
         />
       )}
 

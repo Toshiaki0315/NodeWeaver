@@ -172,6 +172,25 @@ export interface MethodArguments {
   output: Argument[] | null;
 }
 
+/** Rust 側 `domain::ReferenceSummary`（参照用に読み込んだ NodeSet 1 つ分の要約） */
+export interface ReferenceSummary {
+  /** 読み込んだファイルの名前 */
+  name: string;
+  /** この NodeSet が定義する名前空間（モデル）の URI */
+  namespaceUri: string;
+  /** 含まれる型（ObjectType・VariableType・DataType・ReferenceType）の数 */
+  typeCount: number;
+  /** 編集中の NodeSet にこの名前空間があり、型を使えるか */
+  available: boolean;
+}
+
+/** Rust 側 `domain::ReferenceView`（参照用 NodeSet と、そこから使える型） */
+export interface ReferenceView {
+  nodesets: ReferenceSummary[];
+  /** 編集中の NodeSet の名前空間番号に直した型。参照・Value・定義は持たない */
+  nodes: UANode[];
+}
+
 /** Rust 側 `domain::EditorView` */
 export interface EditorView {
   overview: NodeSetOverview;
@@ -183,6 +202,8 @@ export interface EditorView {
   droppedContent: string[];
   /** 直前の編集で追加・更新されたノード */
   focusNodeId?: string;
+  /** 参照用に読み込んだ NodeSet（編集・保存の対象ではない） */
+  references: ReferenceView;
 }
 
 /** Rust 側 `domain::ValueEdit`（Value の変更方法） */

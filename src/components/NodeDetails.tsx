@@ -1,6 +1,12 @@
 import type { ReactNode } from 'react';
 import type { Reference, UANode } from '../types/nodeset';
-import { accessLevelLabel, formatLocalizedText, nodeLabel, valueRankLabel } from './format';
+import {
+  accessLevelLabel,
+  formatLocalizedText,
+  nodeIdLabel,
+  nodeLabel,
+  valueRankLabel,
+} from './format';
 import { useI18n } from '../i18n/I18nProvider';
 
 interface NodeDetailsProps {
@@ -9,10 +15,17 @@ interface NodeDetailsProps {
   onDeleteReference?: (reference: Reference) => void;
   /** Variable / VariableType の値が組み込み型のスカラーなら、その文字列表現 */
   scalarValue?: string | null;
+  /** 名前を表示できるノード（NodeSet のノードと参照用 NodeSet の型） */
+  knownNodes?: UANode[];
 }
 
 /** 選択ノードの属性と参照一覧 */
-export function NodeDetails({ node, onDeleteReference, scalarValue }: NodeDetailsProps) {
+export function NodeDetails({
+  node,
+  onDeleteReference,
+  scalarValue,
+  knownNodes = [],
+}: NodeDetailsProps) {
   const { t } = useI18n();
   if (!node) {
     return <p className="placeholder">{t.selectNodePrompt}</p>;
@@ -36,7 +49,7 @@ export function NodeDetails({ node, onDeleteReference, scalarValue }: NodeDetail
             <dd>{formatLocalizedText(node.description)}</dd>
           </>
         )}
-        <VariableAttributes node={node} scalarValue={scalarValue} />
+        <VariableAttributes node={node} scalarValue={scalarValue} knownNodes={knownNodes} />
       </dl>
 
       <h3>{t.references}</h3>
@@ -57,7 +70,7 @@ export function NodeDetails({ node, onDeleteReference, scalarValue }: NodeDetail
               <tr key={i}>
                 <td>{reference.referenceType}</td>
                 <td>{reference.isForward ? t.forward : t.inverse}</td>
-                <td>{reference.target}</td>
+                <td>{nodeIdLabel(reference.target, knownNodes)}</td>
                 {onDeleteReference && (
                   <td>
                     <button
@@ -88,13 +101,21 @@ function Field({ term, children }: { term: string; children: ReactNode }) {
 }
 
 /** Variable / VariableType 固有の属性（それ以外のノードでは何も表示しない） */
-function VariableAttributes({ node, scalarValue }: { node: UANode; scalarValue?: string | null }) {
+function VariableAttributes({
+  node,
+  scalarValue,
+  knownNodes,
+}: {
+  node: UANode;
+  scalarValue?: string | null;
+  knownNodes: UANode[];
+}) {
   if (node.nodeClass !== 'Variable' && node.nodeClass !== 'VariableType') {
     return null;
   }
   return (
     <>
-      <Field term="DataType">{node.dataType}</Field>
+      <Field term="DataType">{nodeIdLabel(node.dataType, knownNodes)}</Field>
       <Field term="ValueRank">{valueRankLabel(node.valueRank)}</Field>
       {node.arrayDimensions && <Field term="ArrayDimensions">{node.arrayDimensions}</Field>}
       {node.nodeClass === 'Variable' ? (

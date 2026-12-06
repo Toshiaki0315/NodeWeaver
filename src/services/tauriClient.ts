@@ -41,6 +41,16 @@ export async function redo(): Promise<EditorView> {
   return invoke<EditorView>('redo');
 }
 
+/** NodeSet2.xml を参照用に読み込む（編集・保存の対象にはならない） */
+export async function loadReferenceNodeSet(path: string): Promise<EditorView> {
+  return invoke<EditorView>('load_reference_nodeset', { path });
+}
+
+/** `namespaceUri` を定義する参照用 NodeSet を外す */
+export async function removeReferenceNodeSet(namespaceUri: string): Promise<EditorView> {
+  return invoke<EditorView>('remove_reference_nodeset', { namespaceUri });
+}
+
 /** 指定ノードを中心とした参照関係グラフを取得する */
 export async function getReferenceGraph(nodeId: string): Promise<ReferenceGraph> {
   return invoke<ReferenceGraph>('get_reference_graph', { nodeId });
