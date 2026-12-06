@@ -1,13 +1,7 @@
 // Rust 側 `domain::NodeSetOverview` の JSON 表現（src-tauri/src/domain/overview.rs と対応）
 
 export type NodeClass =
-  | "Object"
-  | "Variable"
-  | "Method"
-  | "ObjectType"
-  | "VariableType"
-  | "DataType"
-  | "ReferenceType";
+  'Object' | 'Variable' | 'Method' | 'ObjectType' | 'VariableType' | 'DataType' | 'ReferenceType';
 
 export interface LocalizedText {
   locale?: string;
@@ -32,9 +26,9 @@ interface NodeBase {
 
 export type UANode = NodeBase &
   (
-    | { nodeClass: "Object"; parentNodeId?: string; eventNotifier: number }
+    | { nodeClass: 'Object'; parentNodeId?: string; eventNotifier: number }
     | {
-        nodeClass: "Variable";
+        nodeClass: 'Variable';
         parentNodeId?: string;
         dataType: string;
         valueRank: number;
@@ -45,19 +39,19 @@ export type UANode = NodeBase &
         /** Value 要素の内容（Variant の XML 表現） */
         value?: string;
       }
-    | { nodeClass: "Method"; parentNodeId?: string; executable: boolean }
-    | { nodeClass: "ObjectType"; isAbstract: boolean }
+    | { nodeClass: 'Method'; parentNodeId?: string; executable: boolean }
+    | { nodeClass: 'ObjectType'; isAbstract: boolean }
     | {
-        nodeClass: "VariableType";
+        nodeClass: 'VariableType';
         dataType: string;
         valueRank: number;
         arrayDimensions?: string;
         isAbstract: boolean;
         value?: string;
       }
-    | { nodeClass: "DataType"; isAbstract: boolean }
+    | { nodeClass: 'DataType'; isAbstract: boolean }
     | {
-        nodeClass: "ReferenceType";
+        nodeClass: 'ReferenceType';
         isAbstract: boolean;
         symmetric: boolean;
         inverseName?: LocalizedText;
@@ -71,9 +65,9 @@ export interface TreeItem {
 }
 
 export type ValidationIssue = { message: string } & (
-  | { kind: "duplicateNodeId"; nodeId: string; count: number }
+  | { kind: 'duplicateNodeId'; nodeId: string; count: number }
   | {
-      kind: "unresolvedReference";
+      kind: 'unresolvedReference';
       nodeId: string;
       referenceType: string;
       target: string;
@@ -102,7 +96,7 @@ export interface Argument {
   description?: LocalizedText;
 }
 
-export type ArgumentDirection = "input" | "output";
+export type ArgumentDirection = 'input' | 'output';
 
 /** Rust 側 `domain::MethodArguments`。プロパティが無ければ空、値を読めなければ null */
 export interface MethodArguments {
@@ -124,14 +118,10 @@ export interface EditorView {
 }
 
 /** Rust 側 `domain::ValueEdit`（Value の変更方法） */
-export type ValueEdit =
-  { kind: "keep" } | { kind: "clear" } | { kind: "scalar"; text: string };
+export type ValueEdit = { kind: 'keep' } | { kind: 'clear' } | { kind: 'scalar'; text: string };
 
 /** 値と DataType を持つノード */
-export type VariableNode = Extract<
-  UANode,
-  { nodeClass: "Variable" | "VariableType" }
->;
+export type VariableNode = Extract<UANode, { nodeClass: 'Variable' | 'VariableType' }>;
 
 /** Variable / VariableType の属性の更新内容。アクセス属性は Variable のみ */
 export interface VariableUpdate {
@@ -147,35 +137,35 @@ export interface VariableUpdate {
 /** Rust 側 `domain::Edit`（apply_edit コマンドの入力） */
 export type Edit =
   | {
-      type: "addNode";
+      type: 'addNode';
       nodeClass: NodeClass;
       browseName: string;
       nodeId?: string;
       parent?: { nodeId: string; referenceType: string };
     }
   | {
-      type: "updateNode";
+      type: 'updateNode';
       nodeId: string;
       browseName: string;
       displayName: LocalizedText;
       description?: LocalizedText;
     }
-  | { type: "addTopLevelNode"; nodeClass: NodeClass; browseName: string }
-  | ({ type: "updateVariable"; nodeId: string } & VariableUpdate)
+  | { type: 'addTopLevelNode'; nodeClass: NodeClass; browseName: string }
+  | ({ type: 'updateVariable'; nodeId: string } & VariableUpdate)
   | {
-      type: "instantiate";
+      type: 'instantiate';
       typeId: string;
       browseName: string;
       parent?: { nodeId: string; referenceType: string };
     }
   | {
-      type: "updateMethodArguments";
+      type: 'updateMethodArguments';
       nodeId: string;
       direction: ArgumentDirection;
       arguments: Argument[];
     }
-  | { type: "deleteNode"; nodeId: string }
-  | ({ type: "addReference" | "deleteReference"; nodeId: string } & Reference);
+  | { type: 'deleteNode'; nodeId: string }
+  | ({ type: 'addReference' | 'deleteReference'; nodeId: string } & Reference);
 
 /** Rust 側 `domain::ReferenceGraph`（選択ノードを中心とした参照関係） */
 export interface GraphNode {

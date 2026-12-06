@@ -1,14 +1,8 @@
-import {
-  render,
-  screen,
-  fireEvent,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { renderInEnglish, renderInJapanese } from "./i18n";
-import { I18nProvider, LANGUAGE_STORAGE_KEY } from "../i18n/I18nProvider";
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import App from "../App";
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { renderInEnglish, renderInJapanese } from './i18n';
+import { I18nProvider, LANGUAGE_STORAGE_KEY } from '../i18n/I18nProvider';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import App from '../App';
 import {
   applyEdit,
   confirm,
@@ -23,13 +17,13 @@ import {
   saveNodeSetAs,
   setMenuLanguage,
   undo,
-} from "../services/tauriClient";
-import { messages } from "../i18n/messages";
-import { sampleGraph, sampleOverview, sampleView } from "./fixtures";
-import { boilerType } from "./typeFixtures";
-import type { EditorView, ReferenceGraph, UANode } from "../types/nodeset";
+} from '../services/tauriClient';
+import { messages } from '../i18n/messages';
+import { sampleGraph, sampleOverview, sampleView } from './fixtures';
+import { boilerType } from './typeFixtures';
+import type { EditorView, ReferenceGraph, UANode } from '../types/nodeset';
 
-vi.mock("../services/tauriClient", () => ({
+vi.mock('../services/tauriClient', () => ({
   openNodeSet: vi.fn(),
   createNodeSet: vi.fn(),
   pickNodeSetFile: vi.fn(),
@@ -45,7 +39,7 @@ vi.mock("../services/tauriClient", () => ({
   onCloseRequested: vi.fn(),
 }));
 
-vi.mock("../components/ReferenceGraphView", () => ({
+vi.mock('../components/ReferenceGraphView', () => ({
   ReferenceGraphView: ({
     graph,
     onSelectNode,
@@ -55,11 +49,7 @@ vi.mock("../components/ReferenceGraphView", () => ({
   }) => (
     <div data-testid="graph">
       {graph.nodes.map((node) => (
-        <button
-          key={node.nodeId}
-          type="button"
-          onClick={() => onSelectNode(node.nodeId)}
-        >
+        <button key={node.nodeId} type="button" onClick={() => onSelectNode(node.nodeId)}>
           {`Graph ${node.label}`}
         </button>
       ))}
@@ -96,23 +86,20 @@ async function openAndEditAgain() {
     canUndo: true,
     dirty: true,
   });
-  select("SampleDevice");
-  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  await screen.findByLabelText("Unsaved changes");
+  select('SampleDevice');
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  await screen.findByLabelText('Unsaved changes');
 }
 
 async function openAndEdit(opened: EditorView = sampleView) {
-  await openFile("/models/model.xml", opened);
+  await openFile('/models/model.xml', opened);
   applyMock.mockResolvedValueOnce({ ...opened, canUndo: true, dirty: true });
-  select("SampleDevice");
-  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  await screen.findByLabelText("Unsaved changes");
+  select('SampleDevice');
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  await screen.findByLabelText('Unsaved changes');
 }
 
-function viewWith(
-  nodes: UANode[],
-  extra: Partial<EditorView> = {},
-): EditorView {
+function viewWith(nodes: UANode[], extra: Partial<EditorView> = {}): EditorView {
   return { ...sampleView, overview: { ...sampleOverview, nodes }, ...extra };
 }
 
@@ -129,21 +116,18 @@ function viewWithoutReset(extra: Partial<EditorView> = {}): EditorView {
   };
 }
 
-async function openFile(
-  path = "/models/model.xml",
-  view: EditorView = sampleView,
-) {
+async function openFile(path = '/models/model.xml', view: EditorView = sampleView) {
   pickMock.mockResolvedValueOnce(path);
   openMock.mockResolvedValueOnce(view);
-  fireEvent.click(screen.getByRole("button", { name: "Open NodeSet…" }));
-  await screen.findByRole("tree", { name: "Nodes" });
+  fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+  await screen.findByRole('tree', { name: 'Nodes' });
 }
 
 /** 空の NodeSet（新規作成直後の Rust 出力相当） */
 const emptyView: EditorView = {
   ...sampleView,
   overview: {
-    namespaceUris: ["urn:example:boiler"],
+    namespaceUris: ['urn:example:boiler'],
     nodes: [],
     tree: [],
     issues: [],
@@ -152,248 +136,222 @@ const emptyView: EditorView = {
   },
 };
 
-async function createNew(
-  uri = "urn:example:boiler",
-  view: EditorView = emptyView,
-) {
+async function createNew(uri = 'urn:example:boiler', view: EditorView = emptyView) {
   createMock.mockResolvedValueOnce(view);
-  fireEvent.click(screen.getByRole("button", { name: "New…" }));
-  const dialog = screen.getByRole("dialog", { name: "New NodeSet" });
-  fireEvent.change(within(dialog).getByLabelText("Namespace URI"), {
+  fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+  const dialog = screen.getByRole('dialog', { name: 'New NodeSet' });
+  fireEvent.change(within(dialog).getByLabelText('Namespace URI'), {
     target: { value: uri },
   });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 }
 
 /** ツリー欄のフォームで最上位ノードを追加する */
 function addTopLevel(browseName: string) {
-  const form = screen.getByRole("form", { name: "Add node" });
-  fireEvent.change(within(form).getByLabelText("BrowseName"), {
+  const form = screen.getByRole('form', { name: 'Add node' });
+  fireEvent.change(within(form).getByLabelText('BrowseName'), {
     target: { value: browseName },
   });
-  fireEvent.click(within(form).getByRole("button", { name: "Add node" }));
+  fireEvent.click(within(form).getByRole('button', { name: 'Add node' }));
 }
 
 function select(name: string) {
-  fireEvent.click(screen.getByRole("button", { name: `Select ${name}` }));
+  fireEvent.click(screen.getByRole('button', { name: `Select ${name}` }));
 }
 
 function detailsHeading() {
-  return screen.getByRole("heading", { level: 2 });
+  return screen.getByRole('heading', { level: 2 });
 }
 
-describe("App", () => {
+describe('App', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     onCloseMock.mockResolvedValue(unlistenClose);
     menuLanguageMock.mockResolvedValue(undefined);
   });
 
-  it("renders the title and an empty state", () => {
+  it('renders the title and an empty state', () => {
     renderInEnglish(<App />);
-    expect(
-      screen.getByRole("heading", { name: "NodeWeaver" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Open a NodeSet2.xml file to get started"),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId("status-text")).toHaveTextContent("Ready");
-    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
+    expect(screen.getByRole('heading', { name: 'NodeWeaver' })).toBeInTheDocument();
+    expect(screen.getByText('Open a NodeSet2.xml file to get started')).toBeInTheDocument();
+    expect(screen.getByTestId('status-text')).toHaveTextContent('Ready');
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Redo' })).toBeDisabled();
   });
 
-  it("opens the picked file and shows its node tree", async () => {
+  it('opens the picked file and shows its node tree', async () => {
     renderInEnglish(<App />);
     await openFile();
 
-    expect(openMock).toHaveBeenCalledWith("/models/model.xml");
-    expect(
-      screen.getByRole("treeitem", { name: "SampleDevice" }),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId("status-text")).toHaveTextContent(
-      "Loaded 4 nodes from model.xml",
-    );
-    expect(
-      screen.getByText("Select a node to see its attributes"),
-    ).toBeInTheDocument();
+    expect(openMock).toHaveBeenCalledWith('/models/model.xml');
+    expect(screen.getByRole('treeitem', { name: 'SampleDevice' })).toBeInTheDocument();
+    expect(screen.getByTestId('status-text')).toHaveTextContent('Loaded 4 nodes from model.xml');
+    expect(screen.getByText('Select a node to see its attributes')).toBeInTheDocument();
   });
 
-  it("does nothing when the dialog is cancelled", async () => {
+  it('does nothing when the dialog is cancelled', async () => {
     pickMock.mockResolvedValueOnce(null);
     renderInEnglish(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Open NodeSet…" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
 
     await waitFor(() => expect(pickMock).toHaveBeenCalled());
     expect(openMock).not.toHaveBeenCalled();
-    expect(screen.getByTestId("status-text")).toHaveTextContent("Ready");
+    expect(screen.getByTestId('status-text')).toHaveTextContent('Ready');
   });
 
-  it("shows the backend error message when opening fails", async () => {
-    pickMock.mockResolvedValueOnce("/models/bad.xml");
-    openMock.mockRejectedValueOnce("Root element must be UANodeSet, found Foo");
+  it('shows the backend error message when opening fails', async () => {
+    pickMock.mockResolvedValueOnce('/models/bad.xml');
+    openMock.mockRejectedValueOnce('Root element must be UANodeSet, found Foo');
     renderInEnglish(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Open NodeSet…" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Failed to open bad.xml: Root element must be UANodeSet, found Foo",
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to open bad.xml: Root element must be UANodeSet, found Foo',
     );
   });
 
-  it("shows backend errors in the display language and follows language changes", async () => {
-    pickMock.mockResolvedValueOnce("/models/bad.xml");
+  it('shows backend errors in the display language and follows language changes', async () => {
+    pickMock.mockResolvedValueOnce('/models/bad.xml');
     openMock.mockRejectedValueOnce({
-      code: "unexpectedRoot",
-      element: "Foo",
-      message: "Root element must be UANodeSet, found Foo",
+      code: 'unexpectedRoot',
+      element: 'Foo',
+      message: 'Root element must be UANodeSet, found Foo',
     });
     renderInJapanese(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "NodeSet を開く…" }));
+    fireEvent.click(screen.getByRole('button', { name: 'NodeSet を開く…' }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "bad.xml を開けませんでした: NodeSet2.xml ではありません（ルート要素が UANodeSet ではなく Foo です）",
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'bad.xml を開けませんでした: NodeSet2.xml ではありません（ルート要素が UANodeSet ではなく Foo です）',
     );
-    fireEvent.change(screen.getByRole("combobox", { name: "言語" }), {
-      target: { value: "en" },
+    fireEvent.change(screen.getByRole('combobox', { name: '言語' }), {
+      target: { value: 'en' },
     });
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Failed to open bad.xml: This is not a NodeSet2.xml file (the root element is Foo, not UANodeSet)",
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Failed to open bad.xml: This is not a NodeSet2.xml file (the root element is Foo, not UANodeSet)',
     );
   });
 
-  it("shows the full path of the open file as a tooltip on its name", async () => {
+  it('shows the full path of the open file as a tooltip on its name', async () => {
     renderInEnglish(<App />);
-    const path =
-      "/models/a-very-long-information-model-name-for-the-boiler-plant.NodeSet2.xml";
+    const path = '/models/a-very-long-information-model-name-for-the-boiler-plant.NodeSet2.xml';
     await openFile(path);
-    expect(screen.getByTestId("file-name")).toHaveAttribute("title", path);
-    expect(screen.getByTestId("status-text")).toHaveAttribute(
-      "title",
-      "Loaded 4 nodes from a-very-long-information-model-name-for-the-boiler-plant.NodeSet2.xml",
+    expect(screen.getByTestId('file-name')).toHaveAttribute('title', path);
+    expect(screen.getByTestId('status-text')).toHaveAttribute(
+      'title',
+      'Loaded 4 nodes from a-very-long-information-model-name-for-the-boiler-plant.NodeSet2.xml',
     );
   });
 
-  it("shows the message of an Error thrown by the client", async () => {
-    pickMock.mockRejectedValueOnce(new Error("dialog unavailable"));
+  it('shows the message of an Error thrown by the client', async () => {
+    pickMock.mockRejectedValueOnce(new Error('dialog unavailable'));
     renderInEnglish(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Open NodeSet…" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "dialog unavailable",
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('dialog unavailable');
   });
 
-  it("shows attributes and actions of the selected node", async () => {
+  it('shows attributes and actions of the selected node', async () => {
     renderInEnglish(<App />);
     await openFile();
 
-    select("SampleDevice");
-    expect(detailsHeading()).toHaveTextContent("SampleDevice");
-    expect(screen.getAllByText("ns=1;i=1001").length).toBeGreaterThan(0);
-    expect(
-      screen.getByRole("button", { name: "Delete node" }),
-    ).toBeInTheDocument();
+    select('SampleDevice');
+    expect(detailsHeading()).toHaveTextContent('SampleDevice');
+    expect(screen.getAllByText('ns=1;i=1001').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Delete node' })).toBeInTheDocument();
   });
 
-  it("lists validation issues of the opened file", async () => {
+  it('lists validation issues of the opened file', async () => {
     renderInEnglish(<App />);
-    await openFile("/models/dup.xml", {
+    await openFile('/models/dup.xml', {
       ...sampleView,
       overview: {
         ...sampleOverview,
         issues: [
           {
-            kind: "duplicateNodeId",
-            nodeId: "ns=1;i=1001",
+            kind: 'duplicateNodeId',
+            nodeId: 'ns=1;i=1001',
             count: 2,
-            message: "NodeId ns=1;i=1001 is defined 2 times",
+            message: 'NodeId ns=1;i=1001 is defined 2 times',
           },
         ],
       },
     });
 
-    const issues = screen.getByRole("region", {
-      name: "Validation issues (1)",
+    const issues = screen.getByRole('region', {
+      name: 'Validation issues (1)',
     });
-    expect(issues).toHaveTextContent("NodeId ns=1;i=1001 is defined 2 times");
+    expect(issues).toHaveTextContent('NodeId ns=1;i=1001 is defined 2 times');
   });
 
-  it("hides the issue panel when there are no issues", async () => {
+  it('hides the issue panel when there are no issues', async () => {
     renderInEnglish(<App />);
     await openFile();
-    expect(
-      screen.queryByRole("region", { name: /Validation issues/ }),
-    ).toBeNull();
+    expect(screen.queryByRole('region', { name: /Validation issues/ })).toBeNull();
   });
 
-  it("clears the selection when another file is opened", async () => {
+  it('clears the selection when another file is opened', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("SampleDevice");
+    select('SampleDevice');
 
-    pickMock.mockResolvedValueOnce("C:\\models\\other.xml");
+    pickMock.mockResolvedValueOnce('C:\\models\\other.xml');
     openMock.mockResolvedValueOnce(sampleView);
-    fireEvent.click(screen.getByRole("button", { name: "Open NodeSet…" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
 
-    expect(
-      await screen.findByText("Loaded 4 nodes from other.xml"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Select a node to see its attributes"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Loaded 4 nodes from other.xml')).toBeInTheDocument();
+    expect(screen.getByText('Select a node to see its attributes')).toBeInTheDocument();
   });
 
-  it("saves edited attributes and shows the updated node", async () => {
+  it('saves edited attributes and shows the updated node', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("SampleDevice");
+    select('SampleDevice');
 
     const renamed = {
       ...sampleOverview.nodes[0],
-      displayName: { text: "Device" },
+      displayName: { text: 'Device' },
     };
     applyMock.mockResolvedValueOnce(
       viewWith([renamed, ...sampleOverview.nodes.slice(1)], {
         canUndo: true,
-        focusNodeId: "ns=1;i=1001",
+        focusNodeId: 'ns=1;i=1001',
       }),
     );
-    fireEvent.change(screen.getByLabelText("DisplayName"), {
-      target: { value: "Device" },
+    fireEvent.change(screen.getByLabelText('DisplayName'), {
+      target: { value: 'Device' },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
-    await waitFor(() => expect(detailsHeading()).toHaveTextContent("Device"));
+    await waitFor(() => expect(detailsHeading()).toHaveTextContent('Device'));
     expect(applyMock).toHaveBeenCalledWith({
-      type: "updateNode",
-      nodeId: "ns=1;i=1001",
-      browseName: "1:SampleDevice",
-      displayName: { text: "Device" },
+      type: 'updateNode',
+      nodeId: 'ns=1;i=1001',
+      browseName: '1:SampleDevice',
+      displayName: { text: 'Device' },
     });
-    expect(
-      screen.getByRole("treeitem", { name: "Device" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+    expect(screen.getByRole('treeitem', { name: 'Device' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
   });
 
-  it("adds a child and selects it", async () => {
+  it('adds a child and selects it', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("Temperature");
+    select('Temperature');
 
     const child: UANode = {
-      nodeClass: "Variable",
-      nodeId: "ns=1;i=1004",
-      browseName: "1:Offset",
-      displayName: { text: "Offset" },
+      nodeClass: 'Variable',
+      nodeId: 'ns=1;i=1004',
+      browseName: '1:Offset',
+      displayName: { text: 'Offset' },
       references: [
         {
-          referenceType: "HasComponent",
+          referenceType: 'HasComponent',
           isForward: false,
-          target: "ns=1;i=1002",
+          target: 'ns=1;i=1002',
         },
       ],
-      dataType: "i=24",
+      dataType: 'i=24',
       valueRank: -1,
       accessLevel: 1,
       userAccessLevel: 1,
@@ -423,165 +381,152 @@ describe("App", () => {
       canRedo: false,
       dirty: true,
       droppedContent: [],
-      focusNodeId: "ns=1;i=1004",
+      focusNodeId: 'ns=1;i=1004',
     });
-    fireEvent.change(screen.getByLabelText("Child BrowseName"), {
-      target: { value: "1:Offset" },
+    fireEvent.change(screen.getByLabelText('Child BrowseName'), {
+      target: { value: '1:Offset' },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Add child" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add child' }));
 
-    await waitFor(() => expect(detailsHeading()).toHaveTextContent("Offset"));
+    await waitFor(() => expect(detailsHeading()).toHaveTextContent('Offset'));
     expect(applyMock).toHaveBeenCalledWith({
-      type: "addNode",
-      nodeClass: "Variable",
-      browseName: "1:Offset",
-      parent: { nodeId: "ns=1;i=1002", referenceType: "HasComponent" },
+      type: 'addNode',
+      nodeClass: 'Variable',
+      browseName: '1:Offset',
+      parent: { nodeId: 'ns=1;i=1002', referenceType: 'HasComponent' },
     });
-    expect(screen.getByRole("treeitem", { name: "Offset" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    expect(screen.getByRole('treeitem', { name: 'Offset' })).toHaveAttribute(
+      'aria-selected',
+      'true',
     );
   });
 
-  it("deletes the selected node after confirmation", async () => {
+  it('deletes the selected node after confirmation', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("Reset");
+    select('Reset');
 
     confirmMock.mockResolvedValueOnce(true);
     applyMock.mockResolvedValueOnce(viewWithoutReset({ canUndo: true }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete node" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete node' }));
 
-    expect(
-      await screen.findByText("Select a node to see its attributes"),
-    ).toBeInTheDocument();
-    expect(confirmMock).toHaveBeenCalledWith(messages.en.deleteDialog("Reset"));
+    expect(await screen.findByText('Select a node to see its attributes')).toBeInTheDocument();
+    expect(confirmMock).toHaveBeenCalledWith(messages.en.deleteDialog('Reset'));
     expect(applyMock).toHaveBeenCalledWith({
-      type: "deleteNode",
-      nodeId: "ns=1;i=2000",
+      type: 'deleteNode',
+      nodeId: 'ns=1;i=2000',
     });
   });
 
-  describe("new NodeSet", () => {
-    it("creates an untitled NodeSet with the given namespace URI", async () => {
+  describe('new NodeSet', () => {
+    it('creates an untitled NodeSet with the given namespace URI', async () => {
       renderInEnglish(<App />);
-      await createNew("  urn:example:boiler ");
+      await createNew('  urn:example:boiler ');
 
-      expect(createMock).toHaveBeenCalledWith("urn:example:boiler");
-      expect(screen.getByTestId("file-name")).toHaveTextContent("Untitled");
-      expect(screen.getByTestId("status-text")).toHaveTextContent(
-        "Created a new NodeSet",
-      );
-      expect(screen.getByText("No nodes")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Save As…" })).toBeEnabled();
+      expect(createMock).toHaveBeenCalledWith('urn:example:boiler');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('Untitled');
+      expect(screen.getByTestId('status-text')).toHaveTextContent('Created a new NodeSet');
+      expect(screen.getByText('No nodes')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Save As…' })).toBeEnabled();
     });
 
-    it("closes the dialog without creating when cancelled", async () => {
+    it('closes the dialog without creating when cancelled', async () => {
       renderInEnglish(<App />);
-      fireEvent.click(screen.getByRole("button", { name: "New…" }));
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
       expect(createMock).not.toHaveBeenCalled();
       expect(screen.getByText(messages.en.emptyState)).toBeInTheDocument();
     });
 
-    it("keeps the dialog open and shows why creation failed", async () => {
+    it('keeps the dialog open and shows why creation failed', async () => {
       renderInEnglish(<App />);
-      createMock.mockRejectedValueOnce("The namespace URI is empty");
-      fireEvent.click(screen.getByRole("button", { name: "New…" }));
-      const dialog = screen.getByRole("dialog", { name: "New NodeSet" });
-      fireEvent.change(within(dialog).getByLabelText("Namespace URI"), {
-        target: { value: "x" },
+      createMock.mockRejectedValueOnce('The namespace URI is empty');
+      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      const dialog = screen.getByRole('dialog', { name: 'New NodeSet' });
+      fireEvent.change(within(dialog).getByLabelText('Namespace URI'), {
+        target: { value: 'x' },
       });
-      fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
 
-      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-        "The namespace URI is empty",
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'The namespace URI is empty',
       );
-      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
 
-    it("shows why creation failed in the display language", async () => {
+    it('shows why creation failed in the display language', async () => {
       renderInJapanese(<App />);
       createMock.mockRejectedValueOnce({
-        code: "reservedNamespaceUri",
-        uri: "http://opcfoundation.org/UA/",
-        message:
-          "http://opcfoundation.org/UA/ is the namespace of the OPC UA base model",
+        code: 'reservedNamespaceUri',
+        uri: 'http://opcfoundation.org/UA/',
+        message: 'http://opcfoundation.org/UA/ is the namespace of the OPC UA base model',
       });
-      fireEvent.click(screen.getByRole("button", { name: "新規作成…" }));
-      const dialog = screen.getByRole("dialog", { name: "新しい NodeSet" });
-      fireEvent.change(within(dialog).getByLabelText("名前空間 URI"), {
-        target: { value: "http://opcfoundation.org/UA/" },
+      fireEvent.click(screen.getByRole('button', { name: '新規作成…' }));
+      const dialog = screen.getByRole('dialog', { name: '新しい NodeSet' });
+      fireEvent.change(within(dialog).getByLabelText('名前空間 URI'), {
+        target: { value: 'http://opcfoundation.org/UA/' },
       });
-      fireEvent.click(within(dialog).getByRole("button", { name: "作成" }));
+      fireEvent.click(within(dialog).getByRole('button', { name: '作成' }));
 
-      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-        "http://opcfoundation.org/UA/ は OPC UA の基本モデルの名前空間のため使えません",
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'http://opcfoundation.org/UA/ は OPC UA の基本モデルの名前空間のため使えません',
       );
     });
 
-    it("asks before discarding unsaved changes", async () => {
+    it('asks before discarding unsaved changes', async () => {
       renderInEnglish(<App />);
       await openAndEdit();
 
       confirmMock.mockResolvedValueOnce(false);
-      fireEvent.click(screen.getByRole("button", { name: "New…" }));
+      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
       await waitFor(() =>
-        expect(confirmMock).toHaveBeenCalledWith(
-          messages.en.discardDialog("model.xml"),
-        ),
+        expect(confirmMock).toHaveBeenCalledWith(messages.en.discardDialog('model.xml')),
       );
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
 
       confirmMock.mockResolvedValueOnce(true);
-      fireEvent.click(screen.getByRole("button", { name: "New…" }));
-      expect(
-        await screen.findByRole("dialog", { name: "New NodeSet" }),
-      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      expect(await screen.findByRole('dialog', { name: 'New NodeSet' })).toBeInTheDocument();
     });
 
-    it("shows an error when the confirmation cannot be shown", async () => {
+    it('shows an error when the confirmation cannot be shown', async () => {
       renderInEnglish(<App />);
       await openAndEdit();
 
-      confirmMock.mockRejectedValueOnce(new Error("dialog unavailable"));
-      fireEvent.click(screen.getByRole("button", { name: "New…" }));
+      confirmMock.mockRejectedValueOnce(new Error('dialog unavailable'));
+      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
 
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        "dialog unavailable",
-      );
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(await screen.findByRole('alert')).toHaveTextContent('dialog unavailable');
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it("asks where to save an untitled NodeSet", async () => {
+    it('asks where to save an untitled NodeSet', async () => {
       renderInEnglish(<App />);
       await createNew();
       applyMock.mockResolvedValueOnce({
         ...emptyView,
-        overview: { ...sampleOverview, namespaceUris: ["urn:example:boiler"] },
+        overview: { ...sampleOverview, namespaceUris: ['urn:example:boiler'] },
         dirty: true,
         canUndo: true,
       });
-      addTopLevel("1:Boiler");
-      await screen.findByLabelText("Unsaved changes");
+      addTopLevel('1:Boiler');
+      await screen.findByLabelText('Unsaved changes');
       expect(confirmMock).not.toHaveBeenCalled();
 
-      pickSaveMock.mockResolvedValueOnce("/models/boiler.xml");
+      pickSaveMock.mockResolvedValueOnce('/models/boiler.xml');
       saveAsMock.mockResolvedValueOnce({ ...sampleView, dirty: false });
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-      await waitFor(() =>
-        expect(saveAsMock).toHaveBeenCalledWith("/models/boiler.xml"),
-      );
+      await waitFor(() => expect(saveAsMock).toHaveBeenCalledWith('/models/boiler.xml'));
       expect(pickSaveMock).toHaveBeenCalledWith(undefined);
       expect(saveMock).not.toHaveBeenCalled();
-      expect(screen.getByTestId("file-name")).toHaveTextContent("boiler.xml");
+      expect(screen.getByTestId('file-name')).toHaveTextContent('boiler.xml');
     });
 
-    it("names an untitled NodeSet in the close confirmation", async () => {
+    it('names an untitled NodeSet in the close confirmation', async () => {
       renderInEnglish(<App />);
       await createNew();
       applyMock.mockResolvedValueOnce({
@@ -589,121 +534,117 @@ describe("App", () => {
         dirty: true,
         canUndo: true,
       });
-      addTopLevel("1:Boiler");
-      await screen.findByLabelText("Unsaved changes");
+      addTopLevel('1:Boiler');
+      await screen.findByLabelText('Unsaved changes');
 
       confirmMock.mockResolvedValueOnce(false);
       await expect(closeHandler()()).resolves.toBe(false);
-      expect(confirmMock).toHaveBeenCalledWith(
-        messages.en.quitDialog("Untitled"),
-      );
+      expect(confirmMock).toHaveBeenCalledWith(messages.en.quitDialog('Untitled'));
     });
   });
 
-  it("adds a top-level node and selects it", async () => {
+  it('adds a top-level node and selects it', async () => {
     renderInEnglish(<App />);
     await openFile();
 
     applyMock.mockResolvedValueOnce({
       ...sampleView,
       canUndo: true,
-      focusNodeId: "ns=1;i=2000",
+      focusNodeId: 'ns=1;i=2000',
     });
-    const form = screen.getByRole("form", { name: "Add node" });
-    fireEvent.change(within(form).getByLabelText("NodeClass"), {
-      target: { value: "ObjectType" },
+    const form = screen.getByRole('form', { name: 'Add node' });
+    fireEvent.change(within(form).getByLabelText('NodeClass'), {
+      target: { value: 'ObjectType' },
     });
-    fireEvent.change(within(form).getByLabelText("BrowseName"), {
-      target: { value: "1:BoilerType" },
+    fireEvent.change(within(form).getByLabelText('BrowseName'), {
+      target: { value: '1:BoilerType' },
     });
-    fireEvent.click(within(form).getByRole("button", { name: "Add node" }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Add node' }));
 
     await waitFor(() =>
       expect(applyMock).toHaveBeenCalledWith({
-        type: "addTopLevelNode",
-        nodeClass: "ObjectType",
-        browseName: "1:BoilerType",
+        type: 'addTopLevelNode',
+        nodeClass: 'ObjectType',
+        browseName: '1:BoilerType',
       }),
     );
-    expect(
-      await screen.findByRole("heading", { level: 2, name: "Reset" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Reset' })).toBeInTheDocument();
   });
 
-  it("updates the attributes of the selected variable", async () => {
+  it('updates the attributes of the selected variable', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("Temperature");
+    select('Temperature');
 
     applyMock.mockResolvedValueOnce({
       ...sampleView,
       canUndo: true,
-      focusNodeId: "ns=1;i=1002",
+      focusNodeId: 'ns=1;i=1002',
     });
-    const form = screen.getByRole("form", { name: "Variable attributes" });
-    expect(within(form).getByLabelText("Value")).toHaveValue("21.5");
-    fireEvent.change(within(form).getByLabelText("Value"), {
-      target: { value: "22" },
+    const form = screen.getByRole('form', { name: 'Variable attributes' });
+    expect(within(form).getByLabelText('Value')).toHaveValue('21.5');
+    fireEvent.change(within(form).getByLabelText('Value'), {
+      target: { value: '22' },
     });
-    fireEvent.click(within(form).getByRole("button", { name: "Apply" }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
 
     await waitFor(() =>
       expect(applyMock).toHaveBeenCalledWith({
-        type: "updateVariable",
-        nodeId: "ns=1;i=1002",
-        dataType: "Double",
+        type: 'updateVariable',
+        nodeId: 'ns=1;i=1002',
+        dataType: 'Double',
         valueRank: -1,
         accessLevel: 3,
         userAccessLevel: 1,
         historizing: false,
-        value: { kind: "scalar", text: "22" },
+        value: { kind: 'scalar', text: '22' },
       }),
     );
   });
 
-  it("edits the arguments of the selected method", async () => {
+  it('edits the arguments of the selected method', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("Reset");
+    select('Reset');
 
     applyMock.mockResolvedValueOnce({
       ...sampleView,
       canUndo: true,
-      focusNodeId: "ns=1;i=2000",
+      focusNodeId: 'ns=1;i=2000',
     });
-    const input = screen.getByRole("form", { name: "InputArguments" });
-    expect(within(input).getByLabelText("DataType 1")).toHaveValue("Int32");
-    fireEvent.change(within(input).getByLabelText("Name 1"), {
-      target: { value: "Timeout" },
+    const input = screen.getByRole('form', { name: 'InputArguments' });
+    expect(within(input).getByLabelText('DataType 1')).toHaveValue('Int32');
+    fireEvent.change(within(input).getByLabelText('Name 1'), {
+      target: { value: 'Timeout' },
     });
-    fireEvent.click(within(input).getByRole("button", { name: "Apply" }));
+    fireEvent.click(within(input).getByRole('button', { name: 'Apply' }));
     await waitFor(() =>
       expect(applyMock).toHaveBeenCalledWith({
-        type: "updateMethodArguments",
-        nodeId: "ns=1;i=2000",
-        direction: "input",
-        arguments: [{ name: "Timeout", dataType: "Int32", valueRank: -1 }],
+        type: 'updateMethodArguments',
+        nodeId: 'ns=1;i=2000',
+        direction: 'input',
+        arguments: [{ name: 'Timeout', dataType: 'Int32', valueRank: -1 }],
       }),
     );
 
-    const output = screen.getByRole("form", { name: "OutputArguments" });
-    expect(within(output).getByText("No arguments")).toBeInTheDocument();
-    select("SampleDevice");
-    expect(screen.queryByRole("form", { name: "InputArguments" })).toBeNull();
+    const output = screen.getByRole('form', { name: 'OutputArguments' });
+    expect(within(output).getByText('No arguments')).toBeInTheDocument();
+    select('SampleDevice');
+    expect(screen.queryByRole('form', { name: 'InputArguments' })).toBeNull();
   });
 
-  it("has no variable form for other node classes", async () => {
+  it('has no variable form for other node classes', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("SampleDevice");
+    select('SampleDevice');
     expect(
-      screen.queryByRole("form", {
+      screen.queryByRole('form', {
         name: /^(Variable|VariableType) attributes$/,
       }),
     ).toBeNull();
   });
 
-  it("adds instances of types from the NodeSet as children and at the top level", async () => {
+  it('adds instances of types from the NodeSet as children and at the top level', async () => {
     renderInEnglish(<App />);
     const withType: EditorView = {
       ...sampleView,
@@ -712,160 +653,152 @@ describe("App", () => {
         nodes: [...sampleOverview.nodes, boilerType],
       },
     };
-    await openFile("/models/model.xml", withType);
-    select("SampleDevice");
+    await openFile('/models/model.xml', withType);
+    select('SampleDevice');
 
     applyMock.mockResolvedValue({ ...withType, canUndo: true });
-    const addChild = screen.getByRole("form", { name: "Add child" });
-    fireEvent.change(within(addChild).getByLabelText("NodeClass"), {
-      target: { value: "Object" },
+    const addChild = screen.getByRole('form', { name: 'Add child' });
+    fireEvent.change(within(addChild).getByLabelText('NodeClass'), {
+      target: { value: 'Object' },
     });
-    fireEvent.change(within(addChild).getByLabelText("TypeDefinition"), {
-      target: { value: "ns=1;i=3001" },
+    fireEvent.change(within(addChild).getByLabelText('TypeDefinition'), {
+      target: { value: 'ns=1;i=3001' },
     });
-    fireEvent.change(within(addChild).getByLabelText("Child BrowseName"), {
-      target: { value: "1:Boiler1" },
+    fireEvent.change(within(addChild).getByLabelText('Child BrowseName'), {
+      target: { value: '1:Boiler1' },
     });
-    fireEvent.click(
-      within(addChild).getByRole("button", { name: "Add child" }),
-    );
+    fireEvent.click(within(addChild).getByRole('button', { name: 'Add child' }));
     await waitFor(() =>
       expect(applyMock).toHaveBeenCalledWith({
-        type: "instantiate",
-        typeId: "ns=1;i=3001",
-        browseName: "1:Boiler1",
-        parent: { nodeId: "ns=1;i=1001", referenceType: "HasComponent" },
+        type: 'instantiate',
+        typeId: 'ns=1;i=3001',
+        browseName: '1:Boiler1',
+        parent: { nodeId: 'ns=1;i=1001', referenceType: 'HasComponent' },
       }),
     );
 
-    const addNode = screen.getByRole("form", { name: "Add node" });
-    fireEvent.change(within(addNode).getByLabelText("TypeDefinition"), {
-      target: { value: "ns=1;i=3001" },
+    const addNode = screen.getByRole('form', { name: 'Add node' });
+    fireEvent.change(within(addNode).getByLabelText('TypeDefinition'), {
+      target: { value: 'ns=1;i=3001' },
     });
-    fireEvent.change(within(addNode).getByLabelText("BrowseName"), {
-      target: { value: "1:Boiler2" },
+    fireEvent.change(within(addNode).getByLabelText('BrowseName'), {
+      target: { value: '1:Boiler2' },
     });
-    fireEvent.click(within(addNode).getByRole("button", { name: "Add node" }));
+    fireEvent.click(within(addNode).getByRole('button', { name: 'Add node' }));
     await waitFor(() =>
       expect(applyMock).toHaveBeenCalledWith({
-        type: "instantiate",
-        typeId: "ns=1;i=3001",
-        browseName: "1:Boiler2",
+        type: 'instantiate',
+        typeId: 'ns=1;i=3001',
+        browseName: '1:Boiler2',
       }),
     );
   });
 
-  it("adds a reference to the selected node", async () => {
+  it('adds a reference to the selected node', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("Reset");
+    select('Reset');
 
     applyMock.mockResolvedValueOnce({
       ...sampleView,
       canUndo: true,
-      focusNodeId: "ns=1;i=2000",
+      focusNodeId: 'ns=1;i=2000',
     });
-    const form = screen.getByRole("form", { name: "Add reference" });
-    fireEvent.change(within(form).getByLabelText("ReferenceType"), {
-      target: { value: "HasComponent" },
+    const form = screen.getByRole('form', { name: 'Add reference' });
+    fireEvent.change(within(form).getByLabelText('ReferenceType'), {
+      target: { value: 'HasComponent' },
     });
-    fireEvent.change(within(form).getByLabelText("Direction"), {
-      target: { value: "inverse" },
+    fireEvent.change(within(form).getByLabelText('Direction'), {
+      target: { value: 'inverse' },
     });
-    fireEvent.change(within(form).getByLabelText("Target"), {
-      target: { value: "ns=1;i=1001" },
+    fireEvent.change(within(form).getByLabelText('Target'), {
+      target: { value: 'ns=1;i=1001' },
     });
-    fireEvent.click(
-      within(form).getByRole("button", { name: "Add reference" }),
-    );
+    fireEvent.click(within(form).getByRole('button', { name: 'Add reference' }));
 
     await waitFor(() =>
       expect(applyMock).toHaveBeenCalledWith({
-        type: "addReference",
-        nodeId: "ns=1;i=2000",
-        referenceType: "HasComponent",
+        type: 'addReference',
+        nodeId: 'ns=1;i=2000',
+        referenceType: 'HasComponent',
         isForward: false,
-        target: "ns=1;i=1001",
+        target: 'ns=1;i=1001',
       }),
     );
-    expect(await screen.findByRole("button", { name: "Undo" })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeEnabled();
   });
 
-  it("removes a reference of the selected node", async () => {
+  it('removes a reference of the selected node', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("Temperature");
+    select('Temperature');
 
     applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
     fireEvent.click(
-      screen.getByRole("button", {
-        name: "Remove the HasComponent reference to ns=1;i=1001",
+      screen.getByRole('button', {
+        name: 'Remove the HasComponent reference to ns=1;i=1001',
       }),
     );
 
     await waitFor(() =>
       expect(applyMock).toHaveBeenCalledWith({
-        type: "deleteReference",
-        nodeId: "ns=1;i=1002",
-        referenceType: "HasComponent",
+        type: 'deleteReference',
+        nodeId: 'ns=1;i=1002',
+        referenceType: 'HasComponent',
         isForward: false,
-        target: "ns=1;i=1001",
+        target: 'ns=1;i=1001',
       }),
     );
     expect(confirmMock).not.toHaveBeenCalled();
   });
 
-  it("keeps the node when deletion is cancelled", async () => {
+  it('keeps the node when deletion is cancelled', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("Reset");
+    select('Reset');
 
     confirmMock.mockResolvedValueOnce(false);
-    fireEvent.click(screen.getByRole("button", { name: "Delete node" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete node' }));
 
     await waitFor(() => expect(confirmMock).toHaveBeenCalled());
     expect(applyMock).not.toHaveBeenCalled();
-    expect(detailsHeading()).toHaveTextContent("Reset");
+    expect(detailsHeading()).toHaveTextContent('Reset');
   });
 
-  it("shows edit errors and keeps the current model", async () => {
+  it('shows edit errors and keeps the current model', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("SampleDevice");
+    select('SampleDevice');
 
-    applyMock.mockRejectedValueOnce("NodeId ns=1;i=1001 already exists");
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    applyMock.mockRejectedValueOnce('NodeId ns=1;i=1001 already exists');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "NodeId ns=1;i=1001 already exists",
-    );
-    expect(detailsHeading()).toHaveTextContent("SampleDevice");
+    expect(await screen.findByRole('alert')).toHaveTextContent('NodeId ns=1;i=1001 already exists');
+    expect(detailsHeading()).toHaveTextContent('SampleDevice');
   });
 
-  it("undoes and redoes with the toolbar buttons", async () => {
+  it('undoes and redoes with the toolbar buttons', async () => {
     renderInEnglish(<App />);
-    await openFile("/models/model.xml", { ...sampleView, canUndo: true });
-    const undoButton = screen.getByRole("button", { name: "Undo" });
-    const redoButton = screen.getByRole("button", { name: "Redo" });
+    await openFile('/models/model.xml', { ...sampleView, canUndo: true });
+    const undoButton = screen.getByRole('button', { name: 'Undo' });
+    const redoButton = screen.getByRole('button', { name: 'Redo' });
     expect(undoButton).toBeEnabled();
     expect(redoButton).toBeDisabled();
 
     undoMock.mockResolvedValueOnce(viewWithoutReset({ canRedo: true }));
     fireEvent.click(undoButton);
     await waitFor(() => expect(redoButton).toBeEnabled());
-    expect(screen.queryByRole("treeitem", { name: "Reset" })).toBeNull();
+    expect(screen.queryByRole('treeitem', { name: 'Reset' })).toBeNull();
     expect(undoButton).toBeDisabled();
 
     redoMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
     fireEvent.click(redoButton);
-    expect(
-      await screen.findByRole("treeitem", { name: "Reset" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('treeitem', { name: 'Reset' })).toBeInTheDocument();
   });
 
-  it("supports Cmd+Z and Shift+Cmd+Z outside text fields", async () => {
+  it('supports Cmd+Z and Shift+Cmd+Z outside text fields', async () => {
     renderInEnglish(<App />);
-    await openFile("/models/model.xml", {
+    await openFile('/models/model.xml', {
       ...sampleView,
       canUndo: true,
       canRedo: true,
@@ -873,326 +806,287 @@ describe("App", () => {
     undoMock.mockResolvedValue({ ...sampleView, canUndo: true, canRedo: true });
     redoMock.mockResolvedValue({ ...sampleView, canUndo: true, canRedo: true });
 
-    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
     await waitFor(() => expect(undoMock).toHaveBeenCalledTimes(1));
 
-    fireEvent.keyDown(window, { key: "Z", metaKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: 'Z', metaKey: true, shiftKey: true });
     await waitFor(() => expect(redoMock).toHaveBeenCalledTimes(1));
 
-    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     await waitFor(() => expect(undoMock).toHaveBeenCalledTimes(2));
 
     // テキスト入力中はブラウザ標準の取り消しに任せる
-    select("SampleDevice");
-    fireEvent.keyDown(screen.getByLabelText("DisplayName"), {
-      key: "z",
+    select('SampleDevice');
+    fireEvent.keyDown(screen.getByLabelText('DisplayName'), {
+      key: 'z',
       metaKey: true,
     });
-    fireEvent.keyDown(window, { key: "x", metaKey: true });
-    fireEvent.keyDown(window, { key: "z" });
+    fireEvent.keyDown(window, { key: 'x', metaKey: true });
+    fireEvent.keyDown(window, { key: 'z' });
     expect(undoMock).toHaveBeenCalledTimes(2);
   });
 
-  it("ignores shortcuts when there is nothing to undo or redo", async () => {
+  it('ignores shortcuts when there is nothing to undo or redo', async () => {
     renderInEnglish(<App />);
-    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
     await openFile();
-    fireEvent.keyDown(window, { key: "z", metaKey: true });
-    fireEvent.keyDown(window, { key: "z", metaKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    fireEvent.keyDown(window, { key: 'z', metaKey: true, shiftKey: true });
     expect(undoMock).not.toHaveBeenCalled();
     expect(redoMock).not.toHaveBeenCalled();
-    expect(
-      within(screen.getByRole("banner")).getByRole("button", { name: "Undo" }),
-    ).toBeDisabled();
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Undo' })).toBeDisabled();
   });
 
-  it("shows the reference graph of the selected node in the Graph tab", async () => {
+  it('shows the reference graph of the selected node in the Graph tab', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("SampleDevice");
-    expect(screen.getByRole("tab", { name: "Attributes" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    select('SampleDevice');
+    expect(screen.getByRole('tab', { name: 'Attributes' })).toHaveAttribute(
+      'aria-selected',
+      'true',
     );
 
     let resolveGraph: (graph: ReferenceGraph) => void = () => {};
-    graphMock.mockReturnValueOnce(
-      new Promise((resolve) => (resolveGraph = resolve)),
-    );
-    fireEvent.click(screen.getByRole("tab", { name: "Graph" }));
+    graphMock.mockReturnValueOnce(new Promise((resolve) => (resolveGraph = resolve)));
+    fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
 
-    expect(screen.getByRole("tab", { name: "Graph" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(screen.getByText("Loading graph…")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
-    expect(graphMock).toHaveBeenCalledWith("ns=1;i=1001");
+    expect(screen.getByRole('tab', { name: 'Graph' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Loading graph…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+    expect(graphMock).toHaveBeenCalledWith('ns=1;i=1001');
 
     resolveGraph(sampleGraph);
-    expect(
-      await screen.findByRole("button", { name: "Graph Temperature" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Graph Temperature' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Attributes" }));
-    expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Attributes' }));
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeInTheDocument();
   });
 
-  it("navigates to a node clicked in the graph", async () => {
+  it('navigates to a node clicked in the graph', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("SampleDevice");
+    select('SampleDevice');
     graphMock.mockResolvedValueOnce(sampleGraph);
-    fireEvent.click(screen.getByRole("tab", { name: "Graph" }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
 
     graphMock.mockResolvedValueOnce({
       nodes: [
         {
-          nodeId: "ns=1;i=1002",
-          label: "Temperature",
-          nodeClass: "Variable",
+          nodeId: 'ns=1;i=1002',
+          label: 'Temperature',
+          nodeClass: 'Variable',
           isCenter: true,
         },
       ],
       edges: [],
     });
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Graph Temperature" }),
-    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Graph Temperature' }));
 
-    await waitFor(() =>
-      expect(graphMock).toHaveBeenLastCalledWith("ns=1;i=1002"),
+    await waitFor(() => expect(graphMock).toHaveBeenLastCalledWith('ns=1;i=1002'));
+    expect(screen.getByRole('treeitem', { name: 'Temperature' })).toHaveAttribute(
+      'aria-selected',
+      'true',
     );
-    expect(
-      screen.getByRole("treeitem", { name: "Temperature" }),
-    ).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "Graph" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(screen.getByRole('tab', { name: 'Graph' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it("shows graph loading errors", async () => {
+  it('shows graph loading errors', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("SampleDevice");
+    select('SampleDevice');
     graphMock.mockRejectedValueOnce({
-      code: "nodeNotFound",
-      nodeId: "ns=1;i=1001",
-      message: "Node ns=1;i=1001 was not found",
+      code: 'nodeNotFound',
+      nodeId: 'ns=1;i=1001',
+      message: 'Node ns=1;i=1001 was not found',
     });
-    fireEvent.click(screen.getByRole("tab", { name: "Graph" }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
 
     expect(
-      await screen.findByText(
-        "Failed to load graph: Node ns=1;i=1001 was not found",
-      ),
+      await screen.findByText('Failed to load graph: Node ns=1;i=1001 was not found'),
     ).toBeInTheDocument();
   });
 
-  it("ignores graph responses for a previous selection", async () => {
+  it('ignores graph responses for a previous selection', async () => {
     renderInEnglish(<App />);
     await openFile();
-    select("SampleDevice");
+    select('SampleDevice');
 
     let resolveFirst: (graph: ReferenceGraph) => void = () => {};
-    graphMock.mockReturnValueOnce(
-      new Promise((resolve) => (resolveFirst = resolve)),
-    );
-    fireEvent.click(screen.getByRole("tab", { name: "Graph" }));
+    graphMock.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)));
+    fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
 
     let rejectSecond: (reason: unknown) => void = () => {};
-    graphMock.mockReturnValueOnce(
-      new Promise((_, reject) => (rejectSecond = reject)),
-    );
-    select("Temperature");
+    graphMock.mockReturnValueOnce(new Promise((_, reject) => (rejectSecond = reject)));
+    select('Temperature');
 
     graphMock.mockResolvedValueOnce({
       nodes: [
         {
-          nodeId: "ns=1;i=2000",
-          label: "Reset",
-          nodeClass: "Method",
+          nodeId: 'ns=1;i=2000',
+          label: 'Reset',
+          nodeClass: 'Method',
           isCenter: true,
         },
       ],
       edges: [],
     });
-    select("Reset");
+    select('Reset');
 
     resolveFirst(sampleGraph);
-    rejectSecond("stale failure");
-    expect(
-      await screen.findByRole("button", { name: "Graph Reset" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Graph SampleDevice" }),
-    ).toBeNull();
+    rejectSecond('stale failure');
+    expect(await screen.findByRole('button', { name: 'Graph Reset' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Graph SampleDevice' })).toBeNull();
     expect(screen.queryByText(/stale failure/)).toBeNull();
   });
-  describe("saving", () => {
-    it("enables Save only when there are unsaved changes", async () => {
+  describe('saving', () => {
+    it('enables Save only when there are unsaved changes', async () => {
       renderInEnglish(<App />);
-      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Save As…" })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Save As…' })).toBeDisabled();
 
       await openFile();
-      expect(screen.getByTestId("file-name")).toHaveTextContent("model.xml");
-      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Save As…" })).toBeEnabled();
-      expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+      expect(screen.getByTestId('file-name')).toHaveTextContent('model.xml');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Save As…' })).toBeEnabled();
+      expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
 
       await openAndEdit();
-      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     });
 
-    it("saves to the opened file and clears the unsaved indicator", async () => {
+    it('saves to the opened file and clears the unsaved indicator', async () => {
       renderInEnglish(<App />);
       await openAndEdit();
 
       saveMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
       await waitFor(() =>
-        expect(screen.getByTestId("status-text")).toHaveTextContent(
-          "Saved model.xml",
-        ),
+        expect(screen.getByTestId('status-text')).toHaveTextContent('Saved model.xml'),
       );
       expect(saveMock).toHaveBeenCalledTimes(1);
       expect(confirmMock).not.toHaveBeenCalled();
-      expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
-      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+      expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
     });
 
-    it("keeps unapplied form input when saving", async () => {
+    it('keeps unapplied form input when saving', async () => {
       renderInEnglish(<App />);
       await openAndEdit();
-      fireEvent.change(screen.getByLabelText("Description"), {
-        target: { value: "draft" },
+      fireEvent.change(screen.getByLabelText('Description'), {
+        target: { value: 'draft' },
       });
 
       saveMock.mockResolvedValueOnce(sampleView);
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-      await waitFor(() =>
-        expect(screen.getByTestId("status-text")).toHaveTextContent("Saved"),
-      );
-      expect(screen.getByLabelText("Description")).toHaveValue("draft");
+      await waitFor(() => expect(screen.getByTestId('status-text')).toHaveTextContent('Saved'));
+      expect(screen.getByLabelText('Description')).toHaveValue('draft');
     });
 
-    it("saves to a new file with Save As…", async () => {
+    it('saves to a new file with Save As…', async () => {
       renderInEnglish(<App />);
       await openFile();
 
-      pickSaveMock.mockResolvedValueOnce("/models/copy.xml");
+      pickSaveMock.mockResolvedValueOnce('/models/copy.xml');
       saveAsMock.mockResolvedValueOnce(sampleView);
-      fireEvent.click(screen.getByRole("button", { name: "Save As…" }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save As…' }));
 
       await waitFor(() =>
-        expect(screen.getByTestId("status-text")).toHaveTextContent(
-          "Saved copy.xml",
-        ),
+        expect(screen.getByTestId('status-text')).toHaveTextContent('Saved copy.xml'),
       );
-      expect(pickSaveMock).toHaveBeenCalledWith("/models/model.xml");
-      expect(saveAsMock).toHaveBeenCalledWith("/models/copy.xml");
-      expect(screen.getByTestId("file-name")).toHaveTextContent("copy.xml");
+      expect(pickSaveMock).toHaveBeenCalledWith('/models/model.xml');
+      expect(saveAsMock).toHaveBeenCalledWith('/models/copy.xml');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('copy.xml');
 
       await openAndEditAgain();
-      fireEvent.click(screen.getByRole("button", { name: "Save As…" }));
-      await waitFor(() =>
-        expect(pickSaveMock).toHaveBeenLastCalledWith("/models/copy.xml"),
-      );
+      fireEvent.click(screen.getByRole('button', { name: 'Save As…' }));
+      await waitFor(() => expect(pickSaveMock).toHaveBeenLastCalledWith('/models/copy.xml'));
     });
 
-    it("does nothing when Save As… is cancelled", async () => {
+    it('does nothing when Save As… is cancelled', async () => {
       renderInEnglish(<App />);
       await openFile();
 
       pickSaveMock.mockResolvedValueOnce(null);
-      fireEvent.click(screen.getByRole("button", { name: "Save As…" }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save As…' }));
 
       await waitFor(() => expect(pickSaveMock).toHaveBeenCalled());
       expect(saveAsMock).not.toHaveBeenCalled();
-      expect(screen.getByTestId("file-name")).toHaveTextContent("model.xml");
+      expect(screen.getByTestId('file-name')).toHaveTextContent('model.xml');
     });
 
-    it("asks before saving a file whose unsupported content would be lost", async () => {
+    it('asks before saving a file whose unsupported content would be lost', async () => {
       renderInEnglish(<App />);
-      await openAndEdit({ ...sampleView, droppedContent: ["Extensions"] });
+      await openAndEdit({ ...sampleView, droppedContent: ['Extensions'] });
 
       confirmMock.mockResolvedValueOnce(false);
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() =>
-        expect(confirmMock).toHaveBeenCalledWith(
-          messages.en.dataLossDialog(["Extensions"]),
-        ),
+        expect(confirmMock).toHaveBeenCalledWith(messages.en.dataLossDialog(['Extensions'])),
       );
       expect(saveMock).not.toHaveBeenCalled();
-      expect(screen.getByLabelText("Unsaved changes")).toBeInTheDocument();
+      expect(screen.getByLabelText('Unsaved changes')).toBeInTheDocument();
 
       confirmMock.mockResolvedValueOnce(true);
       saveMock.mockResolvedValueOnce(sampleView);
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
     });
 
-    it("shows save errors and keeps the unsaved indicator", async () => {
+    it('shows save errors and keeps the unsaved indicator', async () => {
       renderInEnglish(<App />);
       await openAndEdit();
 
-      saveMock.mockRejectedValueOnce(
-        "Failed to write /models/model.xml: Permission denied",
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      saveMock.mockRejectedValueOnce('Failed to write /models/model.xml: Permission denied');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Failed to write /models/model.xml: Permission denied",
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Failed to write /models/model.xml: Permission denied',
       );
-      expect(screen.getByLabelText("Unsaved changes")).toBeInTheDocument();
+      expect(screen.getByLabelText('Unsaved changes')).toBeInTheDocument();
     });
 
-    it("supports Cmd+S and Shift+Cmd+S", async () => {
+    it('supports Cmd+S and Shift+Cmd+S', async () => {
       renderInEnglish(<App />);
       await openFile();
 
-      fireEvent.keyDown(window, { key: "s", metaKey: true });
+      fireEvent.keyDown(window, { key: 's', metaKey: true });
       expect(saveMock).not.toHaveBeenCalled();
 
       await openAndEditAgain();
       saveMock.mockResolvedValueOnce(sampleView);
-      fireEvent.keyDown(screen.getByDisplayValue("1:SampleDevice"), {
-        key: "s",
+      fireEvent.keyDown(screen.getByDisplayValue('1:SampleDevice'), {
+        key: 's',
         metaKey: true,
       });
       await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
 
       pickSaveMock.mockResolvedValueOnce(null);
-      fireEvent.keyDown(window, { key: "S", metaKey: true, shiftKey: true });
+      fireEvent.keyDown(window, { key: 'S', metaKey: true, shiftKey: true });
       await waitFor(() => expect(pickSaveMock).toHaveBeenCalledTimes(1));
     });
 
-    it("asks before discarding unsaved changes when opening another file", async () => {
+    it('asks before discarding unsaved changes when opening another file', async () => {
       renderInEnglish(<App />);
       await openAndEdit();
 
       confirmMock.mockResolvedValueOnce(false);
-      fireEvent.click(screen.getByRole("button", { name: "Open NodeSet…" }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
       await waitFor(() =>
-        expect(confirmMock).toHaveBeenCalledWith(
-          messages.en.discardDialog("model.xml"),
-        ),
+        expect(confirmMock).toHaveBeenCalledWith(messages.en.discardDialog('model.xml')),
       );
       expect(pickMock).toHaveBeenCalledTimes(1);
 
       confirmMock.mockResolvedValueOnce(true);
-      await openFile("/models/other.xml");
-      expect(screen.getByTestId("file-name")).toHaveTextContent("other.xml");
-      expect(screen.queryByLabelText("Unsaved changes")).toBeNull();
+      await openFile('/models/other.xml');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('other.xml');
+      expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
     });
   });
-  describe("closing the window", () => {
-    it("closes without asking when there are no unsaved changes", async () => {
+  describe('closing the window', () => {
+    it('closes without asking when there are no unsaved changes', async () => {
       renderInEnglish(<App />);
       await expect(closeHandler()()).resolves.toBe(true);
 
@@ -1201,21 +1095,19 @@ describe("App", () => {
       expect(confirmMock).not.toHaveBeenCalled();
     });
 
-    it("asks before discarding unsaved changes", async () => {
+    it('asks before discarding unsaved changes', async () => {
       renderInEnglish(<App />);
       await openAndEdit();
 
       confirmMock.mockResolvedValueOnce(false);
       await expect(closeHandler()()).resolves.toBe(false);
-      expect(confirmMock).toHaveBeenCalledWith(
-        messages.en.quitDialog("model.xml"),
-      );
+      expect(confirmMock).toHaveBeenCalledWith(messages.en.quitDialog('model.xml'));
 
       confirmMock.mockResolvedValueOnce(true);
       await expect(closeHandler()()).resolves.toBe(true);
     });
 
-    it("stops listening when unmounted", async () => {
+    it('stops listening when unmounted', async () => {
       const { unmount } = renderInEnglish(<App />);
       await waitFor(() => expect(onCloseMock).toHaveBeenCalled());
       await Promise.resolve();
@@ -1223,11 +1115,9 @@ describe("App", () => {
       expect(unlistenClose).toHaveBeenCalledTimes(1);
     });
 
-    it("stops listening even if unmounted before registration finishes", async () => {
+    it('stops listening even if unmounted before registration finishes', async () => {
       let finish: (unlisten: () => void) => void = () => {};
-      onCloseMock.mockReturnValueOnce(
-        new Promise((resolve) => (finish = resolve)),
-      );
+      onCloseMock.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
       const { unmount } = renderInEnglish(<App />);
       unmount();
 
@@ -1235,15 +1125,15 @@ describe("App", () => {
       await waitFor(() => expect(unlistenClose).toHaveBeenCalledTimes(1));
     });
 
-    it("keeps working when the close handler cannot be registered", async () => {
+    it('keeps working when the close handler cannot be registered', async () => {
       onCloseMock.mockReset();
-      onCloseMock.mockRejectedValueOnce(new Error("not running in Tauri"));
+      onCloseMock.mockRejectedValueOnce(new Error('not running in Tauri'));
       renderInEnglish(<App />);
       await openFile();
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
     });
   });
-  describe("language", () => {
+  describe('language', () => {
     function renderApp() {
       return render(
         <I18nProvider>
@@ -1252,91 +1142,74 @@ describe("App", () => {
       );
     }
 
-    it("shows the UI and the menu bar in Japanese by default", async () => {
+    it('shows the UI and the menu bar in Japanese by default', async () => {
       renderApp();
-      expect(
-        screen.getByRole("button", { name: "NodeSet を開く…" }),
-      ).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
-      expect(screen.getByTestId("status-text")).toHaveTextContent("準備完了");
-      expect(
-        screen.getByText("NodeSet2.xml ファイルを開いてください"),
-      ).toBeInTheDocument();
-      expect(screen.getByRole("combobox", { name: "言語" })).toHaveValue("ja");
-      await waitFor(() => expect(menuLanguageMock).toHaveBeenCalledWith("ja"));
+      expect(screen.getByRole('button', { name: 'NodeSet を開く…' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '保存' })).toBeDisabled();
+      expect(screen.getByTestId('status-text')).toHaveTextContent('準備完了');
+      expect(screen.getByText('NodeSet2.xml ファイルを開いてください')).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: '言語' })).toHaveValue('ja');
+      await waitFor(() => expect(menuLanguageMock).toHaveBeenCalledWith('ja'));
     });
 
-    it("switches the UI and the menu bar to English and remembers it", async () => {
+    it('switches the UI and the menu bar to English and remembers it', async () => {
       renderApp();
-      fireEvent.change(screen.getByRole("combobox", { name: "言語" }), {
-        target: { value: "en" },
+      fireEvent.change(screen.getByRole('combobox', { name: '言語' }), {
+        target: { value: 'en' },
       });
 
-      expect(
-        screen.getByRole("button", { name: "Open NodeSet…" }),
-      ).toBeInTheDocument();
-      expect(screen.getByRole("combobox", { name: "Language" })).toHaveValue(
-        "en",
-      );
-      expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("en");
-      await waitFor(() =>
-        expect(menuLanguageMock).toHaveBeenLastCalledWith("en"),
-      );
+      expect(screen.getByRole('button', { name: 'Open NodeSet…' })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Language' })).toHaveValue('en');
+      expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('en');
+      await waitFor(() => expect(menuLanguageMock).toHaveBeenLastCalledWith('en'));
     });
 
-    it("offers each language in its own name", () => {
+    it('offers each language in its own name', () => {
       renderApp();
-      const options = within(
-        screen.getByRole("combobox", { name: "言語" }),
-      ).getAllByRole("option");
-      expect(options.map((option) => option.textContent)).toEqual([
-        "日本語",
-        "English",
-      ]);
+      const options = within(screen.getByRole('combobox', { name: '言語' })).getAllByRole('option');
+      expect(options.map((option) => option.textContent)).toEqual(['日本語', 'English']);
     });
 
-    it("keeps working when the menu language cannot be changed", async () => {
-      menuLanguageMock.mockRejectedValue(new Error("not running in Tauri"));
+    it('keeps working when the menu language cannot be changed', async () => {
+      menuLanguageMock.mockRejectedValue(new Error('not running in Tauri'));
       renderApp();
       await waitFor(() => expect(menuLanguageMock).toHaveBeenCalled());
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
     });
 
-    it("uses the current language for statuses, issues and dialogs", async () => {
+    it('uses the current language for statuses, issues and dialogs', async () => {
       renderApp();
-      pickMock.mockResolvedValueOnce("/models/model.xml");
+      pickMock.mockResolvedValueOnce('/models/model.xml');
       openMock.mockResolvedValueOnce({
         ...sampleView,
         overview: {
           ...sampleOverview,
           issues: [
             {
-              kind: "duplicateNodeId",
-              nodeId: "ns=1;i=1001",
+              kind: 'duplicateNodeId',
+              nodeId: 'ns=1;i=1001',
               count: 2,
-              message: "NodeId ns=1;i=1001 is defined 2 times",
+              message: 'NodeId ns=1;i=1001 is defined 2 times',
             },
           ],
         },
       });
-      fireEvent.click(screen.getByRole("button", { name: "NodeSet を開く…" }));
-      await screen.findByRole("tree", { name: "ノード" });
+      fireEvent.click(screen.getByRole('button', { name: 'NodeSet を開く…' }));
+      await screen.findByRole('tree', { name: 'ノード' });
 
-      expect(screen.getByTestId("status-text")).toHaveTextContent(
-        "model.xml から 4 個のノードを読み込みました",
+      expect(screen.getByTestId('status-text')).toHaveTextContent(
+        'model.xml から 4 個のノードを読み込みました',
       );
-      expect(
-        screen.getByRole("region", { name: "検証の問題 (1)" }),
-      ).toHaveTextContent("NodeId ns=1;i=1001 が 2 回定義されています");
+      expect(screen.getByRole('region', { name: '検証の問題 (1)' })).toHaveTextContent(
+        'NodeId ns=1;i=1001 が 2 回定義されています',
+      );
 
-      fireEvent.click(screen.getByRole("button", { name: "Reset を選択" }));
-      expect(screen.getByRole("tab", { name: "属性" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Reset を選択' }));
+      expect(screen.getByRole('tab', { name: '属性' })).toBeInTheDocument();
       confirmMock.mockResolvedValueOnce(false);
-      fireEvent.click(screen.getByRole("button", { name: "ノードを削除" }));
+      fireEvent.click(screen.getByRole('button', { name: 'ノードを削除' }));
       await waitFor(() =>
-        expect(confirmMock).toHaveBeenCalledWith(
-          messages.ja.deleteDialog("Reset"),
-        ),
+        expect(confirmMock).toHaveBeenCalledWith(messages.ja.deleteDialog('Reset')),
       );
     });
   });

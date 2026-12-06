@@ -1,4 +1,4 @@
-import type { LocalizedText, UANode } from "../types/nodeset";
+import type { LocalizedText, UANode } from '../types/nodeset';
 
 /** ツリーや見出しに表示するノード名（DisplayName が空なら BrowseName） */
 export function nodeLabel(node: UANode): string {
@@ -12,7 +12,7 @@ export function formatLocalizedText(text: LocalizedText): string {
 /** BrowseName の名前空間プレフィックス（例: "1:Pump" → "1:"、"Objects" → ""） */
 export function namespacePrefix(browseName: string): string {
   const match = /^(\d+):/.exec(browseName);
-  return match ? `${match[1]}:` : "";
+  return match ? `${match[1]}:` : '';
 }
 
 /** QualifiedName として名前部分を持つか（"1:" や空白のみは不可） */
@@ -22,13 +22,13 @@ export function hasQualifiedName(value: string): boolean {
 
 /** ValueRank の名前付きの値（OPC UA Part 3） */
 export const VALUE_RANKS: [number, string][] = [
-  [-3, "ScalarOrOneDimension"],
-  [-2, "Any"],
-  [-1, "Scalar"],
-  [0, "OneOrMoreDimensions"],
-  [1, "OneDimension"],
-  [2, "TwoDimensions"],
-  [3, "ThreeDimensions"],
+  [-3, 'ScalarOrOneDimension'],
+  [-2, 'Any'],
+  [-1, 'Scalar'],
+  [0, 'OneOrMoreDimensions'],
+  [1, 'OneDimension'],
+  [2, 'TwoDimensions'],
+  [3, 'ThreeDimensions'],
 ];
 
 /** ValueRank の表示（例: "Scalar (-1)"。名前のない値は数値のみ） */
@@ -39,37 +39,33 @@ export function valueRankLabel(valueRank: number): string {
 
 /** AccessLevel のビットのうち編集画面で扱うもの */
 export const ACCESS_LEVEL_BITS: [number, string][] = [
-  [1, "CurrentRead"],
-  [2, "CurrentWrite"],
-  [4, "HistoryRead"],
-  [8, "HistoryWrite"],
+  [1, 'CurrentRead'],
+  [2, 'CurrentWrite'],
+  [4, 'HistoryRead'],
+  [8, 'HistoryWrite'],
 ];
 
 /** AccessLevel の表示（例: "3 (CurrentRead, CurrentWrite)"） */
 export function accessLevelLabel(accessLevel: number): string {
-  const names = ACCESS_LEVEL_BITS.filter(([bit]) => accessLevel & bit).map(
-    ([, name]) => name,
-  );
-  return names.length
-    ? `${accessLevel} (${names.join(", ")})`
-    : String(accessLevel);
+  const names = ACCESS_LEVEL_BITS.filter(([bit]) => accessLevel & bit).map(([, name]) => name);
+  return names.length ? `${accessLevel} (${names.join(', ')})` : String(accessLevel);
 }
 
 /** 値を編集できる組み込みスカラー型（Rust 側 `xml::variant::SCALAR_TYPES` と同じ） */
 export const BUILT_IN_SCALAR_TYPES = [
-  "Boolean",
-  "SByte",
-  "Byte",
-  "Int16",
-  "UInt16",
-  "Int32",
-  "UInt32",
-  "Int64",
-  "UInt64",
-  "Float",
-  "Double",
-  "String",
-  "DateTime",
+  'Boolean',
+  'SByte',
+  'Byte',
+  'Int16',
+  'UInt16',
+  'Int32',
+  'UInt32',
+  'Int64',
+  'UInt64',
+  'Float',
+  'Double',
+  'String',
+  'DateTime',
 ];
 
 /** 組み込みスカラー型の NodeId（例: "i=11"）なら型名、それ以外はそのまま */
