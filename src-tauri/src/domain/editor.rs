@@ -15,6 +15,11 @@ use super::{
 
 /// HasTypeDefinition / HasProperty と、新規インスタンスの既定 TypeDefinition（すべて ns=0）
 const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
+const ORGANIZES: &str = "Organizes";
+const HAS_SUBTYPE: &str = "HasSubtype";
+const STRUCTURE_ID: u32 = 22;
+const NON_HIERARCHICAL_REFERENCES_ID: u32 = 32;
+const OBJECTS_FOLDER_ID: u32 = 85;
 const HAS_PROPERTY_ID: u32 = 46;
 const BASE_OBJECT_TYPE_ID: u32 = 58;
 const BASE_DATA_VARIABLE_TYPE_ID: u32 = 63;
@@ -48,6 +53,11 @@ pub enum Edit {
         node_id: Option<NodeId>,
         #[serde(default)]
         parent: Option<ParentLink>,
+    },
+    /// 最上位にノードを追加する。インスタンスは Objects フォルダの下に、型は標準の基底型のサブタイプにする
+    AddTopLevelNode {
+        node_class: NodeClass,
+        browse_name: QualifiedName,
     },
     /// 共通属性（BrowseName / DisplayName / Description）を置き換える
     UpdateNode {
@@ -87,6 +97,8 @@ pub enum EditError {
     NothingToUndo,
     #[error("Nothing to redo")]
     NothingToRedo,
+    #[error("{0:?} nodes cannot be added at the top level")]
+    NoTopLevelPlacement(NodeClass),
     #[error("Target node {0} was not found")]
     TargetNotFound(NodeId),
     #[error("The reference type is empty")]
@@ -204,6 +216,10 @@ fn apply_edit(set: &mut NodeSet, edit: Edit) -> Result<Option<NodeId>, EditError
             node_id,
             parent,
         } => add_node(set, node_class, browse_name, node_id, parent).map(Some),
+        Edit::AddTopLevelNode {
+            node_class,
+            browse_name,
+        } => add_top_level_node(set, node_class, browse_name).map(Some),
         Edit::UpdateNode {
             node_id,
             browse_name,
@@ -429,13 +445,66 @@ fn add_node(
             return Err(EditError::ParentNotFound(link.node_id.clone()));
         }
     }
+    let parent_node_id = parent.as_ref().map(|link| link.node_id.clone());
+    Ok(insert_node(
+        set,
+        node_class,
+        browse_name,
+        node_id,
+        parent,
+        parent_node_id,
+    ))
+}
 
+/// 最上位ノードの親（参照型, ns=0 の数値 NodeId）
+fn top_level_parent(node_class: NodeClass) -> Option<(&'static str, u32)> {
+    match node_class {
+        NodeClass::Object | NodeClass::Variable => Some((ORGANIZES, OBJECTS_FOLDER_ID)),
+        NodeClass::ObjectType => Some((HAS_SUBTYPE, BASE_OBJECT_TYPE_ID)),
+        NodeClass::VariableType => Some((HAS_SUBTYPE, BASE_DATA_VARIABLE_TYPE_ID)),
+        NodeClass::DataType => Some((HAS_SUBTYPE, STRUCTURE_ID)),
+        NodeClass::ReferenceType => Some((HAS_SUBTYPE, NON_HIERARCHICAL_REFERENCES_ID)),
+        NodeClass::Method => None,
+    }
+}
+
+/// 標準ノードセット（NodeSet 外）の親の下にノードを追加する。ParentNodeId は付けない
+fn add_top_level_node(
+    set: &mut NodeSet,
+    node_class: NodeClass,
+    browse_name: QualifiedName,
+) -> Result<NodeId, EditError> {
+    let (reference_type, parent_id) =
+        top_level_parent(node_class).ok_or(EditError::NoTopLevelPlacement(node_class))?;
+    let node_id = next_numeric_node_id(set, browse_name.namespace_index);
+    let parent = ParentLink {
+        node_id: ns0(parent_id),
+        reference_type: reference_type.into(),
+    };
+    Ok(insert_node(
+        set,
+        node_class,
+        browse_name,
+        node_id,
+        Some(parent),
+        None,
+    ))
+}
+
+/// 親への逆方向参照と既定の TypeDefinition を付けてノードを追加する（NodeId の重複は呼び出し側で確認済み）
+fn insert_node(
+    set: &mut NodeSet,
+    node_class: NodeClass,
+    browse_name: QualifiedName,
+    node_id: NodeId,
+    parent: Option<ParentLink>,
+    parent_node_id: Option<NodeId>,
+) -> NodeId {
     let mut base = NodeBase::new(node_id.clone(), browse_name);
     let is_property = parent.as_ref().is_some_and(|link| {
         set.resolve_node_id(&link.reference_type) == Ok(ns0(HAS_PROPERTY_ID))
             || link.reference_type.trim() == "HasProperty"
     });
-    let parent_node_id = parent.as_ref().map(|link| link.node_id.clone());
     if let Some(link) = parent {
         base.references.push(Reference {
             reference_type: link.reference_type,
@@ -458,7 +527,7 @@ fn add_node(
     }
 
     set.nodes.push(new_node(node_class, base, parent_node_id));
-    Ok(node_id)
+    node_id
 }
 
 /// ノードクラスごとの仕様既定値でノードを生成する
@@ -1319,5 +1388,92 @@ mod tests {
 
         editor.undo().unwrap();
         assert_eq!(parent_of_pump(&editor), Some(device()));
+    }
+
+    fn add_top_level(class: NodeClass, name: &str) -> Edit {
+        Edit::AddTopLevelNode {
+            node_class: class,
+            browse_name: QualifiedName::parse(name).unwrap(),
+        }
+    }
+
+    #[test]
+    fn adds_top_level_nodes_under_the_standard_parents() {
+        let mut editor = NodeSetEditor::new(crate::domain::new_nodeset("urn:boiler").unwrap());
+        let cases = [
+            (
+                NodeClass::Object,
+                "1:Boiler",
+                vec![
+                    reference("Organizes", false, NodeId::numeric(0, 85)),
+                    reference("HasTypeDefinition", true, NodeId::numeric(0, 58)),
+                ],
+            ),
+            (
+                NodeClass::Variable,
+                "1:Pressure",
+                vec![
+                    reference("Organizes", false, NodeId::numeric(0, 85)),
+                    reference("HasTypeDefinition", true, NodeId::numeric(0, 63)),
+                ],
+            ),
+            (
+                NodeClass::ObjectType,
+                "1:BoilerType",
+                vec![reference("HasSubtype", false, NodeId::numeric(0, 58))],
+            ),
+            (
+                NodeClass::VariableType,
+                "1:PressureType",
+                vec![reference("HasSubtype", false, NodeId::numeric(0, 63))],
+            ),
+            (
+                NodeClass::DataType,
+                "1:BoilerStatus",
+                vec![reference("HasSubtype", false, NodeId::numeric(0, 22))],
+            ),
+            (
+                NodeClass::ReferenceType,
+                "1:Heats",
+                vec![reference("HasSubtype", false, NodeId::numeric(0, 32))],
+            ),
+        ];
+        for (i, (class, name, references)) in cases.into_iter().enumerate() {
+            let focus = editor.apply(add_top_level(class, name)).unwrap();
+            let expected_id = NodeId::numeric(1, i as u32 + 1);
+            assert_eq!(focus, Some(expected_id.clone()), "{class:?}");
+            let node = find(&editor, &expected_id);
+            assert_eq!(node.node_class(), class);
+            assert_eq!(node.base().references, references, "{class:?}");
+        }
+        assert!(matches!(
+            find(&editor, &NodeId::numeric(1, 1)),
+            UANode::Object(object) if object.parent_node_id.is_none()
+        ));
+        let roots = crate::domain::build_tree(editor.set());
+        assert_eq!(roots.len(), 6, "every top-level node is a root of the tree");
+    }
+
+    #[test]
+    fn methods_cannot_be_added_at_the_top_level() {
+        let mut editor = editor();
+        assert_eq!(
+            editor.apply(add_top_level(NodeClass::Method, "1:Start")),
+            Err(EditError::NoTopLevelPlacement(NodeClass::Method))
+        );
+        assert_eq!(
+            EditError::NoTopLevelPlacement(NodeClass::Method).to_string(),
+            "Method nodes cannot be added at the top level"
+        );
+        assert!(!editor.can_undo());
+    }
+
+    #[test]
+    fn deserializes_top_level_additions() {
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "addTopLevelNode", "nodeClass": "ObjectType", "browseName": "1:BoilerType"
+        }))
+        .unwrap();
+        assert_eq!(edit, add_top_level(NodeClass::ObjectType, "1:BoilerType"));
     }
 }

@@ -29,6 +29,6 @@
 
 ## Phase 6: 設計作業のための編集機能と仕上げ
 - [x] 既存ノード間のリファレンス（HasComponent、Organizes など）を追加・削除できるようにする（Undo/Redo 対応）
-- [ ] 名前空間 URI を指定して空の NodeSet を新規作成できるようにする
+- [x] 名前空間 URI を指定して空の NodeSet を新規作成できるようにする
 - [ ] Variable / VariableType の DataType、ValueRank、AccessLevel、Value などを詳細パネルで表示・編集できるようにする
 - [ ] UI の仕上げ: バックエンドのエラーメッセージの日本語/英語切り替え、長いファイル名でのツールバーの折り返し修正、ネイティブメニューのテスト追加

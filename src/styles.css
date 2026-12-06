@@ -302,3 +302,70 @@ button {
 .error-text {
   color: #b42318;
 }
+
+.add-top-level {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: center;
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid #d9e2ec;
+}
+
+.add-top-level h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+}
+
+.add-top-level label {
+  color: #486581;
+}
+
+.add-top-level button[type='submit'] {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 42, 67, 0.35);
+}
+
+.dialog {
+  width: min(480px, 90vw);
+  padding: 16px 20px;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgba(16, 42, 67, 0.3);
+}
+
+.dialog form {
+  display: grid;
+  gap: 8px;
+}
+
+.dialog h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.dialog label {
+  color: #486581;
+}
+
+.dialog .error-text {
+  margin: 0;
+}
+
+.dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}

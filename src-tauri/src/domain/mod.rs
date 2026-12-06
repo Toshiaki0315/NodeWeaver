@@ -3,6 +3,7 @@ pub mod defaults;
 pub mod editor;
 pub mod graph;
 pub mod hierarchy;
+pub mod new_nodeset;
 pub mod node;
 pub mod node_id;
 pub mod nodeset;
@@ -15,6 +16,7 @@ pub use data_type::{DataTypeDefinition, DataTypeField};
 pub use editor::{Edit, EditError, EditorView, NodeSetEditor, ParentLink};
 pub use graph::{reference_graph, reference_type_name, GraphEdge, GraphNode, ReferenceGraph};
 pub use hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
+pub use new_nodeset::{new_nodeset, NewNodeSetError};
 pub use node::{
     LocalizedText, NodeBase, NodeClass, QualifiedName, Reference, ReleaseStatus, RolePermission,
     UADataType, UAMethod, UANode, UAObject, UAObjectType, UAReferenceType, UAVariable,

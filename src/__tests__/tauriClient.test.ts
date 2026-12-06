@@ -25,6 +25,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 import {
   applyEdit,
   confirm,
+  createNodeSet,
   getAppVersion,
   getReferenceGraph,
   onCloseRequested,
@@ -128,6 +129,15 @@ describe('tauriClient', () => {
     await expect(openNodeSet('/tmp/model.xml')).resolves.toBe(sampleView);
     expect(invokeMock).toHaveBeenCalledWith('open_nodeset', {
       path: '/tmp/model.xml',
+    });
+  });
+
+  it('createNodeSet invokes create_nodeset with the namespace URI', async () => {
+    invokeMock.mockResolvedValue(sampleView);
+
+    await expect(createNodeSet('urn:example:boiler')).resolves.toBe(sampleView);
+    expect(invokeMock).toHaveBeenCalledWith('create_nodeset', {
+      namespaceUri: 'urn:example:boiler',
     });
   });
 

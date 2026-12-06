@@ -6,6 +6,7 @@ import App from '../App';
 import {
   applyEdit,
   confirm,
+  createNodeSet,
   getReferenceGraph,
   onCloseRequested,
   openNodeSet,
@@ -23,6 +24,7 @@ import type { EditorView, ReferenceGraph, UANode } from '../types/nodeset';
 
 vi.mock('../services/tauriClient', () => ({
   openNodeSet: vi.fn(),
+  createNodeSet: vi.fn(),
   pickNodeSetFile: vi.fn(),
   applyEdit: vi.fn(),
   undo: vi.fn(),
@@ -56,6 +58,7 @@ vi.mock('../components/ReferenceGraphView', () => ({
 
 const pickMock = vi.mocked(pickNodeSetFile);
 const openMock = vi.mocked(openNodeSet);
+const createMock = vi.mocked(createNodeSet);
 const applyMock = vi.mocked(applyEdit);
 const undoMock = vi.mocked(undo);
 const redoMock = vi.mocked(redo);
@@ -117,6 +120,28 @@ async function openFile(path = '/models/model.xml', view: EditorView = sampleVie
   openMock.mockResolvedValueOnce(view);
   fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
   await screen.findByRole('tree', { name: 'Nodes' });
+}
+
+/** 空の NodeSet（新規作成直後の Rust 出力相当） */
+const emptyView: EditorView = {
+  ...sampleView,
+  overview: { namespaceUris: ['urn:example:boiler'], nodes: [], tree: [], issues: [] },
+};
+
+async function createNew(uri = 'urn:example:boiler', view: EditorView = emptyView) {
+  createMock.mockResolvedValueOnce(view);
+  fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+  const dialog = screen.getByRole('dialog', { name: 'New NodeSet' });
+  fireEvent.change(within(dialog).getByLabelText('Namespace URI'), { target: { value: uri } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+}
+
+/** ツリー欄のフォームで最上位ノードを追加する */
+function addTopLevel(browseName: string) {
+  const form = screen.getByRole('form', { name: 'Add node' });
+  fireEvent.change(within(form).getByLabelText('BrowseName'), { target: { value: browseName } });
+  fireEvent.click(within(form).getByRole('button', { name: 'Add node' }));
 }
 
 function select(name: string) {
@@ -345,6 +370,130 @@ describe('App', () => {
       type: 'deleteNode',
       nodeId: 'ns=1;i=2000',
     });
+  });
+
+  describe('new NodeSet', () => {
+    it('creates an untitled NodeSet with the given namespace URI', async () => {
+      renderInEnglish(<App />);
+      await createNew('  urn:example:boiler ');
+
+      expect(createMock).toHaveBeenCalledWith('urn:example:boiler');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('Untitled');
+      expect(screen.getByTestId('status-text')).toHaveTextContent('Created a new NodeSet');
+      expect(screen.getByText('No nodes')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Save As…' })).toBeEnabled();
+    });
+
+    it('closes the dialog without creating when cancelled', async () => {
+      renderInEnglish(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(createMock).not.toHaveBeenCalled();
+      expect(screen.getByText(messages.en.emptyState)).toBeInTheDocument();
+    });
+
+    it('keeps the dialog open and shows why creation failed', async () => {
+      renderInEnglish(<App />);
+      createMock.mockRejectedValueOnce('The namespace URI is empty');
+      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      const dialog = screen.getByRole('dialog', { name: 'New NodeSet' });
+      fireEvent.change(within(dialog).getByLabelText('Namespace URI'), {
+        target: { value: 'x' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'The namespace URI is empty',
+      );
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('asks before discarding unsaved changes', async () => {
+      renderInEnglish(<App />);
+      await openAndEdit();
+
+      confirmMock.mockResolvedValueOnce(false);
+      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      await waitFor(() =>
+        expect(confirmMock).toHaveBeenCalledWith(messages.en.discardDialog('model.xml')),
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      confirmMock.mockResolvedValueOnce(true);
+      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      expect(await screen.findByRole('dialog', { name: 'New NodeSet' })).toBeInTheDocument();
+    });
+
+    it('shows an error when the confirmation cannot be shown', async () => {
+      renderInEnglish(<App />);
+      await openAndEdit();
+
+      confirmMock.mockRejectedValueOnce(new Error('dialog unavailable'));
+      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('dialog unavailable');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('asks where to save an untitled NodeSet', async () => {
+      renderInEnglish(<App />);
+      await createNew();
+      applyMock.mockResolvedValueOnce({
+        ...emptyView,
+        overview: { ...sampleOverview, namespaceUris: ['urn:example:boiler'] },
+        dirty: true,
+        canUndo: true,
+      });
+      addTopLevel('1:Boiler');
+      await screen.findByLabelText('Unsaved changes');
+      expect(confirmMock).not.toHaveBeenCalled();
+
+      pickSaveMock.mockResolvedValueOnce('/models/boiler.xml');
+      saveAsMock.mockResolvedValueOnce({ ...sampleView, dirty: false });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(saveAsMock).toHaveBeenCalledWith('/models/boiler.xml'));
+      expect(pickSaveMock).toHaveBeenCalledWith(undefined);
+      expect(saveMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId('file-name')).toHaveTextContent('boiler.xml');
+    });
+
+    it('names an untitled NodeSet in the close confirmation', async () => {
+      renderInEnglish(<App />);
+      await createNew();
+      applyMock.mockResolvedValueOnce({ ...emptyView, dirty: true, canUndo: true });
+      addTopLevel('1:Boiler');
+      await screen.findByLabelText('Unsaved changes');
+
+      confirmMock.mockResolvedValueOnce(false);
+      await expect(closeHandler()()).resolves.toBe(false);
+      expect(confirmMock).toHaveBeenCalledWith(messages.en.quitDialog('Untitled'));
+    });
+  });
+
+  it('adds a top-level node and selects it', async () => {
+    renderInEnglish(<App />);
+    await openFile();
+
+    applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true, focusNodeId: 'ns=1;i=2000' });
+    const form = screen.getByRole('form', { name: 'Add node' });
+    fireEvent.change(within(form).getByLabelText('NodeClass'), { target: { value: 'ObjectType' } });
+    fireEvent.change(within(form).getByLabelText('BrowseName'), {
+      target: { value: '1:BoilerType' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add node' }));
+
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'addTopLevelNode',
+        nodeClass: 'ObjectType',
+        browseName: '1:BoilerType',
+      }),
+    );
+    expect(await screen.findByRole('heading', { level: 2, name: 'Reset' })).toBeInTheDocument();
   });
 
   it('adds a reference to the selected node', async () => {
@@ -696,7 +845,7 @@ describe('App', () => {
 
       await openAndEditAgain();
       saveMock.mockResolvedValueOnce(sampleView);
-      fireEvent.keyDown(screen.getByLabelText('BrowseName'), {
+      fireEvent.keyDown(screen.getByDisplayValue('1:SampleDevice'), {
         key: 's',
         metaKey: true,
       });

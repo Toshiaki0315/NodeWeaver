@@ -106,6 +106,7 @@ export type Edit =
       displayName: LocalizedText;
       description?: LocalizedText;
     }
+  | { type: 'addTopLevelNode'; nodeClass: NodeClass; browseName: string }
   | { type: 'deleteNode'; nodeId: string }
   | ({ type: 'addReference' | 'deleteReference'; nodeId: string } & Reference);
 
