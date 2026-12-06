@@ -6,7 +6,7 @@ use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
 use super::{Identifier, NodeClass, NodeId, NodeSet};
 
 /// 階層参照以外の標準参照型（名前, ns=0 の数値 NodeId）
-const OTHER_REFERENCE_TYPES: [(&str, u32); 8] = [
+pub(super) const OTHER_REFERENCE_TYPES: [(&str, u32); 8] = [
     ("References", 31),
     ("NonHierarchicalReferences", 32),
     ("HasModellingRule", 37),

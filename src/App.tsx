@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AddReferenceForm } from './components/AddReferenceForm';
 import { NodeActions, type NewChild, type NodeAttributesUpdate } from './components/NodeActions';
 import { NodeDetails } from './components/NodeDetails';
 import { NodeTree } from './components/NodeTree';
@@ -20,7 +21,7 @@ import {
 } from './services/tauriClient';
 import { useI18n } from './i18n/I18nProvider';
 import { LANGUAGES, type Language, type Messages } from './i18n/messages';
-import type { EditorView, ReferenceGraph, UANode } from './types/nodeset';
+import type { EditorView, Reference, ReferenceGraph, UANode } from './types/nodeset';
 
 interface OpenedFile {
   path: string;
@@ -280,6 +281,12 @@ export function App() {
       }),
     );
 
+  const handleAddReference = (node: UANode, reference: Reference) =>
+    runEdit(() => applyEdit({ type: 'addReference', nodeId: node.nodeId, ...reference }));
+
+  const handleDeleteReference = (node: UANode, reference: Reference) =>
+    runEdit(() => applyEdit({ type: 'deleteReference', nodeId: node.nodeId, ...reference }));
+
   const handleDelete = (node: UANode) =>
     runEdit(async () =>
       (await confirm(t.deleteDialog(nodeLabel(node))))
@@ -378,7 +385,18 @@ export function App() {
                 </div>
                 {detailsTab === 'attributes' ? (
                   <div role="tabpanel" aria-label={t.attributesTab}>
-                    <NodeDetails node={selectedNode} />
+                    <NodeDetails
+                      node={selectedNode}
+                      onDeleteReference={(reference) =>
+                        handleDeleteReference(selectedNode, reference)
+                      }
+                    />
+                    <AddReferenceForm
+                      key={`reference:${selectedNode.nodeId}:${viewVersion}`}
+                      node={selectedNode}
+                      nodes={nodes}
+                      onAdd={(reference) => handleAddReference(selectedNode, reference)}
+                    />
                     <NodeActions
                       key={`${selectedNode.nodeId}:${viewVersion}`}
                       node={selectedNode}

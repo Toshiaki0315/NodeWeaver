@@ -1,4 +1,4 @@
-import type { ValidationIssue } from '../types/nodeset';
+import type { Reference, ValidationIssue } from '../types/nodeset';
 
 /** UI の表示言語 */
 export type Language = 'ja' | 'en';
@@ -69,6 +69,11 @@ const en = {
   addChild: 'Add child',
   childBrowseName: 'Child BrowseName',
   deleteNode: 'Delete node',
+  addReference: 'Add reference',
+  actions: 'Actions',
+  removeReference: 'Remove',
+  removeReferenceLabel: ({ referenceType, target }: Reference) =>
+    `Remove the ${referenceType} reference to ${target}`,
   referenceGraph: 'Reference graph',
   deleteDialog: (label: string): ConfirmDialog => ({
     title: 'Delete node',
@@ -140,6 +145,10 @@ const ja: Messages = {
   addChild: '子ノードを追加',
   childBrowseName: '子の BrowseName',
   deleteNode: 'ノードを削除',
+  addReference: '参照を追加',
+  actions: '操作',
+  removeReference: '削除',
+  removeReferenceLabel: ({ referenceType, target }) => `${target} への ${referenceType} 参照を削除`,
   referenceGraph: '参照関係図',
   deleteDialog: (label) => ({
     title: 'ノードの削除',

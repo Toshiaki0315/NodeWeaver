@@ -347,6 +347,54 @@ describe('App', () => {
     });
   });
 
+  it('adds a reference to the selected node', async () => {
+    renderInEnglish(<App />);
+    await openFile();
+    select('Reset');
+
+    applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true, focusNodeId: 'ns=1;i=2000' });
+    const form = screen.getByRole('form', { name: 'Add reference' });
+    fireEvent.change(within(form).getByLabelText('ReferenceType'), {
+      target: { value: 'HasComponent' },
+    });
+    fireEvent.change(within(form).getByLabelText('Direction'), { target: { value: 'inverse' } });
+    fireEvent.change(within(form).getByLabelText('Target'), { target: { value: 'ns=1;i=1001' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add reference' }));
+
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'addReference',
+        nodeId: 'ns=1;i=2000',
+        referenceType: 'HasComponent',
+        isForward: false,
+        target: 'ns=1;i=1001',
+      }),
+    );
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeEnabled();
+  });
+
+  it('removes a reference of the selected node', async () => {
+    renderInEnglish(<App />);
+    await openFile();
+    select('Temperature');
+
+    applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove the HasComponent reference to ns=1;i=1001' }),
+    );
+
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'deleteReference',
+        nodeId: 'ns=1;i=1002',
+        referenceType: 'HasComponent',
+        isForward: false,
+        target: 'ns=1;i=1001',
+      }),
+    );
+    expect(confirmMock).not.toHaveBeenCalled();
+  });
+
   it('keeps the node when deletion is cancelled', async () => {
     renderInEnglish(<App />);
     await openFile();

@@ -106,7 +106,8 @@ export type Edit =
       displayName: LocalizedText;
       description?: LocalizedText;
     }
-  | { type: 'deleteNode'; nodeId: string };
+  | { type: 'deleteNode'; nodeId: string }
+  | ({ type: 'addReference' | 'deleteReference'; nodeId: string } & Reference);
 
 /** Rust 側 `domain::ReferenceGraph`（選択ノードを中心とした参照関係） */
 export interface GraphNode {
