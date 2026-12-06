@@ -9,7 +9,8 @@ use tauri::{AppHandle, State};
 use thiserror::Error;
 
 use crate::domain::{
-    reference_graph, Edit, EditError, EditorView, NodeId, NodeSetEditor, ReferenceGraph,
+    new_nodeset, reference_graph, Edit, EditError, EditorView, NewNodeSetError, NodeId,
+    NodeSetEditor, ReferenceGraph,
 };
 use crate::menu::{self, Language};
 use crate::xml::{read_nodeset_with_report, write_nodeset, XmlError};
@@ -31,6 +32,10 @@ pub enum CommandError {
     NodeNotFound(NodeId),
     #[error("Failed to update the menu: {0}")]
     Menu(String),
+    #[error(transparent)]
+    NewNodeSet(#[from] NewNodeSetError),
+    #[error("This NodeSet has not been saved yet. Choose where to save it")]
+    NotSavedYet,
 }
 
 impl Serialize for CommandError {
@@ -39,11 +44,11 @@ impl Serialize for CommandError {
     }
 }
 
-/// 開いているドキュメント（エディタと保存先）
+/// 開いているドキュメント（エディタと保存先。新規作成して未保存なら保存先なし）
 #[derive(Debug)]
 struct Document {
     editor: NodeSetEditor,
-    path: PathBuf,
+    path: Option<PathBuf>,
 }
 
 /// アプリ全体で共有する状態（現在開いている NodeSet のエディタ）
@@ -64,8 +69,16 @@ impl AppState {
         let view = EditorView::new(&editor, None);
         *self.lock() = Some(Document {
             editor,
-            path: PathBuf::from(path),
+            path: Some(PathBuf::from(path)),
         });
+        Ok(view)
+    }
+
+    /// 名前空間 URI を指定して空の NodeSet を新規作成し、編集対象にする。失敗時は現在のドキュメントを維持する
+    pub fn create(&self, namespace_uri: String) -> Result<EditorView, CommandError> {
+        let editor = NodeSetEditor::new(new_nodeset(&namespace_uri)?);
+        let view = EditorView::new(&editor, None);
+        *self.lock() = Some(Document { editor, path: None });
         Ok(view)
     }
 
@@ -93,7 +106,7 @@ impl AppState {
     /// 開いているファイルへ上書き保存する
     pub fn save(&self) -> Result<EditorView, CommandError> {
         self.with_document(|document| {
-            let path = document.path.clone();
+            let path = document.path.clone().ok_or(CommandError::NotSavedYet)?;
             Self::write(document, path)
         })
     }
@@ -110,7 +123,7 @@ impl AppState {
             path: path.to_string_lossy().into_owned(),
             message: err.to_string(),
         })?;
-        document.path = path;
+        document.path = Some(path);
         document.editor.mark_saved();
         Ok(EditorView::new(&document.editor, None))
     }
@@ -172,6 +185,15 @@ pub fn get_app_version() -> String {
 #[tauri::command(async)]
 pub fn open_nodeset(state: State<'_, AppState>, path: String) -> Result<EditorView, CommandError> {
     state.open(path)
+}
+
+/// 名前空間 URI を指定して空の NodeSet を新規作成する
+#[tauri::command]
+pub fn create_nodeset(
+    state: State<'_, AppState>,
+    namespace_uri: String,
+) -> Result<EditorView, CommandError> {
+    state.create(namespace_uri)
 }
 
 #[tauri::command]
@@ -413,6 +435,52 @@ mod tests {
         assert_eq!(node_count_in(&original), 2, "the original is untouched");
         assert_eq!(node_count_in(&copy), 4);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn creates_a_new_nodeset_without_a_file() {
+        let state = opened();
+        state.apply(add_object("1:Motor")).unwrap();
+
+        let view = state.create("urn:example:boiler".into()).unwrap();
+        assert!(view.overview.nodes.is_empty());
+        assert_eq!(view.overview.namespace_uris, ["urn:example:boiler"]);
+        assert!(!view.dirty);
+        assert!(!view.can_undo, "the new document has its own history");
+
+        let view = state.apply(add_object("1:Boiler")).unwrap();
+        assert!(view.dirty);
+        let err = state.save().unwrap_err();
+        assert!(matches!(err, CommandError::NotSavedYet));
+        assert_eq!(
+            err.to_string(),
+            "This NodeSet has not been saved yet. Choose where to save it"
+        );
+    }
+
+    #[test]
+    fn a_new_nodeset_is_saved_with_save_as() {
+        let dir = scratch_dir("new");
+        let path = dir.join("boiler.xml").to_string_lossy().into_owned();
+        let state = AppState::default();
+        state.create("urn:example:boiler".into()).unwrap();
+        state.apply(add_object("1:Boiler")).unwrap();
+
+        assert!(!state.save_as(path.clone()).unwrap().dirty);
+        assert_eq!(node_count_in(&path), 1);
+        state.apply(add_object("1:Burner")).unwrap();
+        state.save().unwrap();
+        assert_eq!(node_count_in(&path), 2, "later saves go to the chosen file");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn failed_creation_keeps_the_current_document() {
+        let state = opened();
+        state.apply(add_object("1:Motor")).unwrap();
+        let err = state.create("  ".into()).unwrap_err();
+        assert_eq!(err.to_string(), "The namespace URI is empty");
+        assert_eq!(state.undo().unwrap().overview.nodes.len(), 2);
     }
 
     #[test]

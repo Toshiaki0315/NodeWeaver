@@ -13,6 +13,11 @@ export async function openNodeSet(path: string): Promise<EditorView> {
   return invoke<EditorView>('open_nodeset', { path });
 }
 
+/** 名前空間 URI を指定して空の NodeSet を新規作成し、編集対象にする */
+export async function createNodeSet(namespaceUri: string): Promise<EditorView> {
+  return invoke<EditorView>('create_nodeset', { namespaceUri });
+}
+
 /** 編集コマンドを適用する */
 export async function applyEdit(edit: Edit): Promise<EditorView> {
   return invoke<EditorView>('apply_edit', { edit });

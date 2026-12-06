@@ -13,6 +13,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_app_version,
             commands::open_nodeset,
+            commands::create_nodeset,
             commands::apply_edit,
             commands::undo,
             commands::redo,

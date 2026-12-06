@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AddReferenceForm } from './components/AddReferenceForm';
+import { AddTopLevelNodeForm, type NewTopLevelNode } from './components/AddTopLevelNodeForm';
+import { NewNodeSetDialog } from './components/NewNodeSetDialog';
 import { NodeActions, type NewChild, type NodeAttributesUpdate } from './components/NodeActions';
 import { NodeDetails } from './components/NodeDetails';
 import { NodeTree } from './components/NodeTree';
@@ -8,6 +10,7 @@ import { nodeLabel } from './components/format';
 import {
   applyEdit,
   confirm,
+  createNodeSet,
   getReferenceGraph,
   onCloseRequested,
   openNodeSet,
@@ -24,8 +27,9 @@ import { LANGUAGES, type Language, type Messages } from './i18n/messages';
 import type { EditorView, Reference, ReferenceGraph, UANode } from './types/nodeset';
 
 interface OpenedFile {
-  path: string;
-  fileName: string;
+  /** 新規作成して一度も保存していなければ null */
+  path: string | null;
+  fileName: string | null;
   /** ファイルを開くたびに増え、ツリーの展開状態をリセットするキーに使う */
   revision: number;
 }
@@ -78,6 +82,10 @@ export function App() {
     setMenuLanguage(language).catch(() => {});
   }, [language]);
   const [detailsTab, setDetailsTab] = useState<DetailsTab>('attributes');
+  /** 新規作成ダイアログの状態（閉じていれば null） */
+  const [newDialog, setNewDialog] = useState<{ error?: string } | null>(null);
+  /** ファイル名（未保存の新規 NodeSet は「無題」） */
+  const fileLabel = file ? (file.fileName ?? t.untitled) : null;
   const [graphResult, setGraphResult] = useState<GraphResult | null>(null);
 
   const showView = useCallback(
@@ -110,7 +118,7 @@ export function App() {
   const handleOpen = async () => {
     let fileName: string | null = null;
     try {
-      if (file && view?.dirty && !(await confirm(t.discardDialog(file.fileName)))) {
+      if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
         return;
       }
       const path = await pickNodeSetFile();
@@ -138,6 +146,35 @@ export function App() {
     }
   };
 
+  const handleNew = async () => {
+    try {
+      if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
+        return;
+      }
+      setNewDialog({});
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** 新規作成する。失敗したらダイアログを開いたまま理由を表示する */
+  const handleCreate = async (namespaceUri: string) => {
+    try {
+      const next = await createNodeSet(namespaceUri);
+      setNewDialog(null);
+      setFile((previous) => ({
+        path: null,
+        fileName: null,
+        revision: (previous?.revision ?? 0) + 1,
+      }));
+      showView(next);
+      setSelectedNodeId(null);
+      setStatus((m) => m.created);
+    } catch (err) {
+      setNewDialog({ error: errorMessage(err) });
+    }
+  };
+
   const canUndo = view?.canUndo ?? false;
   const canRedo = view?.canRedo ?? false;
   const canSave = view?.dirty ?? false;
@@ -147,20 +184,22 @@ export function App() {
 
   /**
    * 保存する。内容は変わらないため View の版は進めず、編集フォームの入力途中の値を残す。
-   * 読み込み時に取り込めなかった内容がある場合は、失われることを確認してから保存する
+   * 読み込み時に取り込めなかった内容がある場合は、失われることを確認してから保存する。
+   * 一度も保存していない新規 NodeSet は、上書き保存でも保存先を尋ねる
    */
   const handleSave = useCallback(
     async (asNewFile: boolean) => {
       const droppedContent = view?.droppedContent ?? [];
+      const choosePath = asNewFile || !file?.path;
       try {
-        const path = asNewFile ? await pickSavePath(file?.path) : file?.path;
+        const path = choosePath ? await pickSavePath(file?.path ?? undefined) : file?.path;
         if (!path) {
           return;
         }
         if (droppedContent.length > 0 && !(await confirm(t.dataLossDialog(droppedContent)))) {
           return;
         }
-        const next = asNewFile ? await saveNodeSetAs(path) : await saveNodeSet();
+        const next = choosePath ? await saveNodeSetAs(path) : await saveNodeSet();
         const name = baseName(path);
         setView(next);
         setFile((previous) => previous && { ...previous, path, fileName: name });
@@ -179,8 +218,8 @@ export function App() {
     t,
   });
   useEffect(() => {
-    closeGuard.current = { unsavedFileName: canSave && file ? file.fileName : null, t };
-  }, [canSave, file, t]);
+    closeGuard.current = { unsavedFileName: canSave ? fileLabel : null, t };
+  }, [canSave, fileLabel, t]);
 
   useEffect(() => {
     let disposed = false;
@@ -281,6 +320,9 @@ export function App() {
       }),
     );
 
+  const handleAddTopLevel = ({ nodeClass, browseName }: NewTopLevelNode) =>
+    runEdit(() => applyEdit({ type: 'addTopLevelNode', nodeClass, browseName }));
+
   const handleAddReference = (node: UANode, reference: Reference) =>
     runEdit(() => applyEdit({ type: 'addReference', nodeId: node.nodeId, ...reference }));
 
@@ -298,6 +340,9 @@ export function App() {
     <div className="app">
       <header className="toolbar">
         <h1>NodeWeaver</h1>
+        <button type="button" onClick={handleNew}>
+          {t.newNodeSet}
+        </button>
         <button type="button" onClick={handleOpen}>
           {t.openNodeSet}
         </button>
@@ -315,7 +360,7 @@ export function App() {
         </button>
         {file && (
           <span className="file-name" data-testid="file-name">
-            {file.fileName}
+            {fileLabel}
             {canSave && (
               <span
                 className="dirty-indicator"
@@ -360,6 +405,11 @@ export function App() {
               tree={view.overview.tree}
               selectedIndex={selectedNode ? selectedIndex : null}
               onSelect={(index) => setSelectedNodeId(nodes[index].nodeId)}
+            />
+            <AddTopLevelNodeForm
+              key={`top:${viewVersion}`}
+              namespacePrefix={view.overview.namespaceUris.length > 0 ? '1:' : ''}
+              onAdd={handleAddTopLevel}
             />
           </nav>
           <section className="details-pane">
@@ -440,6 +490,14 @@ export function App() {
             ))}
           </ul>
         </section>
+      )}
+
+      {newDialog && (
+        <NewNodeSetDialog
+          error={newDialog.error}
+          onCreate={handleCreate}
+          onCancel={() => setNewDialog(null)}
+        />
       )}
     </div>
   );
