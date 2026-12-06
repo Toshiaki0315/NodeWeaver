@@ -86,6 +86,12 @@ describe('messages', () => {
       { code: 'duplicateReference', ...reference, message: '' },
       { code: 'referenceNotFound', ...reference, message: '' },
       { code: 'reservedNamespaceUri', uri: 'http://opcfoundation.org/UA/', message: '' },
+      { code: 'duplicateNamespaceUri', uri: 'urn:a', message: '' },
+      { code: 'namespaceInUse', index: '2', uri: 'urn:a', message: '' },
+      { code: 'emptyModelUri', message: '' },
+      { code: 'unknownModelUri', uri: 'urn:a', message: '' },
+      { code: 'duplicateModelUri', uri: 'urn:a', message: '' },
+      { code: 'invalidPublicationDate', value: 'soon', message: '' },
     ];
     const seen = new Set<string>();
     for (const error of errors) {

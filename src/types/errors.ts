@@ -21,6 +21,7 @@ export type CommandError = { message: string } & (
         | 'emptyNamespaceUri'
         | 'emptyArgumentName'
         | 'emptyFieldName'
+        | 'emptyModelUri'
         | 'enumStringsNeedSequentialValues';
     }
   | {
@@ -47,7 +48,11 @@ export type CommandError = { message: string } & (
       value: string;
     }
   | {
-      code: 'invalidNodeId' | 'invalidQualifiedName' | 'invalidArrayDimensions';
+      code:
+        | 'invalidNodeId'
+        | 'invalidQualifiedName'
+        | 'invalidArrayDimensions'
+        | 'invalidPublicationDate';
       value: string;
     }
   | { code: 'noTopLevelPlacement'; nodeClass: string }
@@ -60,7 +65,12 @@ export type CommandError = { message: string } & (
       referenceType: string;
       target: string;
     }
-  | { code: 'reservedNamespaceUri'; uri: string }
+  | {
+      code:
+        'reservedNamespaceUri' | 'duplicateNamespaceUri' | 'unknownModelUri' | 'duplicateModelUri';
+      uri: string;
+    }
+  | { code: 'namespaceInUse'; index: string; uri: string }
   | { code: 'duplicateArgumentName' | 'duplicateFieldName' | 'missingFieldValue'; name: string }
   | { code: 'duplicateFieldValue'; value: string }
   | { code: 'invalidDataType'; dataType: string }

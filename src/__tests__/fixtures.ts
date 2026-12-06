@@ -3,6 +3,7 @@ import type { EditorView, NodeSetOverview, ReferenceGraph } from '../types/nodes
 /** minimal_nodeset2.xml + 子を持つ 2 階層目を加えた Rust 出力相当のサンプル */
 export const sampleOverview: NodeSetOverview = {
   namespaceUris: ['http://example.com/NodeWeaver/Sample'],
+  models: [{ modelUri: 'http://example.com/NodeWeaver/Sample', version: '1.0.0' }],
   nodes: [
     {
       nodeClass: 'Object',

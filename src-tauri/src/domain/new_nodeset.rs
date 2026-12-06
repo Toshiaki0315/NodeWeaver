@@ -50,16 +50,19 @@ pub enum NewNodeSetError {
     ReservedNamespaceUri,
 }
 
+/// NodeSet が定義する名前空間の URI として使えるよう前後の空白を除く。空・基本モデルの URI は拒否する
+pub(super) fn normalize_namespace_uri(raw: &str) -> Result<&str, NewNodeSetError> {
+    match raw.trim() {
+        "" => Err(NewNodeSetError::EmptyNamespaceUri),
+        OPC_UA_NAMESPACE_URI => Err(NewNodeSetError::ReservedNamespaceUri),
+        uri => Ok(uri),
+    }
+}
+
 /// 名前空間 URI を 1 つ持つ空の NodeSet を作る。
 /// モデル表には基本モデルへの依存を、Alias には標準の参照型・データ型を入れておく
 pub fn new_nodeset(namespace_uri: &str) -> Result<NodeSet, NewNodeSetError> {
-    let uri = namespace_uri.trim();
-    if uri.is_empty() {
-        return Err(NewNodeSetError::EmptyNamespaceUri);
-    }
-    if uri == OPC_UA_NAMESPACE_URI {
-        return Err(NewNodeSetError::ReservedNamespaceUri);
-    }
+    let uri = normalize_namespace_uri(namespace_uri)?;
 
     let mut base_model = ModelTableEntry::new(OPC_UA_NAMESPACE_URI);
     base_model.version = Some(BASE_MODEL_VERSION.into());

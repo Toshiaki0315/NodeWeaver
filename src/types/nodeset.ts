@@ -64,6 +64,25 @@ export interface XmlExtras {
   elements?: string[];
 }
 
+/** Rust 側 `domain::RolePermission`（ロールごとの権限） */
+export interface RolePermission {
+  roleId: string;
+  permissions: number;
+}
+
+/** Rust 側 `domain::ModelTableEntry`（`Model` 要素、またはその `RequiredModel`） */
+export interface ModelTableEntry {
+  modelUri: string;
+  xmlSchemaUri?: string;
+  version?: string;
+  /** xs:dateTime の表記のまま */
+  publicationDate?: string;
+  modelVersion?: string;
+  rolePermissions?: RolePermission[];
+  requiredModels?: ModelTableEntry[];
+  extras?: XmlExtras;
+}
+
 /** Rust 側 `domain::DataTypeField`（構造体のフィールド、または列挙型・OptionSet の値） */
 export interface DataTypeField {
   name: string;
@@ -122,6 +141,7 @@ export type ValidationIssue = { message: string } & (
 
 export interface NodeSetOverview {
   namespaceUris: string[];
+  models: ModelTableEntry[];
   nodes: UANode[];
   tree: TreeItem[];
   issues: ValidationIssue[];
@@ -213,6 +233,7 @@ export type Edit =
       arguments: Argument[];
     }
   | { type: 'updateDataTypeDefinition'; nodeId: string; fields: DataTypeField[] }
+  | { type: 'updateModelInfo'; namespaceUris: string[]; models: ModelTableEntry[] }
   | { type: 'deleteNode'; nodeId: string }
   | ({ type: 'addReference' | 'deleteReference'; nodeId: string } & Reference);
 

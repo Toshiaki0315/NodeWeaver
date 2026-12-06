@@ -128,6 +128,7 @@ const emptyView: EditorView = {
   ...sampleView,
   overview: {
     namespaceUris: ['urn:example:boiler'],
+    models: [{ modelUri: 'urn:example:boiler', version: '1.0.0' }],
     nodes: [],
     tree: [],
     issues: [],
@@ -303,6 +304,64 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'ns=1;i=1003 has no type definition' }));
     expect(screen.getByRole('treeitem', { name: 'Unit' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  describe('model info', () => {
+    it('edits the namespaces and models in a dialog', async () => {
+      renderInEnglish(<App />);
+      expect(screen.getByRole('button', { name: 'Model info…' })).toBeDisabled();
+      await openFile();
+      applyMock.mockResolvedValueOnce({ ...sampleView, dirty: true, canUndo: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Model info…' }));
+      const dialog = screen.getByRole('dialog', { name: 'Model info' });
+      expect(within(dialog).getByLabelText('Namespace 1')).toHaveValue(
+        'http://example.com/NodeWeaver/Sample',
+      );
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add namespace' }));
+      fireEvent.change(within(dialog).getByLabelText('Namespace 2'), {
+        target: { value: 'urn:di' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'updateModelInfo',
+        namespaceUris: ['http://example.com/NodeWeaver/Sample', 'urn:di'],
+        models: [
+          {
+            modelUri: 'http://example.com/NodeWeaver/Sample',
+            version: '1.0.0',
+            publicationDate: undefined,
+            requiredModels: [],
+          },
+        ],
+      });
+      expect(screen.getByLabelText('Unsaved changes')).toBeInTheDocument();
+    });
+
+    it('keeps the dialog open and shows why the change failed', async () => {
+      renderInJapanese(<App />);
+      pickMock.mockResolvedValueOnce('/models/model.xml');
+      openMock.mockResolvedValueOnce(sampleView);
+      fireEvent.click(screen.getByRole('button', { name: 'NodeSet を開く…' }));
+      await screen.findByRole('tree', { name: 'ノード' });
+      applyMock.mockRejectedValueOnce({
+        code: 'namespaceInUse',
+        index: '1',
+        uri: 'http://example.com/NodeWeaver/Sample',
+        message: 'Namespace 1 is still in use and cannot be removed',
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'モデル情報…' }));
+      const dialog = screen.getByRole('dialog', { name: 'モデル情報' });
+      fireEvent.click(within(dialog).getByRole('button', { name: '名前空間 1 を削除' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: '適用' }));
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        '名前空間 1（http://example.com/NodeWeaver/Sample）はまだ使われているので削除できません',
+      );
+      fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   it('hides the issue panel when there are no issues', async () => {
