@@ -106,6 +106,13 @@ impl AppState {
         })
     }
 
+    /// 開いているドキュメントに保存していない変更があるか（何も開いていなければ false）
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.lock()
+            .as_ref()
+            .is_some_and(|document| document.editor.is_dirty())
+    }
+
     /// 編集中にパニックしても状態自体は一貫しているため、ポイズンは無視して使い続ける
     fn lock(&self) -> MutexGuard<'_, Option<Document>> {
         self.document.lock().unwrap_or_else(PoisonError::into_inner)
@@ -316,6 +323,24 @@ mod tests {
         let view = state.redo().unwrap();
         assert_eq!(view.overview.nodes.len(), 3);
         assert!(!view.can_redo);
+    }
+
+    #[test]
+    fn reports_unsaved_changes_of_the_open_document() {
+        assert!(
+            !AppState::default().has_unsaved_changes(),
+            "nothing is open, so nothing can be lost"
+        );
+
+        let state = opened();
+        assert!(!state.has_unsaved_changes());
+        state.apply(add_object("1:Motor")).unwrap();
+        assert!(state.has_unsaved_changes());
+        state.undo().unwrap();
+        assert!(
+            !state.has_unsaved_changes(),
+            "undoing back to the saved state is clean"
+        );
     }
 
     #[test]
