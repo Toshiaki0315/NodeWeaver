@@ -153,6 +153,16 @@ impl Element {
         }
     }
 
+    /// 値を変換する。失敗したら、どの要素のどの属性の値かが分かるエラーにする
+    fn convert<T, E>(
+        &self,
+        attribute: &str,
+        raw: &str,
+        parse: impl FnOnce(&str) -> Result<T, E>,
+    ) -> Result<T, XmlError> {
+        parse(raw).map_err(|_| self.invalid(attribute, raw))
+    }
+
     fn parsed<T: FromStr>(&self, attribute: &str, default: T) -> Result<T, XmlError> {
         Ok(self.parsed_optional(attribute)?.unwrap_or(default))
     }
@@ -450,7 +460,7 @@ impl Parser<'_> {
             let reference_type = child.required("ReferenceType")?.to_string();
             let is_forward = child.boolean("IsForward", defaults::IS_FORWARD)?;
             let raw_target = p.read_text(&child)?;
-            let target = p.set.resolve_node_id(&raw_target)?;
+            let target = child.convert("target", &raw_target, |raw| p.set.resolve_node_id(raw))?;
             references.push(Reference {
                 reference_type,
                 is_forward,
@@ -529,7 +539,8 @@ impl Parser<'_> {
         Ok(field)
     }
 
-    /// 空文字列を省略と同じに扱う NodeId 属性（Alias 名も解決する）
+    /// 空文字列を省略と同じに扱う NodeId 属性（Alias 名も解決する）。
+    /// UA-Nodeset の一部（AML など）は親のないノードに `ParentNodeId=""` を書いている
     fn optional_node_id(
         &self,
         element: &Element,
@@ -538,18 +549,19 @@ impl Parser<'_> {
         element
             .optional(attribute)
             .filter(|raw| !raw.trim().is_empty())
-            .map(|raw| self.set.resolve_node_id(raw))
+            .map(|raw| element.convert(attribute, raw, |raw| self.set.resolve_node_id(raw)))
             .transpose()
-            .map_err(XmlError::from)
     }
 
     fn read_node(&mut self, class: NodeClass, element: &Element) -> Result<UANode, XmlError> {
-        let node_id = NodeId::parse(element.required("NodeId")?)?;
-        let browse_name = QualifiedName::parse(element.required("BrowseName")?)?;
-        let parent_node_id = element
-            .optional("ParentNodeId")
-            .map(|raw| self.set.resolve_node_id(raw))
-            .transpose()?;
+        let node_id = element.convert("NodeId", element.required("NodeId")?, NodeId::parse)?;
+        let browse_name = element.convert(
+            "BrowseName",
+            element.required("BrowseName")?,
+            QualifiedName::parse,
+        )?;
+        // 空の ParentNodeId は「親なし」とみなす
+        let parent_node_id = self.optional_node_id(element, "ParentNodeId")?;
 
         let mut base = NodeBase::new(node_id, browse_name);
         base.symbolic_name = element.optional_string("SymbolicName");
@@ -667,8 +679,7 @@ impl Parser<'_> {
 mod tests {
     use super::*;
     use crate::domain::{
-        DataTypeDefinition, DataTypeField, DomainError, ModelTableEntry, ReleaseStatus,
-        RolePermission,
+        DataTypeDefinition, DataTypeField, ModelTableEntry, ReleaseStatus, RolePermission,
     };
 
     const MINIMAL: &str = include_str!("../../tests/fixtures/minimal_nodeset2.xml");
@@ -1289,11 +1300,15 @@ mod tests {
             ),
             (
                 wrap(r#"<UAObject NodeId="bad" BrowseName="1:A"/>"#),
-                DomainError::InvalidNodeId("bad".into()).into(),
+                invalid("UAObject", "NodeId", "bad"),
             ),
             (
                 wrap(r#"<UAObject NodeId="i=1" BrowseName="1:"/>"#),
-                DomainError::InvalidQualifiedName("1:".into()).into(),
+                invalid("UAObject", "BrowseName", "1:"),
+            ),
+            (
+                wrap(r#"<UAMethod NodeId="i=1" BrowseName="A" ParentNodeId="bad"/>"#),
+                invalid("UAMethod", "ParentNodeId", "bad"),
             ),
             (
                 wrap(r#"<UAVariable NodeId="i=1" BrowseName="A" ValueRank="abc"/>"#),
@@ -1313,7 +1328,7 @@ mod tests {
                 wrap(
                     r#"<UAObject NodeId="i=1" BrowseName="A"><References><Reference ReferenceType="Organizes">NoSuchAlias</Reference></References></UAObject>"#,
                 ),
-                DomainError::InvalidNodeId("NoSuchAlias".into()).into(),
+                invalid("Reference", "target", "NoSuchAlias"),
             ),
             (
                 wrap(r#"<Aliases><Alias>i=1</Alias></Aliases>"#),
@@ -1333,7 +1348,7 @@ mod tests {
             ),
             (
                 wrap(r#"<UAMethod NodeId="i=1" BrowseName="A" MethodDeclarationId="Nope"/>"#),
-                DomainError::InvalidNodeId("Nope".into()).into(),
+                invalid("UAMethod", "MethodDeclarationId", "Nope"),
             ),
             (
                 wrap(r#"<Models><Model Version="1"/></Models>"#),
@@ -1381,6 +1396,39 @@ mod tests {
         for (xml, expected) in cases {
             assert_eq!(read_nodeset(&xml), Err(expected), "xml: {xml}");
         }
+    }
+
+    #[test]
+    fn treats_an_empty_parent_node_id_as_no_parent() {
+        // UA-Nodeset の一部（AML など）は親のないノードに ParentNodeId="" を書いている
+        let xml = wrap(
+            r#"<UAObject NodeId="ns=1;i=1" BrowseName="1:A" ParentNodeId=""/>
+  <UAVariable NodeId="ns=1;i=2" BrowseName="1:B" ParentNodeId="  "/>"#,
+        );
+        let (set, report) = read_nodeset_with_report(&xml).unwrap();
+        let parents: Vec<_> = set
+            .nodes
+            .iter()
+            .map(|node| match node {
+                UANode::Object(object) => object.parent_node_id.clone(),
+                UANode::Variable(variable) => variable.parent_node_id.clone(),
+                other => panic!("unexpected node {other:?}"),
+            })
+            .collect();
+        assert_eq!(parents, vec![None, None]);
+        assert!(report.dropped.is_empty(), "{:?}", report.dropped);
+    }
+
+    #[test]
+    fn invalid_values_name_the_element_and_attribute() {
+        let err = read_nodeset(&wrap(
+            r#"<UAObject NodeId="ns=1;i=1" BrowseName="1:A" ParentNodeId="ns=x;i=1"/>"#,
+        ))
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "<UAObject> has invalid ParentNodeId: ns=x;i=1"
+        );
     }
 
     #[test]
