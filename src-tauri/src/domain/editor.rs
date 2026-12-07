@@ -1,6 +1,6 @@
 //! NodeSet の編集操作（ノードの追加・更新・削除）と Undo / Redo
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -13,6 +13,7 @@ use super::instantiate::instantiate;
 use super::method_arguments::{update_method_arguments, ArgumentDirection};
 use super::model_info::update_model_info;
 use super::references::{ReferenceLibrary, ReferenceView};
+use super::renumber::{change_node_ids, renumber_nodes};
 use super::subtree::{duplicate_node, duplicate_nodes, move_node, move_nodes, move_nodes_into};
 use super::value::type_layout;
 use super::{
@@ -155,6 +156,16 @@ pub enum Edit {
         node_ids: Vec<NodeId>,
         parent: NodeId,
     },
+    /// ノードの NodeId を変え、そのノードを指す参照・ParentNodeId・DataType・Alias なども書き換える
+    ChangeNodeId {
+        node_id: NodeId,
+        new_node_id: NodeId,
+    },
+    /// 複数のノードを子孫ごと、`first`（数値の NodeId）から順に番号を振り直す
+    RenumberNodes {
+        node_ids: Vec<NodeId>,
+        first: NodeId,
+    },
     /// `node_id` のノードに参照を記録する
     AddReference {
         node_id: NodeId,
@@ -267,6 +278,12 @@ pub enum EditError {
     DuplicateModelUri(String),
     #[error("{0} is not a date and time such as 2026-07-30T00:00:00Z")]
     InvalidPublicationDate(String),
+    #[error("NodeId {0} is not in a namespace of the model")]
+    NodeIdOutsideModel(NodeId),
+    #[error("Renumbering starts from a numeric NodeId such as ns=1;i=1000, not {0}")]
+    NotNumericNodeId(NodeId),
+    #[error("There are not enough free numbers after {0}")]
+    NoFreeNumbers(NodeId),
 }
 
 /// 編集中の NodeSet と操作履歴
@@ -526,6 +543,15 @@ fn apply_edit(
             move_nodes_into(set, &node_ids, &parent)?;
             Ok(node_ids.into_iter().next())
         }
+        Edit::ChangeNodeId {
+            node_id,
+            new_node_id,
+        } => {
+            let changes = HashMap::from([(node_id, new_node_id.clone())]);
+            change_node_ids(set, &changes)?;
+            Ok(Some(new_node_id))
+        }
+        Edit::RenumberNodes { node_ids, first } => renumber_nodes(set, &node_ids, &first).map(Some),
         Edit::AddReference {
             node_id,
             reference_type,
@@ -1435,6 +1461,39 @@ mod tests {
                 parent: objects
             }),
             Err(EditError::EmptySelection)
+        );
+    }
+
+    #[test]
+    fn changes_and_renumbers_node_ids_as_one_step_each() {
+        let mut editor = editor();
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "changeNodeId", "nodeId": "ns=1;i=1001", "newNodeId": "ns=1;s=Device"
+        }))
+        .unwrap();
+        let device_by_name = NodeId::parse("ns=1;s=Device").unwrap();
+        assert_eq!(editor.apply(edit), Ok(Some(device_by_name.clone())));
+        assert_eq!(
+            find(&editor, &temperature()).base().references[0].target,
+            device_by_name
+        );
+        editor.undo().unwrap();
+        assert!(editor.set().find_node(&device()).is_some());
+
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "renumberNodes", "nodeIds": ["ns=1;i=1001"], "first": "ns=1;i=5000"
+        }))
+        .unwrap();
+        assert_eq!(editor.apply(edit), Ok(Some(NodeId::numeric(1, 5000))));
+        assert!(editor.set().find_node(&NodeId::numeric(1, 5001)).is_some());
+        editor.undo().unwrap();
+        assert!(editor.set().find_node(&temperature()).is_some());
+        assert_eq!(
+            editor.apply(Edit::ChangeNodeId {
+                node_id: device(),
+                new_node_id: temperature()
+            }),
+            Err(EditError::DuplicateNodeId(temperature()))
         );
     }
 

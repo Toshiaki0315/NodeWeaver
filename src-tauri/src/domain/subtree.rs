@@ -344,6 +344,29 @@ impl Hierarchy {
         result
     }
 
+    /// `root` とその子孫。親のすぐ後にその子孫が続く順（深さ優先、子は見つかった順）
+    pub(super) fn depth_first(&self, root: &NodeId) -> Vec<NodeId> {
+        let mut result = Vec::new();
+        let mut seen = HashSet::new();
+        let mut stack = vec![root.clone()];
+        while let Some(current) = stack.pop() {
+            if !seen.insert(current.clone()) {
+                continue;
+            }
+            if let Some(children) = self.children.get(&current) {
+                stack.extend(
+                    children
+                        .iter()
+                        .rev()
+                        .filter(|c| !seen.contains(*c))
+                        .cloned(),
+                );
+            }
+            result.push(current);
+        }
+        result
+    }
+
     /// `node` の兄弟（親を共有するノード、親が無ければ親の無いノード）が使っていない複製用の名前
     fn free_sibling_name(&self, set: &NodeSet, node: &UANode) -> QualifiedName {
         let empty = HashSet::new();

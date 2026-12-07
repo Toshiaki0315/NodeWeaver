@@ -114,6 +114,17 @@ const en = {
   moveNodes: (count: number) => `Move ${count} nodes to another parent`,
   cannotMoveSelection: 'Only Objects, Variables and Methods can be moved together',
   move: 'Move',
+  changeNodeIdTitle: 'Change NodeId',
+  newNodeId: 'New NodeId',
+  changeNodeIdHelp:
+    'References, ParentNodeId, DataType, aliases and NodeIds inside values that point to this node follow the change.',
+  change: 'Change',
+  renumberTitle: (count: number) =>
+    count === 1 ? 'Renumber with children' : `Renumber ${count} nodes with children`,
+  firstNodeId: 'First NodeId',
+  renumberHelp:
+    'Numbers go up from the first NodeId, parents before their children. Numbers that other nodes use are skipped.',
+  renumber: 'Renumber',
   addReference: 'Add reference',
   newNodeSet: 'New…',
   newNodeSetTitle: 'New NodeSet',
@@ -204,6 +215,12 @@ const en = {
         return `${error.nodeId} cannot be moved under itself or one of its children`;
       case 'cannotPasteInto':
         return `Nodes cannot be pasted under ${error.nodeId}`;
+      case 'nodeIdOutsideModel':
+        return `NodeId ${error.nodeId} is not in a namespace of the model`;
+      case 'notNumericNodeId':
+        return `Renumbering starts from a numeric NodeId such as ns=1;i=1000, not ${error.nodeId}`;
+      case 'noFreeNumbers':
+        return `There are not enough free numbers after ${error.nodeId}`;
       case 'menuFailed':
         return `Failed to update the menu: ${error.detail}`;
       case 'malformedXml':
@@ -445,6 +462,7 @@ const en = {
         '“Add child” creates a child. Choosing a type creates an instance of it with its instance declarations.',
         'The form under the tree adds top-level nodes, such as types and objects under Objects.',
         '“Add reference” adds a reference, and “Remove” in the reference list removes one.',
+        '“Change NodeId” gives a node another NodeId, and everything that points to it follows. “Renumber with children” numbers the selected nodes and their children from a NodeId you choose.',
         'The Graph tab draws the references of the selected node.',
       ],
     },
@@ -606,6 +624,17 @@ const ja: Messages = {
   moveNodes: (count) => `${count} 件のノードを別の親へ移動`,
   cannotMoveSelection: 'まとめて移動できるのは Object・Variable・Method だけです',
   move: '移動',
+  changeNodeIdTitle: 'NodeId の変更',
+  newNodeId: '新しい NodeId',
+  changeNodeIdHelp:
+    'このノードを指す参照・ParentNodeId・DataType・Alias・値の中の NodeId も書き換えます。',
+  change: '変更',
+  renumberTitle: (count) =>
+    count === 1 ? '子孫ごと番号を振り直す' : `${count} 件のノードを子孫ごと振り直す`,
+  firstNodeId: '最初の NodeId',
+  renumberHelp:
+    '最初の NodeId から、親・子の順に番号を振ります。ほかのノードが使っている番号は飛ばします。',
+  renumber: '振り直す',
   addReference: '参照を追加',
   newNodeSet: '新規作成…',
   newNodeSetTitle: '新しい NodeSet',
@@ -695,6 +724,12 @@ const ja: Messages = {
         return `${error.nodeId} を自分自身やその子孫の下へは移動できません`;
       case 'cannotPasteInto':
         return `${error.nodeId} の下にはノードを貼り付けられません`;
+      case 'nodeIdOutsideModel':
+        return `NodeId ${error.nodeId} はモデルの名前空間にありません`;
+      case 'notNumericNodeId':
+        return `番号の振り直しは ns=1;i=1000 のような数値の NodeId から始めます（${error.nodeId} は数値ではありません）`;
+      case 'noFreeNumbers':
+        return `${error.nodeId} 以降に空いている番号が足りません`;
       case 'menuFailed':
         return `メニューを更新できませんでした: ${error.detail}`;
       case 'malformedXml':
@@ -929,6 +964,7 @@ const ja: Messages = {
         '「子ノードを追加」で子を作ります。型を選ぶと、インスタンス宣言ごとその型のインスタンスを作ります。',
         'ツリーの下のフォームで、型や Objects の下のオブジェクトなど最上位のノードを追加します。',
         '「参照を追加」で参照を加え、参照の一覧の「削除」で取り除きます。',
+        '「NodeId の変更」でノードの NodeId を変えると、そのノードを指すものも書き換わります。「子孫ごと番号を振り直す」で、選んだノードと子孫に指定した NodeId から番号を振ります。',
         '「グラフ」タブで、選んだノードの参照関係を図で見られます。',
       ],
     },

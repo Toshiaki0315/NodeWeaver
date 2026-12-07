@@ -20,6 +20,7 @@ pub mod nodeset;
 pub mod overview;
 pub mod property;
 pub mod references;
+pub mod renumber;
 pub mod subtree;
 pub mod validation;
 pub mod value;

@@ -853,7 +853,81 @@ describe('App', () => {
     });
   });
 
+  it('changes and renumbers NodeIds, then shows the node under its new NodeId', async () => {
+    renderInEnglish(<App />);
+    await openFile();
+    select('Reset');
+
+    applyMock.mockResolvedValueOnce({
+      ...sampleView,
+      canUndo: true,
+      dirty: true,
+      focusNodeId: 'ns=1;i=1001',
+    });
+    const change = screen.getByRole('form', { name: 'Change NodeId' });
+    fireEvent.change(within(change).getByLabelText('New NodeId'), {
+      target: { value: 'ns=1;s=Reset' },
+    });
+    fireEvent.click(within(change).getByRole('button', { name: 'Change' }));
+    await screen.findByLabelText('Unsaved changes');
+    expect(applyMock).toHaveBeenLastCalledWith({
+      type: 'changeNodeId',
+      nodeId: 'ns=1;i=2000',
+      newNodeId: 'ns=1;s=Reset',
+    });
+    // 編集で注目するノード（新しい NodeId のノード）を選ぶ
+    expect(screen.getByRole('form', { name: 'Change NodeId' })).toBeInTheDocument();
+    expect(screen.getByLabelText('New NodeId')).toHaveValue('ns=1;i=1001');
+
+    applyMock.mockRejectedValueOnce({
+      code: 'notNumericNodeId',
+      nodeId: 'ns=1;s=A',
+      message: '',
+    });
+    const renumber = screen.getByRole('form', { name: 'Renumber with children' });
+    fireEvent.change(within(renumber).getByLabelText('First NodeId'), {
+      target: { value: 'ns=1;s=A' },
+    });
+    fireEvent.click(within(renumber).getByRole('button', { name: 'Renumber' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Renumbering starts from a numeric NodeId such as ns=1;i=1000, not ns=1;s=A',
+    );
+    expect(applyMock).toHaveBeenLastCalledWith({
+      type: 'renumberNodes',
+      nodeIds: ['ns=1;i=1001'],
+      first: 'ns=1;s=A',
+    });
+  });
+
   describe('multiple selection', () => {
+    it('renumbers several nodes at once and selects the first one', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      select('SampleDevice');
+      fireEvent.click(screen.getByRole('button', { name: 'Select Reset' }), { metaKey: true });
+
+      applyMock.mockResolvedValueOnce({
+        ...sampleView,
+        canUndo: true,
+        dirty: true,
+        focusNodeId: 'ns=1;i=2000',
+      });
+      const form = screen.getByRole('form', { name: 'Renumber 2 nodes with children' });
+      fireEvent.change(within(form).getByLabelText('First NodeId'), {
+        target: { value: 'ns=1;i=5000' },
+      });
+      fireEvent.click(within(form).getByRole('button', { name: 'Renumber' }));
+      await screen.findByLabelText('Unsaved changes');
+      expect(applyMock).toHaveBeenLastCalledWith({
+        type: 'renumberNodes',
+        nodeIds: ['ns=1;i=1001', 'ns=1;i=2000'],
+        first: 'ns=1;i=5000',
+      });
+      // 番号が変わるので、選択は最初のノードだけにする
+      expect(screen.queryByRole('heading', { name: '2 nodes selected' })).toBeNull();
+      expect(screen.getByLabelText('New NodeId')).toHaveValue('ns=1;i=2000');
+    });
+
     function addToSelection(name: string) {
       fireEvent.click(screen.getByRole('button', { name: `Select ${name}` }), { metaKey: true });
     }

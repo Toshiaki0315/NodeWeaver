@@ -469,6 +469,13 @@ button {
   font-size: 13px;
 }
 
+/* フォームの説明文は 2 列にまたがって置き、列の幅は広げない */
+.node-actions form .dialog-help {
+  grid-column: 1 / -1;
+  width: 0;
+  min-width: 100%;
+}
+
 .node-actions label,
 .add-reference label,
 .variable-attributes label {
