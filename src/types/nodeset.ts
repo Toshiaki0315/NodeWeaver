@@ -446,6 +446,8 @@ export interface ParentLink {
 export type CsvProblem =
   | { kind: 'unknownNodeClass' | 'invalidBrowseName' | 'invalidNodeId'; value: string }
   | { kind: 'invalidParent' | 'invalidTypeDefinition'; value: string }
+  | { kind: 'ambiguousParent' | 'invalidModellingRule'; value: string }
+  | { kind: 'modellingRuleOnType' }
   | { kind: 'duplicateNodeId' | 'parentNotFound'; nodeId: string }
   | { kind: 'emptyBrowseName' | 'needsParent' }
   | { kind: 'parentHasProblems'; line: number };
@@ -460,6 +462,8 @@ export interface CsvRow {
   browseName: string;
   /** 親（型なら上位の型） */
   parent?: string;
+  /** 付ける ModellingRule（型の子と、その子孫には、指定が無ければ Mandatory） */
+  modellingRule?: ModellingRule;
   problems: CsvProblem[];
 }
 

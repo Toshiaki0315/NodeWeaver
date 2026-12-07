@@ -379,7 +379,7 @@ const en = {
   exported: (fileName: string) => `Exported to ${fileName}`,
   csvNodesTitle: 'Add nodes from CSV',
   csvNodesHelp:
-    'Each row of the CSV makes one node. Use the columns of an exported table: NodeClass and BrowseName are required; NodeId, DisplayName, Parent, ReferenceType, TypeDefinition, DataType and Description are optional.',
+    'Each row of the CSV makes one node. Use the columns of an exported table: NodeClass and BrowseName are required; NodeId, DisplayName, Parent, ReferenceType, TypeDefinition, DataType, Description and ModellingRule are optional. Parent may also be the BrowseName of another row, so an ObjectType can be made with its children; NodeClass Property makes a Variable of PropertyType. Children of types get the Mandatory ModellingRule unless the row says otherwise (None for no rule).',
   csvSummary: (adding: number, skipped: number) =>
     `${adding === 0 ? 'No nodes' : adding === 1 ? '1 node' : `${adding} nodes`} will be added.` +
     (skipped > 0
@@ -421,7 +421,13 @@ const en = {
       case 'duplicateNodeId':
         return `NodeId ${problem.nodeId} is already used`;
       case 'invalidParent':
-        return `Parent ${problem.value} is not a NodeId`;
+        return `Parent ${problem.value} is neither a NodeId nor the BrowseName of a row`;
+      case 'ambiguousParent':
+        return `More than one row has the BrowseName ${problem.value}, so the parent is unclear`;
+      case 'invalidModellingRule':
+        return `Unknown ModellingRule ${problem.value}`;
+      case 'modellingRuleOnType':
+        return 'Types cannot have a ModellingRule';
       case 'parentNotFound':
         return `Parent ${problem.nodeId} was not found`;
       case 'needsParent':
@@ -523,7 +529,7 @@ const en = {
         '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app.',
         'The “Type hierarchy” tab above the tree shows the types of the NodeSet under their supertypes. The details of a type list the members it inherits from its supertypes and Interfaces, and which type each comes from.',
         'In the File menu, “Import nodes…” copies nodes with their children from another NodeSet.',
-        '“Export…” writes a table of the nodes as CSV or Markdown, or the chosen nodes with the nodes they depend on as a new NodeSet2 XML, and “Add from CSV…” creates nodes from the rows of a CSV file.',
+        '“Export…” writes a table of the nodes as CSV or Markdown, or the chosen nodes with the nodes they depend on as a new NodeSet2 XML, and “Add from CSV…” creates nodes from the rows of a CSV file, including ObjectTypes with their Properties, Variables and Methods.',
         '“Compare…” lists the differences between the open NodeSet and another file.',
         '“Model info…” in the Model menu edits the namespace URIs and the model table.',
       ],
@@ -927,7 +933,7 @@ const ja: Messages = {
   exported: (fileName) => `${fileName} に書き出しました`,
   csvNodesTitle: 'CSV からノードを追加',
   csvNodesHelp:
-    'CSV の 1 行から 1 つのノードを作ります。書き出した表と同じ列を使います（NodeClass と BrowseName は必須、NodeId・DisplayName・Parent・ReferenceType・TypeDefinition・DataType・Description は省略できます）。',
+    'CSV の 1 行から 1 つのノードを作ります。書き出した表と同じ列を使います（NodeClass と BrowseName は必須、NodeId・DisplayName・Parent・ReferenceType・TypeDefinition・DataType・Description・ModellingRule は省略できます）。Parent には別の行の BrowseName も書けるので、ObjectType を子ノードごと作れます。NodeClass を Property にすると PropertyType の Variable を作ります。型の子には、行で指定しなければ ModellingRule の Mandatory を付けます（付けないときは None）。',
   csvSummary: (adding, skipped) =>
     `${adding} 件のノードを追加します。` +
     (skipped > 0 ? `${skipped} 行は問題があるため追加しません。` : ''),
@@ -967,7 +973,13 @@ const ja: Messages = {
       case 'duplicateNodeId':
         return `NodeId ${problem.nodeId} はすでに使われています`;
       case 'invalidParent':
-        return `親 ${problem.value} は NodeId ではありません`;
+        return `親 ${problem.value} は NodeId でも、行の BrowseName でもありません`;
+      case 'ambiguousParent':
+        return `BrowseName が ${problem.value} の行が複数あり、親を決められません`;
+      case 'invalidModellingRule':
+        return `ModellingRule ${problem.value} はありません`;
+      case 'modellingRuleOnType':
+        return '型には ModellingRule を付けられません';
       case 'parentNotFound':
         return `親 ${problem.nodeId} が見つかりません`;
       case 'needsParent':
@@ -1066,7 +1078,7 @@ const ja: Messages = {
         '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。',
         'ツリーの上の「型階層」タブで、NodeSet の型を上位の型の下に並べて表示します。型の詳細には、上位の型や Interface から継承した子ノードと、その継承元を表示します。',
         '「ファイル」メニューの「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
-        '「書き出し…」でノードの一覧を CSV・Markdown の表に、または選んだノードと依存するノードを新しい NodeSet2 XML に書き出し、「CSV から追加…」で CSV の行からノードをまとめて作ります。',
+        '「書き出し…」でノードの一覧を CSV・Markdown の表に、または選んだノードと依存するノードを新しい NodeSet2 XML に書き出し、「CSV から追加…」で CSV の行からノードをまとめて作ります（ObjectType も、その Property・Variable・Method ごと作れます）。',
         '「比較…」で、開いている NodeSet と別のファイルの違いを一覧します。',
         '「モデル」メニューの「モデル情報…」で、名前空間 URI とモデル表を編集します。',
       ],
