@@ -212,13 +212,13 @@ pub(super) fn move_nodes(
     Ok(())
 }
 
-fn is_child_reference(set: &NodeSet, reference_type: &str) -> bool {
+pub(super) fn is_child_reference(set: &NodeSet, reference_type: &str) -> bool {
     is_hierarchical_reference_type(set, reference_type)
         && !same_reference_type(set, reference_type, HAS_SUBTYPE)
 }
 
 /// NodeSet の親子関係（どちらのノードに記録された階層参照も数える）
-struct Hierarchy {
+pub(super) struct Hierarchy {
     /// 親 → 子（HasSubtype を除く）
     children: HashMap<NodeId, Vec<NodeId>>,
     /// 子 → 親（HasSubtype を含む。兄弟の判定用）
@@ -226,7 +226,7 @@ struct Hierarchy {
 }
 
 impl Hierarchy {
-    fn new(set: &NodeSet) -> Self {
+    pub(super) fn new(set: &NodeSet) -> Self {
         let mut children: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
         let mut parents: HashMap<NodeId, HashSet<NodeId>> = HashMap::new();
         for node in &set.nodes {
@@ -255,7 +255,7 @@ impl Hierarchy {
     }
 
     /// `root` とその子孫（NodeSet 内のもの）。`root` が先頭で、親は子より前に来る
-    fn subtree(&self, root: &NodeId) -> Vec<NodeId> {
+    pub(super) fn subtree(&self, root: &NodeId) -> Vec<NodeId> {
         let mut result = vec![root.clone()];
         let mut seen: HashSet<NodeId> = result.iter().cloned().collect();
         let mut next = 0;
@@ -300,12 +300,12 @@ impl Hierarchy {
 }
 
 /// 名前空間ごとに、まだ使われていない数値の NodeId を順に割り当てる
-struct NodeIdAllocator {
+pub(super) struct NodeIdAllocator {
     last: HashMap<u16, u32>,
 }
 
 impl NodeIdAllocator {
-    fn new(set: &NodeSet) -> Self {
+    pub(super) fn new(set: &NodeSet) -> Self {
         let mut last: HashMap<u16, u32> = HashMap::new();
         for node in &set.nodes {
             if let NodeId {
@@ -320,7 +320,7 @@ impl NodeIdAllocator {
         Self { last }
     }
 
-    fn next(&mut self, namespace_index: u16) -> NodeId {
+    pub(super) fn next(&mut self, namespace_index: u16) -> NodeId {
         let value = self.last.entry(namespace_index).or_default();
         *value += 1;
         NodeId::numeric(namespace_index, *value)

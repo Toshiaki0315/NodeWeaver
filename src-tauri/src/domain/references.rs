@@ -247,7 +247,7 @@ fn node_index(set: &NodeSet) -> HashMap<NodeId, usize> {
 }
 
 /// NodeSet が定義する名前空間の URI（最初のモデル、無ければ最初の名前空間、それも無ければ基本モデル）
-fn defining_namespace(set: &NodeSet) -> String {
+pub(super) fn defining_namespace(set: &NodeSet) -> String {
     set.models
         .first()
         .map(|model| model.model_uri.clone())

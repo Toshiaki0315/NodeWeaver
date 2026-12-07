@@ -1,0 +1,73 @@
+import { fireEvent, screen, within } from '@testing-library/react';
+import { renderInEnglish, renderInJapanese } from './i18n';
+import { describe, it, expect, vi } from 'vitest';
+import { ExportDialog } from '../components/ExportDialog';
+
+function renderDialog(selectedCount: number, error?: string) {
+  const onExport = vi.fn();
+  const onClose = vi.fn();
+  renderInEnglish(
+    <ExportDialog
+      selectedCount={selectedCount}
+      error={error}
+      onExport={onExport}
+      onClose={onClose}
+    />,
+  );
+  return { dialog: screen.getByRole('dialog', { name: 'Export nodes' }), onExport, onClose };
+}
+
+describe('ExportDialog', () => {
+  it('exports the selected nodes as CSV by default', () => {
+    const { dialog, onExport } = renderDialog(2);
+    expect(
+      within(dialog).getByRole('radio', { name: 'Selected nodes and their descendants (2)' }),
+    ).toBeChecked();
+    expect(within(dialog).getByRole('radio', { name: 'CSV' })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+    expect(onExport).toHaveBeenCalledWith('selected', 'csv');
+  });
+
+  it('exports every node when nothing is selected', () => {
+    const { dialog, onExport } = renderDialog(0);
+    expect(
+      within(dialog).getByRole('radio', { name: 'Selected nodes and their descendants (0)' }),
+    ).toBeDisabled();
+    expect(within(dialog).getByRole('radio', { name: 'All nodes' })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Markdown' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+    expect(onExport).toHaveBeenCalledWith('all', 'markdown');
+  });
+
+  it('can switch between the selected nodes and all nodes', () => {
+    const { dialog, onExport } = renderDialog(1);
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'All nodes' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+    fireEvent.click(
+      within(dialog).getByRole('radio', { name: 'Selected nodes and their descendants (1)' }),
+    );
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'CSV' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+    expect(onExport.mock.calls).toEqual([
+      ['all', 'csv'],
+      ['selected', 'csv'],
+    ]);
+  });
+
+  it('shows why exporting failed and closes with Escape', () => {
+    const { dialog, onClose } = renderDialog(1, 'You do not have permission to write /a.csv');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('permission');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('is shown in Japanese', () => {
+    renderInJapanese(<ExportDialog selectedCount={3} onExport={vi.fn()} onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'ノードの書き出し' });
+    expect(
+      within(dialog).getByRole('radio', { name: '選んだノードとその子孫（3 件）' }),
+    ).toBeChecked();
+    expect(within(dialog).getByRole('button', { name: '書き出す…' })).toBeInTheDocument();
+  });
+});

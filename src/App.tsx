@@ -5,6 +5,8 @@ import { NewNodeSetDialog } from './components/NewNodeSetDialog';
 import { ModelInfoDialog } from './components/ModelInfoDialog';
 import { MultiNodeActions } from './components/MultiNodeActions';
 import { ReferenceNodeSetsDialog } from './components/ReferenceNodeSetsDialog';
+import { ImportNodesDialog } from './components/ImportNodesDialog';
+import { ExportDialog, type ExportScope } from './components/ExportDialog';
 import {
   NodeActions,
   type NewChild,
@@ -22,8 +24,12 @@ import {
   applyEdit,
   confirm,
   createNodeSet,
+  exportNodesTable,
   getReferenceGraph,
+  importNodes,
   loadReferenceNodeSet,
+  openImportSource,
+  pickExportPath,
   onCloseRequested,
   openNodeSet,
   pickNodeSetFile,
@@ -44,6 +50,8 @@ import type {
   ArgumentDirection,
   DataTypeField,
   EditorView,
+  ExportFormat,
+  ImportSource,
   ModelTableEntry,
   Reference,
   ReferenceGraph,
@@ -70,6 +78,18 @@ interface GraphResult {
 
 function baseName(path: string): string {
   return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+}
+
+/** 開いているファイルの隣に、拡張子を書き出す形式のものに替えて置くパス（未保存なら nodes） */
+function exportPathFor(path: string | null, format: ExportFormat): string {
+  const extension = format === 'csv' ? 'csv' : 'md';
+  if (path === null) {
+    return `nodes.${extension}`;
+  }
+  const name = baseName(path);
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  return `${path.slice(0, path.length - name.length)}${stem}.${extension}`;
 }
 
 /** テキスト入力欄（フォーム要素・編集可能領域）の中か */
@@ -111,6 +131,12 @@ export function App() {
   const [modelDialog, setModelDialog] = useState<{ error?: Localized } | null>(null);
   /** 参照 NodeSet ダイアログの状態（閉じていれば null） */
   const [referenceDialog, setReferenceDialog] = useState<{ error?: Localized } | null>(null);
+  /** ノードの取り込みダイアログの状態（閉じていれば null） */
+  const [importDialog, setImportDialog] = useState<{ error?: Localized } | null>(null);
+  /** ノードの書き出しダイアログの状態（閉じていれば null） */
+  const [exportDialog, setExportDialog] = useState<{ error?: Localized } | null>(null);
+  /** ノードを取り込む元の NodeSet（ダイアログを閉じても覚えておく） */
+  const [importSource, setImportSource] = useState<ImportSource | null>(null);
   /** ファイル名（未保存の新規 NodeSet は「無題」） */
   const fileLabel = file ? (file.fileName ?? t.untitled) : null;
   const [graphResult, setGraphResult] = useState<GraphResult | null>(null);
@@ -235,6 +261,51 @@ export function App() {
 
   const handleRemoveReference = (namespaceUri: string) =>
     changeReferences(() => removeReferenceNodeSet(namespaceUri));
+
+  /** ノードの取り込み元を選ぶ。失敗したらダイアログを開いたまま理由を表示する */
+  const handlePickImportSource = async () => {
+    try {
+      const path = await pickNodeSetFile();
+      if (path === null) {
+        return;
+      }
+      setImportSource(await openImportSource(path));
+      setImportDialog({});
+    } catch (err) {
+      setImportDialog({ error: describeError(err) });
+    }
+  };
+
+  /** 選んだノードを子孫ごと取り込む。失敗したらダイアログを開いたまま理由を表示する */
+  const handleImport = async (nodeIds: string[], parent: NewParent | null) => {
+    try {
+      const next = await importNodes(
+        nodeIds,
+        parent && { nodeId: parent.parent, referenceType: parent.referenceType },
+      );
+      setImportDialog(null);
+      showView(next);
+      setStatus((m) => m.nodesImported(nodeIds.length));
+    } catch (err) {
+      setImportDialog({ error: describeError(err) });
+    }
+  };
+
+  /** 書き出し先を選んで、ノードの一覧を書き出す。失敗したらダイアログを開いたまま理由を表示する */
+  const handleExport = async (scope: ExportScope, format: ExportFormat) => {
+    try {
+      const path = await pickExportPath(format, exportPathFor(file?.path ?? null, format));
+      if (path === null) {
+        return;
+      }
+      await exportNodesTable(scope === 'selected' ? selectedNodeIds : [], format, path);
+      setExportDialog(null);
+      const name = baseName(path);
+      setStatus((m) => m.exported(name));
+    } catch (err) {
+      setExportDialog({ error: describeError(err) });
+    }
+  };
 
   // 前回読み込んでいた参照用 NodeSet を、起動時に一度だけ読み込み直す
   useEffect(() => {
@@ -525,6 +596,12 @@ export function App() {
         <button type="button" onClick={() => setReferenceDialog({})} disabled={!view}>
           {t.referenceNodeSets}
         </button>
+        <button type="button" onClick={() => setImportDialog({})} disabled={!view}>
+          {t.importNodes}
+        </button>
+        <button type="button" onClick={() => setExportDialog({})} disabled={!view}>
+          {t.exportNodes}
+        </button>
         {file && (
           <span
             className="file-name"
@@ -749,6 +826,26 @@ export function App() {
           onLoad={handleLoadReference}
           onRemove={handleRemoveReference}
           onClose={() => setReferenceDialog(null)}
+        />
+      )}
+
+      {importDialog && view && (
+        <ImportNodesDialog
+          source={importSource}
+          parentCandidates={view.overview.nodes}
+          error={importDialog.error?.(t)}
+          onPickSource={handlePickImportSource}
+          onImport={handleImport}
+          onClose={() => setImportDialog(null)}
+        />
+      )}
+
+      {exportDialog && view && (
+        <ExportDialog
+          selectedCount={selectedNodeIds.length}
+          error={exportDialog.error?.(t)}
+          onExport={handleExport}
+          onClose={() => setExportDialog(null)}
         />
       )}
 

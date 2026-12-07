@@ -8,8 +8,9 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::domain::{
-    new_nodeset, reference_graph, Edit, EditorView, NodeId, NodeSet, NodeSetEditor, ReferenceGraph,
-    ReferenceLibrary, ReferenceNodeSet,
+    build_tree, export_nodes, new_nodeset, reference_graph, Edit, EditorView, ExportFormat, NodeId,
+    NodeSet, NodeSetEditor, ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet,
+    TreeItem, UANode,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -25,8 +26,8 @@ struct Document {
     path: Option<PathBuf>,
 }
 
-/// アプリ全体で共有する状態（現在開いている NodeSet のエディタと、参照用に読み込んだ NodeSet）。
-/// 両方をロックするときは `document`、`references` の順にする
+/// アプリ全体で共有する状態（現在開いている NodeSet のエディタと、参照用・取り込み元に読み込んだ NodeSet）。
+/// いくつかをロックするときは `document`、`references`、`import_source` の順にする
 #[derive(Debug, Default)]
 pub struct AppState {
     document: Mutex<Option<Document>>,
@@ -34,6 +35,17 @@ pub struct AppState {
     references: Mutex<ReferenceLibrary>,
     /// 参照用 NodeSet のパスを覚えておくファイル（設定されていなければ覚えない）
     reference_store: OnceLock<PathBuf>,
+    /// ノードを取り込む元の NodeSet
+    import_source: Mutex<Option<NodeSet>>,
+}
+
+/// ノードを選んで取り込むための、取り込み元の NodeSet の内容
+#[derive(Debug, Serialize)]
+pub struct ImportSource {
+    /// ファイル名
+    pub name: String,
+    pub nodes: Vec<UANode>,
+    pub tree: Vec<TreeItem>,
 }
 
 /// 前回読み込んでいた参照用 NodeSet を読み込み直した結果
@@ -179,6 +191,47 @@ impl AppState {
         })
     }
 
+    /// NodeSet2.xml を取り込み元として読み込む（前に読み込んだものと置き換える）。NodeSet を開いていなくてよい
+    pub fn open_import_source(&self, path: String) -> Result<ImportSource, CommandError> {
+        let ReferenceNodeSet { name, set, .. } = read_reference(&path)?;
+        let source = ImportSource {
+            name,
+            nodes: set.nodes.clone(),
+            tree: build_tree(&set),
+        };
+        *self.lock_import_source() = Some(set);
+        Ok(source)
+    }
+
+    /// 取り込み元の `node_ids` のノードを子孫ごと、開いている NodeSet に取り込む
+    pub fn import_nodes(
+        &self,
+        node_ids: Vec<NodeId>,
+        parent: Option<ParentLink>,
+    ) -> Result<EditorView, CommandError> {
+        self.with_editor(|editor| {
+            let source = self.lock_import_source();
+            let source = source.as_ref().ok_or(CommandError::NoImportSource)?;
+            let focus = editor.import_nodes(source, &node_ids, parent)?;
+            Ok(self.view(editor, focus))
+        })
+    }
+
+    /// `node_ids` のノードとその子孫（空ならすべて）の一覧を、表として `path` に書き出す
+    pub fn export_nodes(
+        &self,
+        node_ids: Vec<NodeId>,
+        format: ExportFormat,
+        path: String,
+    ) -> Result<(), CommandError> {
+        self.with_editor(|editor| {
+            let table = export_nodes(editor.set(), &node_ids, format)
+                .map_err(CommandError::NodeNotFound)?;
+            write_atomically(Path::new(&path), &table)
+                .map_err(|source| CommandError::Write { path, source })
+        })
+    }
+
     /// 参照用 NodeSet を加えたエディタの状態（`document` をロックしたまま呼んでよい）
     fn view(&self, editor: &NodeSetEditor, focus: Option<NodeId>) -> EditorView {
         EditorView::with_references(editor, focus, &self.lock_references())
@@ -232,6 +285,12 @@ impl AppState {
 
     fn lock_references(&self) -> MutexGuard<'_, ReferenceLibrary> {
         self.references
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_import_source(&self) -> MutexGuard<'_, Option<NodeSet>> {
+        self.import_source
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
@@ -376,6 +435,35 @@ pub fn get_reference_graph(
     node_id: NodeId,
 ) -> Result<ReferenceGraph, CommandError> {
     state.reference_graph(node_id)
+}
+
+/// NodeSet2.xml をノードの取り込み元として読み込む
+#[tauri::command(async)]
+pub fn open_import_source(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<ImportSource, CommandError> {
+    state.open_import_source(path)
+}
+
+#[tauri::command]
+pub fn import_nodes(
+    state: State<'_, AppState>,
+    node_ids: Vec<NodeId>,
+    parent: Option<ParentLink>,
+) -> Result<EditorView, CommandError> {
+    state.import_nodes(node_ids, parent)
+}
+
+/// ノードの一覧を CSV・Markdown の表として書き出す
+#[tauri::command]
+pub fn export_nodes_table(
+    state: State<'_, AppState>,
+    node_ids: Vec<NodeId>,
+    format: ExportFormat,
+    path: String,
+) -> Result<(), CommandError> {
+    state.export_nodes(node_ids, format, path)
 }
 
 #[cfg(test)]
@@ -763,6 +851,97 @@ mod tests {
             node.node_class, None,
             "it is still outside the open NodeSet"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn imports_nodes_from_another_nodeset() {
+        let state = opened();
+        assert!(matches!(
+            state.import_nodes(vec![NodeId::numeric(1, 5001)], None),
+            Err(CommandError::NoImportSource)
+        ));
+        let source = state
+            .open_import_source(fixture("rich_nodeset2.xml"))
+            .unwrap();
+        assert_eq!(source.name, "rich_nodeset2.xml");
+        assert!(!source.nodes.is_empty());
+        assert!(!source.tree.is_empty());
+
+        let view = state
+            .import_nodes(vec![NodeId::numeric(1, 5001)], None)
+            .unwrap();
+        // Pump1 は取り込み先の名前空間で、空いている数値を割り当てる
+        assert_eq!(view.focus_node_id, Some(NodeId::numeric(1, 1003)));
+        assert!(view.can_undo);
+        assert!(view
+            .overview
+            .nodes
+            .iter()
+            .any(|n| n.base().browse_name.to_string() == "1:Pump1"));
+        assert!(matches!(
+            state.import_nodes(vec![], None),
+            Err(CommandError::Edit(EditError::EmptySelection))
+        ));
+    }
+
+    #[test]
+    fn importing_needs_a_readable_nodeset_and_an_open_document() {
+        let state = AppState::default();
+        assert!(matches!(
+            state.open_import_source(fixture("does_not_exist.xml")),
+            Err(CommandError::Io { .. })
+        ));
+        state
+            .open_import_source(fixture("rich_nodeset2.xml"))
+            .unwrap();
+        assert!(matches!(
+            state.import_nodes(vec![NodeId::numeric(1, 5001)], None),
+            Err(CommandError::NoDocument)
+        ));
+    }
+
+    #[test]
+    fn exports_nodes_as_a_table() {
+        let dir = scratch_dir("export");
+        let path = dir.join("nodes.csv");
+        let path_text = path.to_string_lossy().into_owned();
+        assert!(matches!(
+            AppState::default().export_nodes(vec![], ExportFormat::Csv, path_text.clone()),
+            Err(CommandError::NoDocument)
+        ));
+
+        let state = opened();
+        state
+            .export_nodes(vec![], ExportFormat::Csv, path_text.clone())
+            .unwrap();
+        let csv = std::fs::read_to_string(&path).unwrap();
+        assert!(csv.starts_with("NodeClass,NodeId,"));
+        assert_eq!(csv.lines().count(), 3, "header and two nodes");
+
+        state
+            .export_nodes(
+                vec![NodeId::numeric(1, 1002)],
+                ExportFormat::Markdown,
+                path_text.clone(),
+            )
+            .unwrap();
+        let markdown = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(markdown.lines().count(), 3, "header, rule and one node");
+
+        assert!(matches!(
+            state.export_nodes(vec![NodeId::numeric(1, 9)], ExportFormat::Csv, path_text),
+            Err(CommandError::NodeNotFound(_))
+        ));
+        let missing_dir = dir.join("missing").join("nodes.csv");
+        assert!(matches!(
+            state.export_nodes(
+                vec![],
+                ExportFormat::Csv,
+                missing_dir.to_string_lossy().into_owned()
+            ),
+            Err(CommandError::Write { .. })
+        ));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

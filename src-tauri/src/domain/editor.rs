@@ -322,15 +322,37 @@ impl NodeSetEditor {
         edit: Edit,
         library: &ReferenceLibrary,
     ) -> Result<Option<NodeId>, EditError> {
+        self.change(|set| apply_edit(set, edit, library))
+    }
+
+    /// `source`（別の NodeSet）の `node_ids` のノードを子孫ごと取り込む。
+    /// 1 回の編集として元に戻せる。最初に取り込んだノードの NodeId を返す
+    pub fn import_nodes(
+        &mut self,
+        source: &NodeSet,
+        node_ids: &[NodeId],
+        parent: Option<ParentLink>,
+    ) -> Result<Option<NodeId>, EditError> {
+        self.change(|set| {
+            super::import::import_nodes(set, source, node_ids, parent)
+                .map(|roots| roots.into_iter().next())
+        })
+    }
+
+    /// NodeSet の写しを `edit` で変え、成功すれば元の内容を履歴に積んで差し替える
+    fn change<T>(
+        &mut self,
+        edit: impl FnOnce(&mut NodeSet) -> Result<T, EditError>,
+    ) -> Result<T, EditError> {
         let mut next = self.set.clone();
-        let focus = apply_edit(&mut next, edit, library)?;
+        let result = edit(&mut next)?;
         self.undo_stack
             .push_back(std::mem::replace(&mut self.set, next));
         if self.undo_stack.len() > HISTORY_LIMIT {
             self.undo_stack.pop_front();
         }
         self.redo_stack.clear();
-        Ok(focus)
+        Ok(result)
     }
 
     pub fn undo(&mut self) -> Result<(), EditError> {
@@ -1974,6 +1996,23 @@ mod tests {
             .references
             .iter()
             .any(|r| !r.is_forward && r.target == device()));
+        editor.undo().unwrap();
+        assert_eq!(editor.set().nodes.len(), 2);
+    }
+
+    #[test]
+    fn imports_nodes_from_another_nodeset_and_can_undo_it() {
+        let mut editor = editor();
+        let source = crate::xml::read_nodeset(MINIMAL).unwrap();
+        let imported = editor.import_nodes(&source, &[device()], None).unwrap();
+        assert_eq!(imported, Some(NodeId::numeric(1, 1003)));
+        assert_eq!(editor.set().nodes.len(), 4);
+        assert!(editor.is_dirty());
+
+        assert_eq!(
+            editor.import_nodes(&source, &[], None),
+            Err(EditError::EmptySelection)
+        );
         editor.undo().unwrap();
         assert_eq!(editor.set().nodes.len(), 2);
     }

@@ -2,7 +2,15 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, open, save } from '@tauri-apps/plugin-dialog';
 import type { ConfirmDialog, Language } from '../i18n/messages';
-import type { Edit, EditorView, ReferenceGraph, RestoreReport } from '../types/nodeset';
+import type {
+  Edit,
+  EditorView,
+  ExportFormat,
+  ImportSource,
+  ParentLink,
+  ReferenceGraph,
+  RestoreReport,
+} from '../types/nodeset';
 
 export async function getAppVersion(): Promise<string> {
   return invoke<string>('get_app_version');
@@ -56,6 +64,28 @@ export async function removeReferenceNodeSet(namespaceUri: string): Promise<Edit
   return invoke<EditorView>('remove_reference_nodeset', { namespaceUri });
 }
 
+/** NodeSet2.xml をノードの取り込み元として読み込む（前に読み込んだものと置き換える） */
+export async function openImportSource(path: string): Promise<ImportSource> {
+  return invoke<ImportSource>('open_import_source', { path });
+}
+
+/** 取り込み元のノードを子孫ごと取り込む（親が null なら既定の場所に置く） */
+export async function importNodes(
+  nodeIds: string[],
+  parent: ParentLink | null,
+): Promise<EditorView> {
+  return invoke<EditorView>('import_nodes', { nodeIds, parent });
+}
+
+/** `nodeIds` のノードとその子孫（空ならすべて）の一覧を、表として `path` に書き出す */
+export async function exportNodesTable(
+  nodeIds: string[],
+  format: ExportFormat,
+  path: string,
+): Promise<void> {
+  await invoke('export_nodes_table', { nodeIds, format, path });
+}
+
 /** 指定ノードを中心とした参照関係グラフを取得する */
 export async function getReferenceGraph(nodeId: string): Promise<ReferenceGraph> {
   return invoke<ReferenceGraph>('get_reference_graph', { nodeId });
@@ -71,6 +101,19 @@ export async function pickNodeSetFile(): Promise<string | null> {
 /** 保存先選択ダイアログを開き、選ばれたパスを返す（キャンセル時は null） */
 export async function pickSavePath(defaultPath?: string): Promise<string | null> {
   return save({ defaultPath, filters: NODESET_FILTERS });
+}
+
+const EXPORT_FILTERS: Record<ExportFormat, { name: string; extensions: string[] }> = {
+  csv: { name: 'CSV', extensions: ['csv'] },
+  markdown: { name: 'Markdown', extensions: ['md'] },
+};
+
+/** 書き出し先選択ダイアログを開き、選ばれたパスを返す（キャンセル時は null） */
+export async function pickExportPath(
+  format: ExportFormat,
+  defaultPath?: string,
+): Promise<string | null> {
+  return save({ defaultPath, filters: [EXPORT_FILTERS[format]] });
 }
 
 /**

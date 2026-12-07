@@ -214,6 +214,8 @@ const en = {
         return `${error.nodeClass} nodes cannot be added at the top level`;
       case 'referenceNotLoaded':
         return `No reference NodeSet defines ${error.uri}`;
+      case 'noImportSource':
+        return 'Open the NodeSet to import nodes from first';
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} is not valid`;
       case 'unsupportedValue':
@@ -301,6 +303,28 @@ const en = {
     `Reloaded ${count} reference NodeSet${count === 1 ? '' : 's'}`,
   referencesNotRestored: (reasons: string) =>
     `Could not reload these reference NodeSets, so they will no longer be loaded: ${reasons}`,
+  exportNodes: 'Export…',
+  exportNodesTitle: 'Export nodes',
+  exportNodesHelp: 'Write the nodes as a table to open in a spreadsheet or paste into a document.',
+  exportScope: 'Nodes',
+  exportSelected: (count: number) => `Selected nodes and their descendants (${count})`,
+  exportAll: 'All nodes',
+  exportFormat: 'Format',
+  exportButton: 'Export…',
+  exported: (fileName: string) => `Exported to ${fileName}`,
+  importNodes: 'Import nodes…',
+  importNodesTitle: 'Import nodes',
+  importNodesHelp:
+    'Choose nodes of another NodeSet. They are copied with their children and get new NodeIds in this NodeSet.',
+  chooseImportSource: 'Choose NodeSet…',
+  noImportSource: 'Choose the NodeSet to import nodes from',
+  importParent: 'Parent',
+  importParentPlaceholder: 'Default: instances under Objects, types under their supertype',
+  importButton: 'Import',
+  nodesImported: (count: number) =>
+    count === 1
+      ? 'Imported 1 node with its children'
+      : `Imported ${count} nodes with their children`,
   close: 'Close',
   deleteDialog: (label: string): ConfirmDialog => ({
     title: 'Delete node',
@@ -516,6 +540,8 @@ const ja: Messages = {
         return `${error.nodeClass} ノードは最上位に追加できません`;
       case 'referenceNotLoaded':
         return `${error.uri} を定義する参照 NodeSet は読み込まれていません`;
+      case 'noImportSource':
+        return '先にノードを取り込む NodeSet を開いてください';
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} は正しくありません`;
       case 'unsupportedValue':
@@ -599,6 +625,26 @@ const ja: Messages = {
   referencesRestored: (count) => `参照用 NodeSet を ${count} 件読み込み直しました`,
   referencesNotRestored: (reasons) =>
     `次の参照用 NodeSet を読み込み直せなかったため、今後は読み込みません: ${reasons}`,
+  exportNodes: '書き出し…',
+  exportNodesTitle: 'ノードの書き出し',
+  exportNodesHelp:
+    'ノードの一覧を表として書き出します。表計算ソフトで開いたり、文書に貼り付けたりできます。',
+  exportScope: '書き出すノード',
+  exportSelected: (count) => `選んだノードとその子孫（${count} 件）`,
+  exportAll: 'すべてのノード',
+  exportFormat: '形式',
+  exportButton: '書き出す…',
+  exported: (fileName) => `${fileName} に書き出しました`,
+  importNodes: '取り込み…',
+  importNodesTitle: 'ノードの取り込み',
+  importNodesHelp:
+    '別の NodeSet のノードを選ぶと、子孫ごと写し、この NodeSet の新しい NodeId を割り当てます。',
+  chooseImportSource: '取り込み元を選ぶ…',
+  noImportSource: 'ノードを取り込む NodeSet を選んでください',
+  importParent: '親',
+  importParentPlaceholder: '既定: インスタンスは Objects の下、型は上位の型の下',
+  importButton: '取り込む',
+  nodesImported: (count) => `${count} 件のノードを子孫ごと取り込みました`,
   close: '閉じる',
   deleteDialog: (label) => ({
     title: 'ノードの削除',
