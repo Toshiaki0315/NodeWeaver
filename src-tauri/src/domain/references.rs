@@ -1,6 +1,6 @@
 //! 参照用に読み込む NodeSet（RequiredModel の NodeSet など。編集・保存の対象にしない）
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -18,6 +18,8 @@ pub struct ReferenceNodeSet {
 #[derive(Debug, Clone, Default)]
 pub struct ReferenceLibrary {
     nodesets: Vec<ReferenceNodeSet>,
+    /// `nodesets` と同じ並びで、NodeId から `set.nodes` での位置への索引
+    indexes: Vec<HashMap<NodeId, usize>>,
 }
 
 /// 画面に出す、参照用 NodeSet 1 つ分の要約
@@ -46,22 +48,35 @@ impl ReferenceLibrary {
     /// NodeSet を加える。同じ名前空間を定義する NodeSet が読み込み済みなら置き換える
     pub fn add(&mut self, nodeset: ReferenceNodeSet) {
         let uri = defining_namespace(&nodeset.set);
+        let index = node_index(&nodeset.set);
         match self
             .nodesets
-            .iter_mut()
-            .find(|loaded| defining_namespace(&loaded.set) == uri)
+            .iter()
+            .position(|loaded| defining_namespace(&loaded.set) == uri)
         {
-            Some(loaded) => *loaded = nodeset,
-            None => self.nodesets.push(nodeset),
+            Some(position) => {
+                self.nodesets[position] = nodeset;
+                self.indexes[position] = index;
+            }
+            None => {
+                self.nodesets.push(nodeset);
+                self.indexes.push(index);
+            }
         }
     }
 
     /// `namespace_uri` を定義する NodeSet を外す。読み込まれていなければ false
     pub fn remove(&mut self, namespace_uri: &str) -> bool {
-        let before = self.nodesets.len();
-        self.nodesets
-            .retain(|loaded| defining_namespace(&loaded.set) != namespace_uri);
-        self.nodesets.len() != before
+        let Some(position) = self
+            .nodesets
+            .iter()
+            .position(|loaded| defining_namespace(&loaded.set) == namespace_uri)
+        else {
+            return false;
+        };
+        self.nodesets.remove(position);
+        self.indexes.remove(position);
+        true
     }
 
     /// 編集中の NodeSet `target` から見た要約と、使える型。
@@ -94,6 +109,25 @@ impl ReferenceLibrary {
         view
     }
 
+    /// 読み込んだ NodeSet がノードを定義している名前空間の、編集中の NodeSet（名前空間 URI が `target`）での番号
+    pub(super) fn defined_namespaces(&self, target: &[String]) -> HashSet<u16> {
+        let mut result = HashSet::new();
+        for loaded in &self.nodesets {
+            let mapping = NamespaceMapping {
+                from: &loaded.set,
+                to: target,
+            };
+            let used: HashSet<u16> = loaded
+                .set
+                .nodes
+                .iter()
+                .map(|node| node.node_id().namespace_index)
+                .collect();
+            result.extend(used.into_iter().filter_map(|index| mapping.index(index)));
+        }
+        result
+    }
+
     /// 編集中の NodeSet（名前空間 URI が `target`）の NodeId `node_id` に当たる、参照用 NodeSet のノード。
     /// 先に読み込んだ NodeSet から探し、見つかった NodeSet の番号と名前空間の対応も返す
     pub(super) fn find<'a>(
@@ -103,15 +137,30 @@ impl ReferenceLibrary {
     ) -> Option<(usize, NamespaceMapping<'a>, &'a UANode)> {
         self.nodesets
             .iter()
+            .zip(&self.indexes)
             .enumerate()
-            .find_map(|(index, loaded)| {
+            .find_map(|(index, (loaded, nodes))| {
                 let mapping = NamespaceMapping {
                     from: &loaded.set,
                     to: target,
                 };
-                mapping.find(node_id).map(|node| (index, mapping, node))
+                let source_id = NodeId {
+                    namespace_index: mapping.source_index(node_id.namespace_index)?,
+                    identifier: node_id.identifier.clone(),
+                };
+                let node = &loaded.set.nodes[*nodes.get(&source_id)?];
+                Some((index, mapping, node))
             })
     }
+}
+
+/// NodeId から `set.nodes` での位置への索引（同じ NodeId が複数あれば最初のもの）
+fn node_index(set: &NodeSet) -> HashMap<NodeId, usize> {
+    let mut index = HashMap::with_capacity(set.nodes.len());
+    for (position, node) in set.nodes.iter().enumerate() {
+        index.entry(node.node_id().clone()).or_insert(position);
+    }
+    index
 }
 
 /// NodeSet が定義する名前空間の URI（最初のモデル、無ければ最初の名前空間、それも無ければ基本モデル）
@@ -168,15 +217,6 @@ impl<'a> NamespaceMapping<'a> {
             .iter()
             .position(|candidate| candidate == uri)?;
         u16::try_from(position + 1).ok()
-    }
-
-    /// 編集中の NodeSet の NodeId `node_id` に当たる、参照用 NodeSet のノード
-    fn find(&self, node_id: &NodeId) -> Option<&'a UANode> {
-        let source_id = NodeId {
-            namespace_index: self.source_index(node_id.namespace_index)?,
-            identifier: node_id.identifier.clone(),
-        };
-        self.from.find_node(&source_id)
     }
 
     /// 名前空間番号を直す。編集中の NodeSet に無い名前空間なら None

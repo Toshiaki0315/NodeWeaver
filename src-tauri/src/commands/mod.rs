@@ -102,7 +102,7 @@ impl AppState {
 
     /// 参照用 NodeSet を加えたエディタの状態（`document` をロックしたまま呼んでよい）
     fn view(&self, editor: &NodeSetEditor, focus: Option<NodeId>) -> EditorView {
-        EditorView::new(editor, focus).with_references(editor, &self.lock_references())
+        EditorView::with_references(editor, focus, &self.lock_references())
     }
 
     /// 開いているファイルへ上書き保存する
@@ -541,6 +541,37 @@ mod tests {
         assert!(instance.base().references.iter().any(|r| {
             r.reference_type == "HasTypeDefinition" && r.target.to_string() == "ns=2;i=1002"
         }));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn validation_uses_the_reference_nodesets() {
+        let dir = scratch_dir("reference-validation");
+        let state = opened();
+        state.apply(add_di_namespace()).unwrap();
+        let view = state
+            .apply(
+                serde_json::from_value(serde_json::json!({
+                    "type": "addReference", "nodeId": "ns=1;i=1001",
+                    "referenceType": "Organizes", "isForward": true, "target": "ns=2;i=7777"
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        assert!(view.overview.issues.is_empty(), "DI is not loaded yet");
+
+        let unresolved = |view: &EditorView| {
+            view.overview
+                .issues
+                .iter()
+                .any(|issue| issue.message.contains("ns=2;i=7777"))
+        };
+        assert!(unresolved(
+            &state.load_reference(write_di_nodeset(&dir)).unwrap()
+        ));
+        assert!(!unresolved(&state.undo().unwrap()));
+        assert!(unresolved(&state.redo().unwrap()));
+        assert!(!unresolved(&state.remove_reference(DI.into()).unwrap()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

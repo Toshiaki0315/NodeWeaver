@@ -941,21 +941,24 @@ pub struct EditorView {
 
 impl EditorView {
     pub fn new(editor: &NodeSetEditor, focus_node_id: Option<NodeId>) -> Self {
+        Self::with_references(editor, focus_node_id, &ReferenceLibrary::default())
+    }
+
+    /// 参照用 NodeSet を `editor` の NodeSet から見た形で加え、その型も使って検証する
+    pub fn with_references(
+        editor: &NodeSetEditor,
+        focus_node_id: Option<NodeId>,
+        library: &ReferenceLibrary,
+    ) -> Self {
         Self {
-            overview: NodeSetOverview::new(editor.set().clone()),
+            overview: NodeSetOverview::with_references(editor.set().clone(), library),
             can_undo: editor.can_undo(),
             can_redo: editor.can_redo(),
             dirty: editor.is_dirty(),
             dropped_content: editor.dropped_content().to_vec(),
             focus_node_id,
-            references: ReferenceView::default(),
+            references: library.view(editor.set()),
         }
-    }
-
-    /// 参照用 NodeSet を `editor` の NodeSet から見た形で加える
-    pub fn with_references(mut self, editor: &NodeSetEditor, library: &ReferenceLibrary) -> Self {
-        self.references = library.view(editor.set());
-        self
     }
 }
 

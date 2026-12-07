@@ -3,8 +3,8 @@
 use serde::Serialize;
 
 use super::{
-    build_tree, definition_kinds, method_arguments, validate, DefinitionKind, MethodArguments,
-    ModelTableEntry, NodeSet, TreeItem, UANode, ValidationIssue,
+    build_tree, definition_kinds, method_arguments, validate_with, DefinitionKind, MethodArguments,
+    ModelTableEntry, NodeSet, ReferenceLibrary, TreeItem, UANode, ValidationIssue,
 };
 use crate::xml::variant::scalar_value_text;
 
@@ -34,8 +34,13 @@ pub struct NodeSetOverview {
 
 impl NodeSetOverview {
     pub fn new(set: NodeSet) -> Self {
+        Self::with_references(set, &ReferenceLibrary::default())
+    }
+
+    /// 参照用 NodeSet の型も使って検証した概要
+    pub fn with_references(set: NodeSet, library: &ReferenceLibrary) -> Self {
         let tree = build_tree(&set);
-        let issues = validate(&set)
+        let issues = validate_with(&set, library)
             .into_iter()
             .map(|issue| ReportedIssue {
                 message: issue.to_string(),

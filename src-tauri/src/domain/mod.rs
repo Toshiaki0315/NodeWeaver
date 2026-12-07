@@ -37,7 +37,7 @@ pub use node_id::{Identifier, NodeId};
 pub use nodeset::{Alias, ModelTableEntry, NodeSet};
 pub use overview::{NodeSetOverview, ReportedIssue};
 pub use references::{ReferenceLibrary, ReferenceNodeSet, ReferenceSummary, ReferenceView};
-pub use validation::{validate, ValidationIssue};
+pub use validation::{validate, validate_with, ValidationIssue};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DomainError {
