@@ -8,9 +8,9 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::domain::{
-    build_tree, export_nodes, new_nodeset, plan_csv_nodes, reference_graph, CsvRow, Edit,
-    EditError, EditorView, ExportFormat, NodeId, NodeSet, NodeSetEditor, ParentLink,
-    ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, TreeItem, UANode,
+    build_tree, diff_nodesets, export_nodes, new_nodeset, plan_csv_nodes, reference_graph, CsvRow,
+    Edit, EditError, EditorView, ExportFormat, NodeDiff, NodeId, NodeSet, NodeSetEditor,
+    ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, TreeItem, UANode,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -46,6 +46,14 @@ pub struct ImportSource {
     pub name: String,
     pub nodes: Vec<UANode>,
     pub tree: Vec<TreeItem>,
+}
+
+/// 開いている NodeSet と別のファイルを比べた結果
+#[derive(Debug, Serialize)]
+pub struct NodeSetComparison {
+    /// 比べたファイルの名前
+    pub name: String,
+    pub nodes: Vec<NodeDiff>,
 }
 
 /// 前回読み込んでいた参照用 NodeSet を読み込み直した結果
@@ -229,6 +237,17 @@ impl AppState {
                 .map_err(CommandError::NodeNotFound)?;
             write_atomically(Path::new(&path), &table)
                 .map_err(|source| CommandError::Write { path, source })
+        })
+    }
+
+    /// 開いている NodeSet と `path` の NodeSet2.xml のノードの違い
+    pub fn compare_nodeset(&self, path: String) -> Result<NodeSetComparison, CommandError> {
+        self.with_editor(|editor| {
+            let ReferenceNodeSet { name, set, .. } = read_reference(&path)?;
+            Ok(NodeSetComparison {
+                name,
+                nodes: diff_nodesets(editor.set(), &set),
+            })
         })
     }
 
@@ -483,6 +502,15 @@ pub fn export_nodes_table(
     state.export_nodes(node_ids, format, path)
 }
 
+/// 開いている NodeSet と別の NodeSet2.xml を比べる
+#[tauri::command(async)]
+pub fn compare_nodeset(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<NodeSetComparison, CommandError> {
+    state.compare_nodeset(path)
+}
+
 /// CSV の各行から作るノードと、作れない理由
 #[tauri::command(async)]
 pub fn preview_csv_nodes(
@@ -501,6 +529,7 @@ pub fn add_csv_nodes(state: State<'_, AppState>, path: String) -> Result<EditorV
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::DiffKind;
     use crate::xml::XmlError;
     use std::path::PathBuf;
 
@@ -1008,6 +1037,33 @@ mod tests {
         ));
         assert!(matches!(
             state.add_csv_nodes(dir.join("missing.csv").to_string_lossy().into_owned()),
+            Err(CommandError::Io { .. })
+        ));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn compares_the_open_nodeset_with_another_file() {
+        let fixture_path = fixture("minimal_nodeset2.xml");
+        assert!(matches!(
+            AppState::default().compare_nodeset(fixture_path.clone()),
+            Err(CommandError::NoDocument)
+        ));
+
+        let state = opened();
+        let same = state.compare_nodeset(fixture_path.clone()).unwrap();
+        assert_eq!(same.name, "minimal_nodeset2.xml");
+        assert!(same.nodes.is_empty());
+
+        state.apply(add_object("1:Extra")).unwrap();
+        let changed = state.compare_nodeset(fixture_path).unwrap();
+        assert_eq!(changed.nodes.len(), 1);
+        assert_eq!(changed.nodes[0].kind, DiffKind::Added);
+        assert_eq!(changed.nodes[0].browse_name, "1:Extra");
+
+        let dir = scratch_dir("compare");
+        assert!(matches!(
+            state.compare_nodeset(dir.join("missing.xml").to_string_lossy().into_owned()),
             Err(CommandError::Io { .. })
         ));
         std::fs::remove_dir_all(&dir).unwrap();

@@ -2,7 +2,7 @@
 
 use thiserror::Error;
 
-use super::{Alias, ModelTableEntry, NodeId, NodeSet};
+use super::{Alias, Identifier, ModelTableEntry, NodeId, NodeSet};
 
 /// OPC UA 基本モデル（ns=0）の名前空間 URI
 pub const OPC_UA_NAMESPACE_URI: &str = "http://opcfoundation.org/UA/";
@@ -41,6 +41,17 @@ const STANDARD_ALIASES: [(&str, u32); 26] = [
     ("HasOrderedComponent", 49),
     ("HasInterface", 17603),
 ];
+
+/// 標準の Alias に名前がある ns=0 の NodeId なら、その名前
+pub(super) fn standard_alias_name(node_id: &NodeId) -> Option<&'static str> {
+    match (node_id.namespace_index, &node_id.identifier) {
+        (0, Identifier::Numeric(value)) => STANDARD_ALIASES
+            .iter()
+            .find(|(_, id)| id == value)
+            .map(|(name, _)| *name),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum NewNodeSetError {

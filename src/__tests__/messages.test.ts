@@ -126,6 +126,16 @@ describe('messages', () => {
     expect(messages.ja.commandError(errors[2])).toBe('/m/a.xml を読み込めませんでした: os error');
   });
 
+  it('counts the differing nodes after a comparison', () => {
+    expect(messages.en.compared('old.xml', 0)).toBe('Compared with old.xml: no differences');
+    expect(messages.en.compared('old.xml', 1)).toBe('Compared with old.xml: 1 node differs');
+    expect(messages.en.compared('old.xml', 3)).toBe('Compared with old.xml: 3 nodes differ');
+    expect(messages.ja.compared('old.xml', 0)).toBe('old.xml と比べました（違いはありません）');
+    expect(messages.ja.compared('old.xml', 3)).toBe(
+      'old.xml と比べました（違いのあるノード 3 件）',
+    );
+  });
+
   it('describes validation issues in each language', () => {
     const duplicate = {
       kind: 'duplicateNodeId',

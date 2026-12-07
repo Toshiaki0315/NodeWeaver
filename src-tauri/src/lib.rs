@@ -40,7 +40,8 @@ pub fn run() {
             commands::import_nodes,
             commands::export_nodes_table,
             commands::preview_csv_nodes,
-            commands::add_csv_nodes
+            commands::add_csv_nodes,
+            commands::compare_nodeset
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

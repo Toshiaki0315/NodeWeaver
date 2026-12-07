@@ -8,6 +8,7 @@ import type {
   EditorView,
   ExportFormat,
   ImportSource,
+  NodeSetComparison,
   ParentLink,
   ReferenceGraph,
   RestoreReport,
@@ -86,6 +87,11 @@ export async function previewCsvNodes(path: string): Promise<CsvRow[]> {
 /** CSV の問題の無い行のノードを作る */
 export async function addCsvNodes(path: string): Promise<EditorView> {
   return invoke<EditorView>('add_csv_nodes', { path });
+}
+
+/** 開いている NodeSet と `path` の NodeSet2.xml のノードの違いを調べる */
+export async function compareNodeSet(path: string): Promise<NodeSetComparison> {
+  return invoke<NodeSetComparison>('compare_nodeset', { path });
 }
 
 /** `nodeIds` のノードとその子孫（空ならすべて）の一覧を、表として `path` に書き出す */

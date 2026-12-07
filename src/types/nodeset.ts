@@ -332,6 +332,36 @@ export interface CsvRow {
   problems: CsvProblem[];
 }
 
+/** ノードの違いの種類（比べたファイルから見た、開いている NodeSet の変化。Rust 側 `domain::DiffKind`） */
+export type DiffKind = 'added' | 'removed' | 'changed';
+
+/** 属性・参照 1 つの違い（Rust 側 `domain::AttributeChange`） */
+export interface AttributeChange {
+  /** 属性名（参照なら `Reference`） */
+  attribute: string;
+  /** 比べたファイルでの値 */
+  before?: string;
+  /** 開いている NodeSet での値 */
+  after?: string;
+}
+
+/** ノード 1 つの違い（Rust 側 `domain::NodeDiff`） */
+export interface NodeDiff {
+  kind: DiffKind;
+  /** 開いている NodeSet の表記の NodeId（その名前空間が無ければ `nsu=<URI>;...`） */
+  nodeId: string;
+  nodeClass: NodeClass;
+  browseName: string;
+  changes?: AttributeChange[];
+}
+
+/** 開いている NodeSet と別のファイルを比べた結果（Rust 側 `commands::NodeSetComparison`） */
+export interface NodeSetComparison {
+  /** 比べたファイルの名前 */
+  name: string;
+  nodes: NodeDiff[];
+}
+
 /** 書き出す表の形式（Rust 側 `domain::ExportFormat`） */
 export type ExportFormat = 'csv' | 'markdown';
 

@@ -8,6 +8,7 @@ import { ReferenceNodeSetsDialog } from './components/ReferenceNodeSetsDialog';
 import { ImportNodesDialog } from './components/ImportNodesDialog';
 import { ExportDialog, type ExportScope } from './components/ExportDialog';
 import { CsvNodesDialog } from './components/CsvNodesDialog';
+import { ComparisonPane } from './components/ComparisonPane';
 import {
   NodeActions,
   type NewChild,
@@ -24,6 +25,7 @@ import { nodeLabel } from './components/format';
 import {
   addCsvNodes,
   applyEdit,
+  compareNodeSet,
   confirm,
   createNodeSet,
   exportNodesTable,
@@ -58,6 +60,7 @@ import type {
   ExportFormat,
   ImportSource,
   ModelTableEntry,
+  NodeSetComparison,
   Reference,
   ReferenceGraph,
   UANode,
@@ -146,6 +149,11 @@ export function App() {
   } | null>(null);
   /** ノードの書き出しダイアログの状態（閉じていれば null） */
   const [exportDialog, setExportDialog] = useState<{ error?: Localized } | null>(null);
+  /** 別のファイルと比べた結果（比べたファイルのパスと違い。閉じていれば null） */
+  const [comparison, setComparison] = useState<{
+    path: string;
+    result: NodeSetComparison;
+  } | null>(null);
   /** ノードを取り込む元の NodeSet（ダイアログを閉じても覚えておく） */
   const [importSource, setImportSource] = useState<ImportSource | null>(null);
   /** ファイル名（未保存の新規 NodeSet は「無題」） */
@@ -201,6 +209,7 @@ export function App() {
       }));
       showView(next);
       setSelectedNodeId(null);
+      setComparison(null);
       const count = next.overview.nodes.length;
       setStatus((m) => m.loaded(count, name));
     } catch (err) {
@@ -234,6 +243,7 @@ export function App() {
       }));
       showView(next);
       setSelectedNodeId(null);
+      setComparison(null);
       setStatus((m) => m.created);
     } catch (err) {
       setNewDialog({ error: describeError(err) });
@@ -299,6 +309,30 @@ export function App() {
       setStatus((m) => m.nodesImported(nodeIds.length));
     } catch (err) {
       setImportDialog({ error: describeError(err) });
+    }
+  };
+
+  /** `path` の NodeSet2.xml と比べ、違いを画面の下に表示する */
+  const compareWith = async (path: string) => {
+    try {
+      const result = await compareNodeSet(path);
+      setComparison({ path, result });
+      setError(null);
+      setStatus((m) => m.compared(result.name, result.nodes.length));
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** 比べるファイルを選んで比べる（選ぶのをやめたら何もしない） */
+  const handleCompare = async () => {
+    try {
+      const path = await pickNodeSetFile();
+      if (path !== null) {
+        await compareWith(path);
+      }
+    } catch (err) {
+      showError(err);
     }
   };
 
@@ -648,6 +682,9 @@ export function App() {
         <button type="button" onClick={handleChooseCsv} disabled={!view}>
           {t.addFromCsv}
         </button>
+        <button type="button" onClick={handleCompare} disabled={!view}>
+          {t.compareNodeSet}
+        </button>
         {file && (
           <span
             className="file-name"
@@ -837,6 +874,16 @@ export function App() {
             ))}
           </ul>
         </section>
+      )}
+
+      {comparison && view && (
+        <ComparisonPane
+          key={comparison.path}
+          comparison={comparison.result}
+          onSelect={setSelectedNodeId}
+          onCompareAgain={() => compareWith(comparison.path)}
+          onClose={() => setComparison(null)}
+        />
       )}
 
       <footer className="status-bar">
