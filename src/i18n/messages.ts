@@ -489,7 +489,7 @@ const en = {
     { keys: '↑ ↓', action: 'Previous or next node' },
     { keys: '→ ←', action: 'Expand or collapse, child or parent' },
     { keys: 'Home / End', action: 'First or last node' },
-    { keys: '⇧⌘/', action: 'Open this help' },
+    { keys: '⇧⌘/', action: 'Open the Help menu, then choose NodeWeaver Help' },
   ],
   deleteDialog: (label: string): ConfirmDialog => ({
     title: 'Delete node',
@@ -973,7 +973,7 @@ const ja: Messages = {
     { keys: '↑ ↓', action: '前・次のノード' },
     { keys: '→ ←', action: '開く・閉じる、子へ・親へ' },
     { keys: 'Home / End', action: '最初・最後のノード' },
-    { keys: '⇧⌘/', action: 'このヘルプを開く' },
+    { keys: '⇧⌘/', action: 'ヘルプメニューを開く（「NodeWeaver ヘルプ」を選ぶ）' },
   ],
   deleteDialog: (label) => ({
     title: 'ノードの削除',
