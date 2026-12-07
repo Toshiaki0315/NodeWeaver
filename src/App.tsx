@@ -22,6 +22,9 @@ import { DataTypeDefinitionForm } from './components/DataTypeDefinitionForm';
 import { NodeDetails } from './components/NodeDetails';
 import { VariableAttributesForm } from './components/VariableAttributesForm';
 import { ModellingRuleForm, TypeAttributesForm } from './components/TypeAttributesForm';
+import { InheritedMembers } from './components/InheritedMembers';
+import { TypeHierarchyView } from './components/TypeHierarchyView';
+import { useLoaded } from './hooks/useLoaded';
 import { NodeTree } from './components/NodeTree';
 import { ReferenceGraphView } from './components/ReferenceGraphView';
 import { nodeLabel } from './components/format';
@@ -33,7 +36,9 @@ import {
   copyNodes,
   createNodeSet,
   exportNodesTable,
+  getInheritedMembers,
   getReferenceGraph,
+  getTypeHierarchy,
   importNodes,
   loadReferenceNodeSet,
   openImportSource,
@@ -91,6 +96,14 @@ interface OpenedFile {
 }
 
 type DetailsTab = 'attributes' | 'graph';
+type TreeTab = 'nodes' | 'types';
+
+const TYPE_CLASSES: ReadonlySet<string> = new Set([
+  'ObjectType',
+  'VariableType',
+  'DataType',
+  'ReferenceType',
+]);
 
 /** どの選択・どの版の View に対するグラフ取得結果か（古い応答を捨てるためのキー付き） */
 interface GraphResult {
@@ -216,6 +229,7 @@ export function App() {
     setMenuLanguage(language).catch(() => {});
   }, [language]);
   const [detailsTab, setDetailsTab] = useState<DetailsTab>('attributes');
+  const [treeTab, setTreeTab] = useState<TreeTab>('nodes');
   /** 新規作成ダイアログの状態（閉じていれば null） */
   const [newDialog, setNewDialog] = useState<{ error?: Localized } | null>(null);
   /** モデル情報ダイアログの状態（閉じていれば null） */
@@ -661,6 +675,18 @@ export function App() {
   const issues = view?.overview.issues ?? [];
   const graphNodeId = selectedNode?.nodeId ?? null;
   const graphKey = `${graphNodeId}:${viewVersion}`;
+  const inheritedTypeId =
+    detailsTab === 'attributes' && !multiSelection && selectedNode && TYPE_CLASSES.has(selectedNode.nodeClass)
+      ? selectedNode.nodeId
+      : null;
+  const inherited = useLoaded(
+    inheritedTypeId === null ? null : `${inheritedTypeId}:${viewVersion}`,
+    () => getInheritedMembers(inheritedTypeId!),
+  );
+  const hierarchy = useLoaded(
+    view && treeTab === 'types' ? String(viewVersion) : null,
+    getTypeHierarchy,
+  );
 
   useEffect(() => {
     if (detailsTab !== 'graph' || graphNodeId === null) {
@@ -967,24 +993,64 @@ export function App() {
       {file && view ? (
         <main className="workspace">
           <nav className="tree-pane">
-            <NodeTree
-              key={file.revision}
-              nodes={nodes}
-              tree={view.overview.tree}
-              selectedIndex={selectedNode ? selectedIndex : null}
-              selectedIndexes={selectedIndexes}
-              onSelect={(index) => setSelectedNodeId(nodes[index].nodeId)}
-              onSelectMany={(indexes) =>
-                setSelectedNodeIds(indexes.map((index) => nodes[index].nodeId))
-              }
-              onDropNodes={handleDropNodes}
-            />
-            <AddTopLevelNodeForm
-              key={`top:${viewVersion}`}
-              namespacePrefix={view.overview.namespaceUris.length > 0 ? '1:' : ''}
-              types={knownNodes}
-              onAdd={handleAddTopLevel}
-            />
+            <div role="tablist" className="tabs" aria-label={t.treeViews}>
+              {(
+                [
+                  ['nodes', t.nodesTab],
+                  ['types', t.typesTab],
+                ] as const
+              ).map(([tab, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={treeTab === tab}
+                  onClick={() => setTreeTab(tab)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div
+              role="tabpanel"
+              aria-label={t.nodesTab}
+              className="tree-tabpanel"
+              hidden={treeTab !== 'nodes'}
+            >
+              <NodeTree
+                key={file.revision}
+                nodes={nodes}
+                tree={view.overview.tree}
+                selectedIndex={selectedNode ? selectedIndex : null}
+                selectedIndexes={selectedIndexes}
+                onSelect={(index) => setSelectedNodeId(nodes[index].nodeId)}
+                onSelectMany={(indexes) =>
+                  setSelectedNodeIds(indexes.map((index) => nodes[index].nodeId))
+                }
+                onDropNodes={handleDropNodes}
+              />
+              <AddTopLevelNodeForm
+                key={`top:${viewVersion}`}
+                namespacePrefix={view.overview.namespaceUris.length > 0 ? '1:' : ''}
+                types={knownNodes}
+                onAdd={handleAddTopLevel}
+              />
+            </div>
+            {treeTab === 'types' && (
+              <div role="tabpanel" aria-label={t.typesTab} className="tree-tabpanel types-panel">
+                <TypeHierarchyView
+                  result={
+                    hierarchy === null
+                      ? null
+                      : 'value' in hierarchy
+                        ? { items: hierarchy.value }
+                        : { error: hierarchy.error(t) }
+                  }
+                  selectedNodeId={selectedNode?.nodeId ?? null}
+                  onSelect={setSelectedNodeId}
+                />
+              </div>
+            )}
           </nav>
           <section className="details-pane">
             {multiSelection ? (
@@ -1026,6 +1092,18 @@ export function App() {
                       value={selectedValue}
                       knownNodes={knownNodes}
                     />
+                    {inheritedTypeId !== null && (
+                      <InheritedMembers
+                        result={
+                          inherited === null
+                            ? null
+                            : 'value' in inherited
+                              ? { members: inherited.value }
+                              : { error: inherited.error(t) }
+                        }
+                        onSelect={setSelectedNodeId}
+                      />
+                    )}
                     {selectedDeclaration && (
                       <ModellingRuleForm
                         key={`rule:${selectedNode.nodeId}:${viewVersion}`}

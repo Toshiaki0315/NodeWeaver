@@ -11,7 +11,9 @@ import {
   copyNodes,
   createNodeSet,
   exportNodesTable,
+  getInheritedMembers,
   getReferenceGraph,
+  getTypeHierarchy,
   importNodes,
   loadReferenceNodeSet,
   onCloseRequested,
@@ -54,6 +56,8 @@ vi.mock('../services/tauriClient', async (importOriginal) => ({
   confirm: vi.fn(),
   setMenuLanguage: vi.fn(),
   getReferenceGraph: vi.fn(),
+  getInheritedMembers: vi.fn(),
+  getTypeHierarchy: vi.fn(),
   saveNodeSet: vi.fn(),
   saveNodeSetAs: vi.fn(),
   pickSavePath: vi.fn(),
@@ -105,6 +109,8 @@ const redoMock = vi.mocked(redo);
 const confirmMock = vi.mocked(confirm);
 const menuLanguageMock = vi.mocked(setMenuLanguage);
 const graphMock = vi.mocked(getReferenceGraph);
+const inheritedMock = vi.mocked(getInheritedMembers);
+const hierarchyMock = vi.mocked(getTypeHierarchy);
 const saveMock = vi.mocked(saveNodeSet);
 const saveAsMock = vi.mocked(saveNodeSetAs);
 const pickSaveMock = vi.mocked(pickSavePath);
@@ -292,6 +298,8 @@ describe('App', () => {
     recentMock.mockResolvedValue([]);
     clearRecentMock.mockResolvedValue(undefined);
     openRecentMock.mockResolvedValue(vi.fn());
+    inheritedMock.mockResolvedValue([]);
+    hierarchyMock.mockResolvedValue([]);
   });
 
   it('renders the empty state without repeating the app name of the title bar', () => {
@@ -1011,7 +1019,7 @@ describe('App', () => {
       select('SampleDevice');
       addToSelection('Reset');
       expect(screen.getByRole('heading', { name: '2 nodes selected' })).toBeInTheDocument();
-      expect(screen.queryByRole('tab')).toBeNull();
+      expect(screen.queryByRole('tablist', { name: 'Node views' })).toBeNull();
 
       applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true, dirty: true });
       fireEvent.click(screen.getByRole('button', { name: 'Duplicate 2 nodes' }));
@@ -2135,6 +2143,96 @@ describe('App', () => {
 
     select('SampleDevice');
     expect(screen.queryByRole('form', { name: 'Type attributes' })).toBeNull();
+  });
+
+  describe('types', () => {
+    const withType: EditorView = {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        nodes: [...sampleOverview.nodes, boilerType],
+        tree: [...sampleOverview.tree, { index: 4, children: [] }],
+      },
+    };
+
+    it('shows the members a type inherits and selects them', async () => {
+      inheritedMock.mockResolvedValue([
+        {
+          browseName: '1:Temperature',
+          displayName: 'Temperature',
+          nodeClass: 'Variable',
+          referenceType: 'HasComponent',
+          declaredBy: 'ns=1;i=9',
+          declaredByLabel: 'HeaterType',
+          nodeId: 'ns=1;i=1002',
+        },
+      ]);
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', withType);
+      select('SampleDevice');
+      expect(screen.queryByRole('heading', { name: 'Inherited members' })).toBeNull();
+      expect(inheritedMock).not.toHaveBeenCalled();
+
+      select('BoilerType');
+      expect(screen.getByText('Loading inherited members…')).toBeInTheDocument();
+      const table = await screen.findByRole('table', { name: 'Inherited members' });
+      expect(inheritedMock).toHaveBeenCalledWith('ns=1;i=3001');
+      fireEvent.click(within(table).getByRole('button', { name: 'Select 1:Temperature' }));
+      expect(detailsHeading()).toHaveTextContent('Temperature');
+    });
+
+    it('reports when the inherited members cannot be loaded', async () => {
+      inheritedMock.mockRejectedValue({ code: 'noDocument', message: 'No NodeSet is open' });
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', withType);
+      select('BoilerType');
+      expect(
+        await screen.findByText('Failed to load inherited members: No NodeSet is open'),
+      ).toBeInTheDocument();
+    });
+
+    it('switches the tree to the type hierarchy and back', async () => {
+      hierarchyMock.mockResolvedValue([
+        {
+          nodeId: 'i=58',
+          label: 'BaseObjectType',
+          local: false,
+          isAbstract: false,
+          children: [
+            {
+              nodeId: 'ns=1;i=3001',
+              label: 'BoilerType',
+              nodeClass: 'ObjectType',
+              local: true,
+              isAbstract: false,
+              children: [],
+            },
+          ],
+        },
+      ]);
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', withType);
+      expect(hierarchyMock).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Type hierarchy' }));
+      const tree = await screen.findByRole('tree', { name: 'Type hierarchy' });
+      expect(screen.queryByRole('button', { name: 'Select SampleDevice' })).toBeNull();
+      fireEvent.click(within(tree).getByRole('button', { name: 'Select BoilerType' }));
+      expect(detailsHeading()).toHaveTextContent('BoilerType');
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Nodes' }));
+      expect(screen.getByRole('button', { name: 'Select SampleDevice' })).toBeInTheDocument();
+    });
+
+    it('reports when the type hierarchy cannot be loaded', async () => {
+      hierarchyMock.mockRejectedValue({ code: 'noDocument', message: 'No NodeSet is open' });
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', withType);
+      fireEvent.click(screen.getByRole('tab', { name: 'Type hierarchy' }));
+      expect(
+        await screen.findByText('Failed to load type hierarchy: No NodeSet is open'),
+      ).toBeInTheDocument();
+    });
   });
 
   it('has no variable form for other node classes', async () => {

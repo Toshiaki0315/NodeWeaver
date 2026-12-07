@@ -23,6 +23,7 @@ pub mod references;
 pub mod renumber;
 pub mod subtree;
 pub mod type_attributes;
+pub mod type_members;
 pub mod validation;
 pub mod value;
 
@@ -51,6 +52,7 @@ pub use overview::{NodeSetOverview, ReportedIssue};
 pub use references::{
     MissingModel, ReferenceLibrary, ReferenceNodeSet, ReferenceSummary, ReferenceView,
 };
+pub use type_members::{inherited_members, type_hierarchy, InheritedMember, TypeTreeItem};
 pub use validation::{validate, validate_with, ValidationIssue};
 pub use value::{value_view, ValueView};
 

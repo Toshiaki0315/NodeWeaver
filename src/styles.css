@@ -259,7 +259,26 @@ button {
   flex: none;
 }
 
-.tree-pane > .node-tree-pane {
+.tree-pane > .tree-tabpanel {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tree-pane > .tree-tabpanel[hidden] {
+  display: none;
+}
+
+.tree-tabpanel > * {
+  flex: none;
+}
+
+.tree-tabpanel.types-panel {
+  overflow: auto;
+}
+
+.tree-tabpanel > .node-tree-pane {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
@@ -397,13 +416,16 @@ button {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-.node-details table {
+.node-details table,
+.inherited-members table {
   border-collapse: collapse;
   width: 100%;
 }
 
 .node-details th,
-.node-details td {
+.node-details td,
+.inherited-members th,
+.inherited-members td {
   text-align: left;
   padding: 4px 8px;
   border-bottom: 1px solid #d9e2ec;
@@ -1188,4 +1210,62 @@ button {
 
 .csv-row-problem td {
   color: #ab091e;
+}
+
+/* 型階層 */
+.type-hierarchy,
+.type-hierarchy ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.type-hierarchy ul {
+  padding-left: 16px;
+}
+
+.type-item {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 22px;
+  white-space: nowrap;
+}
+
+.type-item .tree-label[aria-current='true'] {
+  background: #2f6fbf;
+  color: #ffffff;
+}
+
+.type-external .tree-label {
+  cursor: default;
+  color: #627d98;
+}
+
+.type-external .tree-label:hover {
+  background: none;
+}
+
+.type-abstract {
+  font-size: 11px;
+  font-style: italic;
+  color: #829ab1;
+}
+
+.inherited-members {
+  margin-top: 16px;
+}
+
+.inherited-members h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: #2f6fbf;
+  cursor: pointer;
+  text-decoration: underline;
 }

@@ -164,6 +164,32 @@ export type ModellingRule =
   | 'MandatoryPlaceholder'
   | 'OptionalPlaceholder';
 
+/** Rust 側 `domain::InheritedMember`（上位の型・Interface から継承した子ノード） */
+export interface InheritedMember {
+  browseName: string;
+  displayName: string;
+  nodeClass: NodeClass;
+  referenceType: string;
+  modellingRule?: ModellingRule;
+  /** 子ノードを宣言している型・Interface */
+  declaredBy: string;
+  declaredByLabel: string;
+  /** 子ノードが編集中の NodeSet にあれば、その NodeId */
+  nodeId?: string;
+}
+
+/** Rust 側 `domain::TypeTreeItem`（型の継承関係の木の 1 項目） */
+export interface TypeTreeItem {
+  nodeId: string;
+  label: string;
+  /** 見つからない上位の型なら省略 */
+  nodeClass?: NodeClass;
+  /** 編集中の NodeSet が定義する型か */
+  local: boolean;
+  isAbstract: boolean;
+  children: TypeTreeItem[];
+}
+
 /** Rust 側 `domain::type_attributes::InstanceDeclaration` */
 export interface InstanceDeclaration {
   modellingRule?: ModellingRule;

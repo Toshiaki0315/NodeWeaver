@@ -8,10 +8,10 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::domain::{
-    build_tree, diff_nodesets, export_nodes, new_nodeset, plan_csv_nodes, reference_graph,
-    CopiedNodes, CsvRow, Edit, EditError, EditorView, ExportFormat, NodeDiff, NodeId, NodeSet,
-    NodeSetEditor, ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, TreeItem,
-    UANode,
+    build_tree, diff_nodesets, export_nodes, inherited_members, new_nodeset, plan_csv_nodes,
+    reference_graph, type_hierarchy, CopiedNodes, CsvRow, Edit, EditError, EditorView,
+    ExportFormat, InheritedMember, NodeDiff, NodeId, NodeSet, NodeSetEditor, ParentLink,
+    ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, TreeItem, TypeTreeItem, UANode,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -402,6 +402,19 @@ impl AppState {
         })
     }
 
+    /// 型が上位の型・Interface から継承した子ノード
+    pub fn inherited_members(&self, type_id: NodeId) -> Result<Vec<InheritedMember>, CommandError> {
+        self.with_editor(|editor| {
+            inherited_members(editor.set(), &self.lock_references(), &type_id)
+                .ok_or(CommandError::NodeNotFound(type_id))
+        })
+    }
+
+    /// NodeSet の型と、その上位の型の継承関係
+    pub fn type_hierarchy(&self) -> Result<Vec<TypeTreeItem>, CommandError> {
+        self.with_editor(|editor| Ok(type_hierarchy(editor.set(), &self.lock_references())))
+    }
+
     /// 開いているドキュメントに保存していない変更があるか（何も開いていなければ false）
     pub fn has_unsaved_changes(&self) -> bool {
         self.lock()
@@ -606,6 +619,19 @@ pub fn get_reference_graph(
     node_id: NodeId,
 ) -> Result<ReferenceGraph, CommandError> {
     state.reference_graph(node_id)
+}
+
+#[tauri::command]
+pub fn get_inherited_members(
+    state: State<'_, AppState>,
+    node_id: NodeId,
+) -> Result<Vec<InheritedMember>, CommandError> {
+    state.inherited_members(node_id)
+}
+
+#[tauri::command]
+pub fn get_type_hierarchy(state: State<'_, AppState>) -> Result<Vec<TypeTreeItem>, CommandError> {
+    state.type_hierarchy()
 }
 
 /// NodeSet2.xml をノードの取り込み元として読み込む
@@ -1564,6 +1590,37 @@ mod tests {
         );
         assert!(!saved.contains("<Note"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn inherited_members_and_type_hierarchy_of_open_document() {
+        let state = AppState::default();
+        assert!(matches!(
+            state.inherited_members(NodeId::numeric(1, 1001)),
+            Err(CommandError::NoDocument)
+        ));
+        assert!(matches!(
+            state.type_hierarchy(),
+            Err(CommandError::NoDocument)
+        ));
+
+        state.open_sample().unwrap();
+        // 参照用 NodeSet が無いので、BaseObjectType から継承したものは分からない
+        assert_eq!(
+            state.inherited_members(NodeId::numeric(1, 1001)).unwrap(),
+            []
+        );
+        assert!(matches!(
+            state.inherited_members(NodeId::numeric(1, 1)),
+            Err(CommandError::NodeNotFound(_))
+        ));
+        let roots: Vec<String> = state
+            .type_hierarchy()
+            .unwrap()
+            .into_iter()
+            .map(|item| item.label)
+            .collect();
+        assert_eq!(roots, ["BaseObjectType", "Enumeration", "Structure"]);
     }
 
     #[test]
