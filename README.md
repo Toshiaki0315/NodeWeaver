@@ -15,6 +15,10 @@ NodeWeaver はアドホック証明書で署名しており、Apple の公証を
   xattr -dr com.apple.quarantine /Applications/NodeWeaver.app
   ```
 
+## 使い方
+- 操作ガイドは「ヘルプ」→「NodeWeaver ヘルプ」で開く。各部の使い方とキーボードショートカットの一覧がある。
+- 「ヘルプ」→「サンプル NodeSet を開く」で、ボイラー設備のサンプル（型・列挙型・Structure・インスタンスを含む）を開いて操作を試せる。
+
 ## 技術スタック
 - **Tauri v2** (Rust + TypeScript / React / Vite)
 - **TDD & カバレッジ 90% 以上**: `cargo-llvm-cov` (Rust) / `Vitest` (TypeScript)
