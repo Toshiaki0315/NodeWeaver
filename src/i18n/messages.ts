@@ -470,7 +470,7 @@ const en = {
       heading: 'Editing nodes',
       items: [
         'The Attributes tab edits attributes such as the DisplayName, the DataType, ValueRank and Value of Variables, the arguments of Methods and the definition of DataTypes.',
-        '“Add child” creates a child. Choosing a type creates an instance of it with its instance declarations.',
+        '“Add child” creates a child. Choosing a type creates an instance of it with its instance declarations, including the mandatory members of the Interfaces the type implements (add a HasInterface reference to the type to implement one).',
         'The form under the tree adds top-level nodes, such as types and objects under Objects.',
         '“Add reference” adds a reference, and “Remove” in the reference list removes one.',
         '“Change NodeId” gives a node another NodeId, and everything that points to it follows. “Renumber with children” numbers the selected nodes and their children from a NodeId you choose.',
@@ -981,7 +981,7 @@ const ja: Messages = {
       heading: 'ノードの編集',
       items: [
         '「属性」タブで、DisplayName などの属性、Variable の DataType・ValueRank・Value、Method の引数、DataType の定義を編集します。',
-        '「子ノードを追加」で子を作ります。型を選ぶと、インスタンス宣言ごとその型のインスタンスを作ります。',
+        '「子ノードを追加」で子を作ります。型を選ぶと、インスタンス宣言ごとその型のインスタンスを作ります。型が実装する Interface の Mandatory な子も作ります（型に Interface を実装させるには、型に HasInterface の参照を加えます）。',
         'ツリーの下のフォームで、型や Objects の下のオブジェクトなど最上位のノードを追加します。',
         '「参照を追加」で参照を加え、参照の一覧の「削除」で取り除きます。',
         '「NodeId の変更」でノードの NodeId を変えると、そのノードを指すものも書き換わります。「子孫ごと番号を振り直す」で、選んだノードと子孫に指定した NodeId から番号を振ります。',

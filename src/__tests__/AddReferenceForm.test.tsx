@@ -51,6 +51,18 @@ describe('AddReferenceForm', () => {
     });
   });
 
+  it('adds a HasInterface reference so that a type implements an Interface', () => {
+    const onAdd = renderForm();
+    change('ReferenceType', 'HasInterface');
+    change('Target', 'ns=1;i=5000');
+    fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
+    expect(onAdd).toHaveBeenCalledWith({
+      referenceType: 'HasInterface',
+      isForward: true,
+      target: 'ns=1;i=5000',
+    });
+  });
+
   it('does not add a reference without a target', () => {
     const onAdd = renderForm();
     change('Target', '   ');

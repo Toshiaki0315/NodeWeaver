@@ -1,5 +1,5 @@
 //! 型（ObjectType / VariableType）からのインスタンス生成。
-//! 型と、その上位の型が持つ Mandatory なインスタンス宣言を、子孫まで複製する。
+//! 型と、その上位の型・実装する Interface（HasInterface）が持つ Mandatory なインスタンス宣言を、子孫まで複製する。
 //! 型と宣言は編集中の NodeSet から探し、無ければ参照用 NodeSet から探して名前空間番号を直す
 
 use std::collections::HashSet;
@@ -18,6 +18,7 @@ use super::{
 const ORGANIZES: &str = "Organizes";
 const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
 const HAS_SUBTYPE_ID: u32 = 45;
+const HAS_INTERFACE_ID: u32 = 17603;
 const HAS_TYPE_DEFINITION_ID: u32 = 40;
 const HAS_MODELLING_RULE_ID: u32 = 37;
 const MANDATORY_ID: u32 = 78;
@@ -271,6 +272,30 @@ pub(super) fn supertype(set: &NodeSet, type_id: &NodeId) -> Option<NodeId> {
     })
 }
 
+/// NodeSet 内に記録された、型が実装する Interface（HasInterface の参照先）。
+/// 参照は型の順方向参照・Interface の逆方向参照のどちらに記録されていてもよい
+pub(super) fn interfaces(set: &NodeSet, type_id: &NodeId) -> Vec<NodeId> {
+    let mut result: Vec<NodeId> = Vec::new();
+    for node in &set.nodes {
+        for r in &node.base().references {
+            // 参照型の判定は重いので、型につながる参照だけ調べる
+            let interface = if node.node_id() == type_id && r.is_forward {
+                &r.target
+            } else if &r.target == type_id && !r.is_forward {
+                node.node_id()
+            } else {
+                continue;
+            };
+            if is_reference_type(set, &r.reference_type, HAS_INTERFACE_ID)
+                && !result.contains(interface)
+            {
+                result.push(interface.clone());
+            }
+        }
+    }
+    result
+}
+
 /// 型が持つ Mandatory なインスタンス宣言
 struct Member<'a> {
     source: Source<'a>,
@@ -279,31 +304,51 @@ struct Member<'a> {
     node: &'a UANode,
 }
 
-/// 型と上位の型が持つ Mandatory なインスタンス宣言。同じ BrowseName なら派生側を使う。
-/// 上位の型は編集中の NodeSet になければ参照用 NodeSet から探す
+/// 型と上位の型、それらが実装する Interface（とその上位の Interface）が持つ Mandatory なインスタンス宣言。
+/// 型ごとに、型自身の宣言、実装する Interface の宣言の順に見る。同じ BrowseName なら先に見たものを使う。
+/// 型・Interface は編集中の NodeSet になければ参照用 NodeSet から探す
 fn members<'a>(types: &Types<'a>, type_id: &NodeId) -> Result<Vec<Member<'a>>, EditError> {
-    let mut result = Vec::new();
-    let mut names = HashSet::new();
-    let mut visited = HashSet::new();
-    let mut current = Some(type_id.clone());
-    while let Some(type_id) = current.filter(|id| visited.insert(id.clone())) {
-        let Some((source, type_node)) = types.find(&type_id) else {
-            break;
-        };
-        for (reference_type, node) in mandatory_children(source.set, type_node.node_id()) {
-            if names.insert(source.qualified_name(&node.base().browse_name)?) {
-                result.push(Member {
-                    source,
-                    reference_type,
-                    node,
-                });
+    let mut members = Members::default();
+    members.collect(types, type_id)?;
+    Ok(members.result)
+}
+
+#[derive(Default)]
+struct Members<'a> {
+    result: Vec<Member<'a>>,
+    names: HashSet<QualifiedName>,
+    visited: HashSet<NodeId>,
+}
+
+impl<'a> Members<'a> {
+    /// `type_id` から上位の型へたどり、宣言を集める
+    fn collect(&mut self, types: &Types<'a>, type_id: &NodeId) -> Result<(), EditError> {
+        let mut current = Some(type_id.clone());
+        while let Some(type_id) = current.filter(|id| self.visited.insert(id.clone())) {
+            let Some((source, type_node)) = types.find(&type_id) else {
+                break;
+            };
+            for (reference_type, node) in mandatory_children(source.set, type_node.node_id()) {
+                if self
+                    .names
+                    .insert(source.qualified_name(&node.base().browse_name)?)
+                {
+                    self.result.push(Member {
+                        source,
+                        reference_type,
+                        node,
+                    });
+                }
             }
+            for interface in interfaces(source.set, type_node.node_id()) {
+                self.collect(types, &source.node_id(&interface)?)?;
+            }
+            current = supertype(source.set, type_node.node_id())
+                .map(|id| source.node_id(&id))
+                .transpose()?;
         }
-        current = supertype(source.set, type_node.node_id())
-            .map(|id| source.node_id(&id))
-            .transpose()?;
+        Ok(())
     }
-    Ok(result)
 }
 
 fn type_definition(set: &NodeSet, node: &UANode) -> Option<NodeId> {
@@ -1092,5 +1137,177 @@ mod tests {
             EditError::NamespaceNotInModel(VENDOR.into()).to_string(),
             "Namespace urn:vendor is not in the namespace table of the model"
         );
+    }
+
+    /// Interface（BaseInterfaceType の派生型）を実装する型を持つ NodeSet。
+    /// PumpType は IMaintainableType を（Alias 無しの名前で）、MotorType は ISerialType を
+    /// （Interface 側の逆方向参照で）実装する。SubPumpType は PumpType を継承する
+    fn interface_model() -> NodeSet {
+        let xml = format!(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:pump</Uri></NamespaceUris>
+  <UAObjectType NodeId="ns=1;i=100" BrowseName="1:IBaseServiceType" IsAbstract="true">
+    <DisplayName>IBaseServiceType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=17602</Reference></References>
+  </UAObjectType>
+  <UAVariable NodeId="ns=1;i=101" BrowseName="1:ServiceLog" ParentNodeId="ns=1;i=100" DataType="String">
+    <DisplayName>ServiceLog</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=100</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+  <UAObjectType NodeId="ns=1;i=110" BrowseName="1:IMaintainableType" IsAbstract="true">
+    <DisplayName>IMaintainableType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=100</Reference></References>
+  </UAObjectType>
+  <UAVariable NodeId="ns=1;i=111" BrowseName="1:LastService" ParentNodeId="ns=1;i=110" DataType="DateTime">
+    <DisplayName>LastService</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=110</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=112" BrowseName="1:Interval" ParentNodeId="ns=1;i=110" DataType="Double">
+    <DisplayName>Interval</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=110</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=113" BrowseName="1:Remark" ParentNodeId="ns=1;i=110" DataType="String">
+    <DisplayName>Remark</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=110</Reference>
+      {OPTIONAL}
+    </References>
+  </UAVariable>
+  <UAObjectType NodeId="ns=1;i=120" BrowseName="1:ISerialType" IsAbstract="true">
+    <DisplayName>ISerialType</DisplayName>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=17602</Reference>
+      <Reference ReferenceType="HasInterface" IsForward="false">ns=1;i=300</Reference>
+    </References>
+  </UAObjectType>
+  <UAVariable NodeId="ns=1;i=121" BrowseName="1:SerialNumber" ParentNodeId="ns=1;i=120" DataType="String">
+    <DisplayName>SerialNumber</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=120</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+  <UAObjectType NodeId="ns=1;i=200" BrowseName="1:PumpType">
+    <DisplayName>PumpType</DisplayName>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference>
+      <Reference ReferenceType="HasInterface">ns=1;i=110</Reference>
+    </References>
+  </UAObjectType>
+  <UAVariable NodeId="ns=1;i=201" BrowseName="1:Flow" ParentNodeId="ns=1;i=200" DataType="Double">
+    <DisplayName>Flow</DisplayName>
+    <References>
+      <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=200</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=202" BrowseName="1:Interval" ParentNodeId="ns=1;i=200" DataType="Int32">
+    <DisplayName>Interval</DisplayName>
+    <Description>The pump's own interval</Description>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=200</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+  <UAObjectType NodeId="ns=1;i=210" BrowseName="1:SubPumpType">
+    <DisplayName>SubPumpType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=200</Reference></References>
+  </UAObjectType>
+  <UAObjectType NodeId="ns=1;i=300" BrowseName="1:MotorType">
+    <DisplayName>MotorType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference></References>
+  </UAObjectType>
+</UANodeSet>"#
+        );
+        crate::xml::read_nodeset(&xml).unwrap()
+    }
+
+    #[test]
+    fn copies_mandatory_members_of_the_interfaces_a_type_implements() {
+        let mut set = interface_model();
+        let pump =
+            instantiate(&mut set, &local(), &id("ns=1;i=200"), name("1:Pump1"), None).unwrap();
+        // 型自身の宣言、続いて Interface とその上位の Interface の宣言。Optional な Remark は作らない
+        assert_eq!(
+            child_names(&set, &pump),
+            ["1:Flow", "1:Interval", "1:LastService", "1:ServiceLog"]
+        );
+        // 型が同じ BrowseName の宣言を持てば、型の宣言を使う
+        let interval = child(&set, &pump, "1:Interval");
+        let UANode::Variable(var) = node(&set, &interval) else {
+            panic!("a Variable was expected");
+        };
+        assert_eq!(var.data_type, "Int32");
+        assert_eq!(
+            var.base.references[0],
+            reference("HasProperty", false, &pump.to_string())
+        );
+
+        // 上位の型が実装する Interface の宣言も引き継ぐ
+        let sub =
+            instantiate(&mut set, &local(), &id("ns=1;i=210"), name("1:Pump2"), None).unwrap();
+        assert_eq!(
+            child_names(&set, &sub),
+            ["1:Flow", "1:Interval", "1:LastService", "1:ServiceLog"]
+        );
+
+        // HasInterface は Interface 側に逆方向で記録されていてもよい
+        let motor = instantiate(
+            &mut set,
+            &local(),
+            &id("ns=1;i=300"),
+            name("1:Motor1"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(child_names(&set, &motor), ["1:SerialNumber"]);
+    }
+
+    #[test]
+    fn copies_members_of_interfaces_defined_in_a_reference_nodeset() {
+        let xml = format!(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>{DI}</Uri></NamespaceUris>
+  <Aliases><Alias Alias="HasInterface">i=17603</Alias></Aliases>
+  <UAObjectType NodeId="ns=1;i=15035" BrowseName="1:IVendorNameplateType" IsAbstract="true">
+    <DisplayName>IVendorNameplateType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=17602</Reference></References>
+  </UAObjectType>
+  <UAVariable NodeId="ns=1;i=15036" BrowseName="1:ProductCode" ParentNodeId="ns=1;i=15035" DataType="String">
+    <DisplayName>ProductCode</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=15035</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+  <UAObjectType NodeId="ns=1;i=1002" BrowseName="1:DeviceType">
+    <DisplayName>DeviceType</DisplayName>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference>
+      <Reference ReferenceType="HasInterface">ns=1;i=15035</Reference>
+    </References>
+  </UAObjectType>
+</UANodeSet>"#
+        );
+        let mut library = ReferenceLibrary::default();
+        library.add(ReferenceNodeSet {
+            path: "/models/Opc.Ua.Di.NodeSet2.xml".into(),
+            name: "Opc.Ua.Di.NodeSet2.xml".into(),
+            set: crate::xml::read_nodeset(&xml).unwrap(),
+        });
+        let mut set = device_model();
+        // 編集中の型が参照用 NodeSet の型を継承し、その型が参照用 NodeSet の Interface を実装する
+        let boiler =
+            instantiate(&mut set, &library, &id("ns=1;i=3000"), name("1:B1"), None).unwrap();
+        assert_eq!(child_names(&set, &boiler), ["1:Pressure", "2:ProductCode"]);
     }
 }
