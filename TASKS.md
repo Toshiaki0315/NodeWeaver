@@ -71,5 +71,20 @@
 
 ## Phase 13: 設計の見直しと規格への追随
 - [x] ノードの NodeId を変更できるようにし、そのノードを指す参照・ParentNodeId・DataType・Alias・Value 内の NodeId なども追随させる。選んだノードを子孫ごと、指定した番号から振り直せるようにする（Undo/Redo 対応）
+- [x] ツールバーのボタンを、Mac のメニューバーと同じ構成（ファイル・編集・モデル・ヘルプ）のメニューにまとめる。macOS のメニューバーとウインドウ内のドロップダウンの両方に置き、今使えない項目は灰色にする。macOS が足すメニュー項目も日本語で表示する
 - [ ] Interface（HasInterface）に対応する（インスタンス生成で Interface の Mandatory な子ノードも作り、検証でも欠落を検出する）
 - [ ] 「最近使ったファイル」から NodeSet を開けるようにする
+
+## Phase 14: OPC Foundation のツールとの差分を埋める
+OPC Foundation の UA NodeSet Editor（Web 版エディタ、CESMII ProfileDesigner 由来）と UA-ModelCompiler にあって、NodeWeaver に無い機能
+- [ ] ModellingRule（Mandatory / Optional / MandatoryPlaceholder / OptionalPlaceholder）を詳細パネルで選べるようにし、型の IsAbstract、ReferenceType の Symmetric・InverseName も編集できるようにする（Undo/Redo 対応）
+- [ ] 型の詳細に、上位の型から継承した子ノード（Property・Component・Method）を、どの型から来たか付きで表示する。型の継承関係（HasSubtype）を一覧できる型ライブラリの表示を追加する
+- [ ] AnalogItemType などの EngineeringUnits（UNECE の単位から検索して選ぶ）と EURange・InstrumentRange を編集できるようにする
+- [ ] 選んだノードと、それが依存するノードだけを、新しい NodeSet2.xml として書き出す（部分的な NodeSet の書き出し）
+- [ ] CSV から ObjectType を、その子ノード（Property・Variable・Method）ごと作成する（今の CSV 一括作成はインスタンス向け）
+- [ ] 検証の項目ごとに、実行するかどうかと重要度（エラー・警告）を選べるようにする
+- [ ] UA Cloud Library で NodeSet を検索・ダウンロードし、参照用 NodeSet や取り込み元として使えるようにする（API キーは利用者が設定する）
+- [ ] UA-ModelCompiler 形式の NodeId 一覧 CSV（SymbolicName, 番号, NodeClass）を書き出し、既存の CSV に合わせて NodeId を割り当てられるようにする
+- [ ] ReleaseStatus（Draft・Deprecated など）で、保存・書き出しに含めるノードを絞り込めるようにする
+- [ ] DataType の定義から、XSD・JSON Schema を書き出す
+- [ ] UA-ModelCompiler の入力形式（ModelDesign XML）を読み込み・書き出しできるようにする
