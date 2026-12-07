@@ -40,6 +40,8 @@ pub fn run() {
             commands::get_recent_files,
             commands::clear_recent_files,
             commands::get_reference_graph,
+            commands::get_inherited_members,
+            commands::get_type_hierarchy,
             commands::restore_reference_nodesets,
             commands::load_reference_nodeset,
             commands::remove_reference_nodeset,

@@ -118,15 +118,20 @@ pub(super) fn instantiate(
 
 /// 型と宣言を読む NodeSet。参照用 NodeSet なら、編集中の NodeSet の名前空間番号への対応も持つ
 #[derive(Clone, Copy)]
-struct Source<'a> {
-    set: &'a NodeSet,
+pub(super) struct Source<'a> {
+    pub(super) set: &'a NodeSet,
     /// 参照用 NodeSet の番号と名前空間の対応（編集中の NodeSet なら None）
     reference: Option<(usize, NamespaceMapping<'a>)>,
 }
 
 impl Source<'_> {
+    /// 編集中の NodeSet か
+    pub(super) fn is_local(&self) -> bool {
+        self.reference.is_none()
+    }
+
     /// 名前空間番号を編集中の NodeSet の番号に直す
-    fn index(&self, index: u16) -> Result<u16, EditError> {
+    pub(super) fn index(&self, index: u16) -> Result<u16, EditError> {
         match &self.reference {
             None => Ok(index),
             Some((_, mapping)) => mapping
@@ -135,14 +140,14 @@ impl Source<'_> {
         }
     }
 
-    fn node_id(&self, node_id: &NodeId) -> Result<NodeId, EditError> {
+    pub(super) fn node_id(&self, node_id: &NodeId) -> Result<NodeId, EditError> {
         Ok(NodeId {
             namespace_index: self.index(node_id.namespace_index)?,
             identifier: node_id.identifier.clone(),
         })
     }
 
-    fn qualified_name(&self, name: &QualifiedName) -> Result<QualifiedName, EditError> {
+    pub(super) fn qualified_name(&self, name: &QualifiedName) -> Result<QualifiedName, EditError> {
         Ok(QualifiedName::new(
             self.index(name.namespace_index)?,
             name.name.clone(),
@@ -174,14 +179,14 @@ impl Source<'_> {
 }
 
 /// 型を探す場所（編集中の NodeSet と参照用 NodeSet）
-struct Types<'a> {
-    local: &'a NodeSet,
-    library: &'a ReferenceLibrary,
+pub(super) struct Types<'a> {
+    pub(super) local: &'a NodeSet,
+    pub(super) library: &'a ReferenceLibrary,
 }
 
 impl<'a> Types<'a> {
     /// 編集中の NodeSet の NodeId `node_id` のノードと、それを読む NodeSet。編集中の NodeSet を先に探す
-    fn find(&self, node_id: &NodeId) -> Option<(Source<'a>, &'a UANode)> {
+    pub(super) fn find(&self, node_id: &NodeId) -> Option<(Source<'a>, &'a UANode)> {
         if let Some(node) = self.local.find_node(node_id) {
             let source = Source {
                 set: self.local,
@@ -224,12 +229,20 @@ fn is_mandatory(set: &NodeSet, node: &UANode) -> bool {
     })
 }
 
-/// `parent` の Mandatory な子（親から子への参照型, 子）。NodeSet 内の出現順。
-/// 参照は子の逆方向参照・親の順方向参照のどちらに記録されていてもよい
+/// `parent` の Mandatory な子（親から子への参照型, 子）。NodeSet 内の出現順
 pub(super) fn mandatory_children<'a>(
     set: &'a NodeSet,
     parent: &NodeId,
 ) -> Vec<(String, &'a UANode)> {
+    children(set, parent)
+        .into_iter()
+        .filter(|(_, node)| is_mandatory(set, node))
+        .collect()
+}
+
+/// `parent` の子（親から子への参照型, 子）。NodeSet 内の出現順。
+/// 参照は子の逆方向参照・親の順方向参照のどちらに記録されていてもよい
+pub(super) fn children<'a>(set: &'a NodeSet, parent: &NodeId) -> Vec<(String, &'a UANode)> {
     let parent_references = set
         .find_node(parent)
         .map(|node| node.base().references.as_slice())
@@ -251,7 +264,6 @@ pub(super) fn mandatory_children<'a>(
                 .or_else(recorded_by_parent)
                 .map(|r| (r.reference_type.clone(), node))
         })
-        .filter(|(_, node)| is_mandatory(set, node))
         .collect()
 }
 

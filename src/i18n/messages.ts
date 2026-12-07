@@ -53,6 +53,19 @@ const en = {
   graphTab: 'Graph',
   loadingGraph: 'Loading graph…',
   failedToLoadGraph: (message: string) => `Failed to load graph: ${message}`,
+  inheritedMembers: 'Inherited members',
+  inheritedFrom: 'Inherited from',
+  loadingInheritedMembers: 'Loading inherited members…',
+  failedToLoadInheritedMembers: (message: string) => `Failed to load inherited members: ${message}`,
+  noInheritedMembers:
+    'No inherited members. Load the NodeSets of the supertypes as reference NodeSets to see theirs.',
+  treeViews: 'Tree views',
+  nodesTab: 'Nodes',
+  typesTab: 'Type hierarchy',
+  loadingTypes: 'Loading type hierarchy…',
+  failedToLoadTypes: (message: string) => `Failed to load type hierarchy: ${message}`,
+  noTypes: 'This NodeSet defines no types',
+  abstractMark: 'abstract',
   validationIssues: (count: number) => `Validation issues (${count})`,
   issue: (issue: ValidationIssue): string => {
     switch (issue.kind) {
@@ -500,6 +513,7 @@ const en = {
       heading: 'Types and other NodeSets',
       items: [
         '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app.',
+        'The “Type hierarchy” tab above the tree shows the types of the NodeSet under their supertypes. The details of a type list the members it inherits from its supertypes and Interfaces, and which type each comes from.',
         'In the File menu, “Import nodes…” copies nodes with their children from another NodeSet.',
         '“Export…” writes a table of the nodes as CSV or Markdown, and “Add from CSV…” creates nodes from the rows of a CSV file.',
         '“Compare…” lists the differences between the open NodeSet and another file.',
@@ -584,6 +598,19 @@ const ja: Messages = {
   graphTab: 'グラフ',
   loadingGraph: 'グラフを読み込み中…',
   failedToLoadGraph: (message) => `グラフを読み込めませんでした: ${message}`,
+  inheritedMembers: '継承した子ノード',
+  inheritedFrom: '継承元',
+  loadingInheritedMembers: '継承した子ノードを読み込み中…',
+  failedToLoadInheritedMembers: (message) => `継承した子ノードを読み込めませんでした: ${message}`,
+  noInheritedMembers:
+    '継承した子ノードはありません。上位の型の NodeSet を参照用に読み込むと、その子ノードも表示されます。',
+  treeViews: 'ツリーの表示',
+  nodesTab: 'ノード',
+  typesTab: '型階層',
+  loadingTypes: '型階層を読み込み中…',
+  failedToLoadTypes: (message) => `型階層を読み込めませんでした: ${message}`,
+  noTypes: 'この NodeSet は型を定義していません',
+  abstractMark: '抽象',
   validationIssues: (count) => `検証の問題 (${count})`,
   issue: (issue) => {
     switch (issue.kind) {
@@ -1022,6 +1049,7 @@ const ja: Messages = {
       heading: '型とほかの NodeSet',
       items: [
         '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。',
+        'ツリーの上の「型階層」タブで、NodeSet の型を上位の型の下に並べて表示します。型の詳細には、上位の型や Interface から継承した子ノードと、その継承元を表示します。',
         '「ファイル」メニューの「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
         '「書き出し…」でノードの一覧を CSV・Markdown の表に書き出し、「CSV から追加…」で CSV の行からノードをまとめて作ります。',
         '「比較…」で、開いている NodeSet と別のファイルの違いを一覧します。',

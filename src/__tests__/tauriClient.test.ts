@@ -36,6 +36,8 @@ import {
   exportNodesTable,
   getAppVersion,
   getReferenceGraph,
+  getInheritedMembers,
+  getTypeHierarchy,
   importNodes,
   copyNodes,
   pasteNodes,
@@ -353,6 +355,14 @@ describe('tauriClient', () => {
     invokeMock.mockResolvedValue(report);
     await expect(restoreReferenceNodeSets()).resolves.toBe(report);
     expect(invokeMock).toHaveBeenLastCalledWith('restore_reference_nodesets');
+  });
+
+  it('getInheritedMembers and getTypeHierarchy invoke their commands', async () => {
+    invokeMock.mockResolvedValue([]);
+    await expect(getInheritedMembers('ns=1;i=1001')).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenCalledWith('get_inherited_members', { nodeId: 'ns=1;i=1001' });
+    await expect(getTypeHierarchy()).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenCalledWith('get_type_hierarchy');
   });
 
   it('getReferenceGraph invokes get_reference_graph with the node id', async () => {

@@ -12,6 +12,8 @@ import type {
   NodeSetComparison,
   ParentLink,
   ReferenceGraph,
+  InheritedMember,
+  TypeTreeItem,
   RestoreReport,
   SampleNodeSet,
 } from '../types/nodeset';
@@ -143,6 +145,16 @@ export async function exportNodesTable(
 /** 指定ノードを中心とした参照関係グラフを取得する */
 export async function getReferenceGraph(nodeId: string): Promise<ReferenceGraph> {
   return invoke<ReferenceGraph>('get_reference_graph', { nodeId });
+}
+
+/** 型が上位の型・Interface から継承した子ノード */
+export async function getInheritedMembers(nodeId: string): Promise<InheritedMember[]> {
+  return invoke<InheritedMember[]>('get_inherited_members', { nodeId });
+}
+
+/** NodeSet の型と、その上位の型の継承関係 */
+export async function getTypeHierarchy(): Promise<TypeTreeItem[]> {
+  return invoke<TypeTreeItem[]>('get_type_hierarchy');
 }
 
 /** ファイル選択ダイアログを開き、選択された NodeSet2.xml のパスを返す（キャンセル時は null） */
