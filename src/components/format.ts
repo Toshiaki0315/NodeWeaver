@@ -1,4 +1,4 @@
-import type { LocalizedText, UANode } from '../types/nodeset';
+import type { LocalizedText, UANode, ValueView } from '../types/nodeset';
 
 /** ツリーや見出しに表示するノード名（DisplayName が空なら BrowseName） */
 export function nodeLabel(node: UANode): string {
@@ -78,4 +78,22 @@ export const BUILT_IN_SCALAR_TYPES = [
 export function builtInTypeName(dataType: string): string {
   const match = /^i=(\d+)$/.exec(dataType.trim());
   return (match && BUILT_IN_SCALAR_TYPES[Number(match[1]) - 1]) || dataType;
+}
+
+/** 値の短い表記（スカラーは値、配列は `[1, 2]`、Structure は `X=1, Y=[2]`）。値が無ければ null */
+export function valueText(view: ValueView | null | undefined): string | null {
+  switch (view?.kind) {
+    case 'scalar':
+      return view.text;
+    case 'array':
+      return view.items ? `[${view.items.join(', ')}]` : null;
+    case 'structure':
+      return view.values
+        ? view.values
+            .map(({ name, text, items }) => `${name}=${items ? `[${items.join(', ')}]` : text}`)
+            .join(', ')
+        : null;
+    default:
+      return null;
+  }
 }

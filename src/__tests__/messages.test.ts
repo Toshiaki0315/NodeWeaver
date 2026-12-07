@@ -126,6 +126,12 @@ describe('messages', () => {
     expect(messages.ja.commandError(errors[2])).toBe('/m/a.xml を読み込めませんでした: os error');
   });
 
+  it('says when a typed value is empty', () => {
+    const empty = { code: 'invalidValue', typeName: 'Double', value: '', message: '' } as const;
+    expect(messages.en.commandError(empty)).toBe('An empty value is not a valid Double value');
+    expect(messages.ja.commandError(empty)).toBe('空の値は Double の値として正しくありません');
+  });
+
   it('counts the differing nodes after a comparison', () => {
     expect(messages.en.compared('old.xml', 0)).toBe('Compared with old.xml: no differences');
     expect(messages.en.compared('old.xml', 1)).toBe('Compared with old.xml: 1 node differs');

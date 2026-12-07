@@ -6,6 +6,7 @@ use super::editor::{parent_node_id_mut, EditError, ParentLink};
 use super::references::defining_namespace;
 use super::subtree::{is_child_reference, topmost, Hierarchy, NodeIdAllocator};
 use super::{Alias, NodeId, NodeSet, QualifiedName, Reference, UANode};
+use crate::xml::value_ids::{map_value_ids, IdMapper};
 
 const HAS_SUBTYPE: &str = "HasSubtype";
 const OBJECTS_FOLDER: u32 = 85;
@@ -19,7 +20,7 @@ const ORGANIZES: &str = "Organizes";
 /// - 最上位のノードは元の親との関係を外して `parent` の下に置く。`parent` が無ければ、
 ///   インスタンスは Objects フォルダの下に置き、型は上位の型のサブタイプのままにする
 /// - 取り込まないサブタイプへの参照は外す
-/// - Value の XML の中の NodeId は読み替えない
+/// - Value の XML の中の NodeId（`Identifier`）と QualifiedName の名前空間の番号も同じように読み替える
 pub(super) fn import_nodes(
     target: &mut NodeSet,
     source: &NodeSet,
@@ -247,8 +248,14 @@ impl<'a> Importer<'a> {
                 .and_then(|parent| self.mapping.get(&parent).cloned());
         }
         match &mut node {
-            UANode::Variable(v) => v.data_type = self.text(&v.data_type),
-            UANode::VariableType(v) => v.data_type = self.text(&v.data_type),
+            UANode::Variable(v) => {
+                v.data_type = self.text(&v.data_type);
+                v.value = v.value.take().map(|raw| map_value_ids(&raw, self));
+            }
+            UANode::VariableType(v) => {
+                v.data_type = self.text(&v.data_type);
+                v.value = v.value.take().map(|raw| map_value_ids(&raw, self));
+            }
             UANode::Method(m) => {
                 m.method_declaration_id =
                     m.method_declaration_id.take().map(|id| self.node_id(&id));
@@ -278,6 +285,16 @@ impl<'a> Importer<'a> {
         } else {
             !(is_root && is_child_reference(self.source, &reference.reference_type))
         }
+    }
+}
+
+impl IdMapper for Importer<'_> {
+    fn node_id(&mut self, id: &NodeId) -> NodeId {
+        Importer::node_id(self, id)
+    }
+
+    fn namespace(&mut self, index: u16) -> u16 {
+        Importer::namespace(self, index)
     }
 }
 
@@ -454,6 +471,41 @@ mod tests {
                     node_id: id("ns=3;i=20"),
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn maps_node_ids_inside_values() {
+        let source = read(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:source</Uri><Uri>http://opcfoundation.org/UA/DI/</Uri></NamespaceUris>
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Plant">
+    <DisplayName>Plant</DisplayName>
+    <References><Reference ReferenceType="HasComponent">ns=1;i=2</Reference></References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=2" BrowseName="1:Target" ParentNodeId="ns=1;i=1" DataType="NodeId">
+    <DisplayName>Target</DisplayName>
+    <Value><NodeId xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><Identifier>ns=1;i=1</Identifier></NodeId></Value>
+  </UAVariable>
+  <UAVariableType NodeId="ns=1;i=3" BrowseName="1:DeviceRefType" DataType="QualifiedName">
+    <DisplayName>DeviceRefType</DisplayName>
+    <Value><QualifiedName xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd"><NamespaceIndex>2</NamespaceIndex><Name>Device</Name></QualifiedName></Value>
+  </UAVariableType>
+</UANodeSet>"#,
+        );
+        let mut target = read(TARGET);
+        import_nodes(&mut target, &source, &ids(&["ns=1;i=1", "ns=1;i=3"]), None).unwrap();
+        let value = |text: &str| match node(&target, text) {
+            UANode::Variable(v) => v.value.clone().unwrap(),
+            UANode::VariableType(v) => v.value.clone().unwrap(),
+            _ => panic!("not a variable"),
+        };
+        // 取り込んだノードは新しい NodeId に、ほかの名前空間は取り込み先の番号に読み替える
+        assert!(value("ns=1;i=9").contains("<Identifier>ns=1;i=8</Identifier>"));
+        assert!(value("ns=1;i=10").contains("<NamespaceIndex>2</NamespaceIndex>"));
+        assert_eq!(
+            target.namespace_uris,
+            ["urn:target", "http://opcfoundation.org/UA/DI/"]
         );
     }
 

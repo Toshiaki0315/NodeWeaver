@@ -3,7 +3,7 @@ import { renderInEnglish, renderInJapanese } from './i18n';
 import { describe, it, expect, vi } from 'vitest';
 import { VariableAttributesForm } from '../components/VariableAttributesForm';
 import { sampleOverview } from './fixtures';
-import type { UANode, VariableNode } from '../types/nodeset';
+import type { UANode, ValueView, VariableNode } from '../types/nodeset';
 
 const temperature = sampleOverview.nodes[1] as VariableNode;
 
@@ -27,15 +27,13 @@ const speedType: VariableNode = {
   isAbstract: false,
 };
 
-function renderForm(node: VariableNode = temperature, scalarValue: string | null = '21.5') {
+function renderForm(
+  node: VariableNode = temperature,
+  value: ValueView | null = { kind: 'scalar', text: '21.5' },
+) {
   const onUpdate = vi.fn();
   renderInEnglish(
-    <VariableAttributesForm
-      node={node}
-      scalarValue={scalarValue}
-      dataTypes={[status]}
-      onUpdate={onUpdate}
-    />,
+    <VariableAttributesForm node={node} value={value} dataTypes={[status]} onUpdate={onUpdate} />,
   );
   return onUpdate;
 }
@@ -117,18 +115,147 @@ describe('VariableAttributesForm', () => {
   });
 
   it('shows values it cannot edit as read-only XML and keeps them', () => {
-    const raw = '<ListOfInt32><Int32>1</Int32></ListOfInt32>';
-    const onUpdate = renderForm({ ...temperature, value: raw } as VariableNode, null);
+    const raw = '<ListOfInt32><Int32>1</Int32><Int32>2</Int32></ListOfInt32>';
+    const onUpdate = renderForm({ ...temperature, value: raw, valueRank: 2 } as VariableNode, null);
     const value = screen.getByLabelText('Value');
     expect(value).toHaveValue(raw);
     expect(value).toHaveAttribute('readonly');
     expect(
-      screen.getByText(
-        'This value is not a scalar of a built-in type, so it cannot be edited here',
-      ),
+      screen.getByText('Values of this kind cannot be edited here; it is shown as XML'),
     ).toBeInTheDocument();
     apply();
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ value: { kind: 'keep' } }));
+  });
+
+  describe('array values', () => {
+    const levels = {
+      ...temperature,
+      dataType: 'Int32',
+      valueRank: 1,
+      value: '<ListOfInt32><Int32>1</Int32><Int32>2</Int32></ListOfInt32>',
+    } as VariableNode;
+    const view: ValueView = { kind: 'array', typeName: 'Int32', items: ['1', '2'] };
+
+    it('edits, adds and removes items', () => {
+      const onUpdate = renderForm(levels, view);
+      const group = screen.getByRole('group', { name: 'Value (Int32[])' });
+      expect(within(group).getByLabelText('Item 1')).toHaveValue('1');
+      fireEvent.change(within(group).getByLabelText('Item 2'), { target: { value: '5' } });
+      fireEvent.click(within(group).getByRole('button', { name: 'Add item' }));
+      fireEvent.change(within(group).getByLabelText('Item 3'), { target: { value: '7' } });
+      fireEvent.click(within(group).getByRole('button', { name: 'Remove item 1' }));
+      apply();
+      expect(onUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ value: { kind: 'array', items: ['5', '7'] } }),
+      );
+    });
+
+    it('keeps unchanged items and clears the value when unset', () => {
+      const onUpdate = renderForm(levels, view);
+      apply();
+      expect(onUpdate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ value: { kind: 'keep' } }),
+      );
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Set a value' }));
+      expect(screen.queryByLabelText('Item 1')).toBeNull();
+      apply();
+      expect(onUpdate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ value: { kind: 'clear' } }),
+      );
+    });
+
+    it('starts a value from an empty array', () => {
+      const onUpdate = renderForm({ ...temperature, valueRank: 1 } as VariableNode, {
+        kind: 'array',
+        typeName: 'Double',
+      });
+      const toggle = screen.getByRole('checkbox', { name: 'Set a value' });
+      expect(toggle).not.toBeChecked();
+      fireEvent.click(toggle);
+      expect(screen.getByText('No items')).toBeInTheDocument();
+      apply();
+      expect(onUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ value: { kind: 'array', items: [] } }),
+      );
+    });
+
+    it('waits for a new DataType to be applied before editing the value', () => {
+      const onUpdate = renderForm(levels, view);
+      fireEvent.change(screen.getByLabelText('Item 1'), { target: { value: '9' } });
+      change('DataType', 'Double');
+      expect(
+        screen.getByText('Apply the DataType and ValueRank first to edit this value'),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText('Item 1')).toBeNull();
+      apply();
+      expect(onUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ dataType: 'Double', value: { kind: 'keep' } }),
+      );
+    });
+  });
+
+  describe('structure values', () => {
+    const goal = { ...temperature, dataType: 'ns=1;i=3001' } as VariableNode;
+    const view: ValueView = {
+      kind: 'structure',
+      fields: [
+        { name: 'Target', typeName: 'Double', isArray: false },
+        { name: 'Label', typeName: 'String', isArray: false },
+        { name: 'Steps', typeName: 'Int32', isArray: true },
+      ],
+      values: [
+        { name: 'Target', text: '21.5' },
+        { name: 'Label', text: '' },
+        { name: 'Steps', items: ['1'] },
+      ],
+    };
+
+    it('edits each field', () => {
+      const onUpdate = renderForm(goal, view);
+      expect(screen.getByLabelText('Target (Double)')).toHaveValue('21.5');
+      change('Target (Double)', '22');
+      change('Label (String)', 'Hot');
+      const steps = screen.getByRole('group', { name: 'Steps (Int32[])' });
+      fireEvent.click(within(steps).getByRole('button', { name: 'Add item' }));
+      fireEvent.change(within(steps).getByLabelText('Item 2'), { target: { value: '2' } });
+      apply();
+      expect(onUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          value: {
+            kind: 'structure',
+            fields: [
+              { name: 'Target', text: '22' },
+              { name: 'Label', text: 'Hot' },
+              { name: 'Steps', items: ['1', '2'] },
+            ],
+          },
+        }),
+      );
+    });
+
+    it('starts from empty fields when there is no value yet', () => {
+      const onUpdate = renderForm(goal, { kind: 'structure', fields: view.fields });
+      expect(screen.queryByLabelText('Target (Double)')).toBeNull();
+      apply();
+      expect(onUpdate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ value: { kind: 'keep' } }),
+      );
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Set a value' }));
+      change('Target (Double)', '1');
+      apply();
+      expect(onUpdate).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          value: {
+            kind: 'structure',
+            fields: [
+              { name: 'Target', text: '1' },
+              { name: 'Label', text: '' },
+              { name: 'Steps', items: [] },
+            ],
+          },
+        }),
+      );
+    });
   });
 
   it('suggests built-in and NodeSet data types', () => {
@@ -167,7 +294,7 @@ describe('VariableAttributesForm', () => {
     renderInJapanese(
       <VariableAttributesForm
         node={{ ...temperature, value: '<X/>' } as VariableNode}
-        scalarValue={null}
+        value={null}
         dataTypes={[]}
         onUpdate={vi.fn()}
       />,
@@ -175,8 +302,23 @@ describe('VariableAttributesForm', () => {
     expect(screen.getByRole('heading', { name: 'Variable の属性' })).toBeInTheDocument();
     expect(screen.getByLabelText('DataType')).toBeInTheDocument();
     expect(
-      screen.getByText('この値は組み込み型のスカラーではないため、ここでは編集できません'),
+      screen.getByText('この種類の値はここでは編集できません（XML のまま表示しています）'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '適用' })).toBeInTheDocument();
+  });
+
+  it('shows the array editor in Japanese', () => {
+    renderInJapanese(
+      <VariableAttributesForm
+        node={{ ...temperature, valueRank: 1 } as VariableNode}
+        value={{ kind: 'array', typeName: 'Int32', items: ['1'] }}
+        dataTypes={[]}
+        onUpdate={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('checkbox', { name: '値を設定する' })).toBeChecked();
+    expect(screen.getByLabelText('要素 1')).toHaveValue('1');
+    expect(screen.getByRole('button', { name: '要素を追加' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '要素 1 を削除' })).toBeInTheDocument();
   });
 });

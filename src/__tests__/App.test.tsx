@@ -165,7 +165,7 @@ const emptyView: EditorView = {
     nodes: [],
     tree: [],
     issues: [],
-    scalarValues: [],
+    values: [],
     methodArguments: [],
     definitionKinds: [],
   },

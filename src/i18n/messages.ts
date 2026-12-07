@@ -227,9 +227,11 @@ const en = {
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} is not valid`;
       case 'unsupportedValue':
-        return `Only scalar values of built-in types can be edited (DataType ${error.dataType})`;
+        return `This kind of value cannot be edited (DataType ${error.dataType})`;
       case 'invalidValue':
-        return `${error.value} is not a valid ${error.typeName} value`;
+        return error.value === ''
+          ? `An empty value is not a valid ${error.typeName} value`
+          : `${error.value} is not a valid ${error.typeName} value`;
       case 'duplicateReference':
         return `${error.nodeId} already has a ${error.referenceType} reference to ${error.target}`;
       case 'referenceNotFound':
@@ -255,7 +257,13 @@ const en = {
     }
   },
   variableAttributes: (nodeClass: string) => `${nodeClass} attributes`,
-  valueNotEditable: 'This value is not a scalar of a built-in type, so it cannot be edited here',
+  valueNotEditable: 'Values of this kind cannot be edited here; it is shown as XML',
+  setValue: 'Set a value',
+  addItem: 'Add item',
+  itemLabel: (n: number) => `Item ${n}`,
+  removeItem: (n: number) => `Remove item ${n}`,
+  noItems: 'No items',
+  applyTypeFirst: 'Apply the DataType and ValueRank first to edit this value',
   noArguments: 'No arguments',
   addArgument: 'Add argument',
   removeArgument: (n: number) => `Remove argument ${n}`,
@@ -619,9 +627,11 @@ const ja: Messages = {
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} は正しくありません`;
       case 'unsupportedValue':
-        return `値を編集できるのは組み込み型のスカラーだけです（DataType ${error.dataType}）`;
+        return `この種類の値は編集できません（DataType ${error.dataType}）`;
       case 'invalidValue':
-        return `${error.value} は ${error.typeName} の値として正しくありません`;
+        return error.value === ''
+          ? `空の値は ${error.typeName} の値として正しくありません`
+          : `${error.value} は ${error.typeName} の値として正しくありません`;
       case 'duplicateReference':
         return `${error.nodeId} には ${error.target} への ${error.referenceType} 参照がすでにあります`;
       case 'referenceNotFound':
@@ -647,7 +657,13 @@ const ja: Messages = {
     }
   },
   variableAttributes: (nodeClass) => `${nodeClass} の属性`,
-  valueNotEditable: 'この値は組み込み型のスカラーではないため、ここでは編集できません',
+  valueNotEditable: 'この種類の値はここでは編集できません（XML のまま表示しています）',
+  setValue: '値を設定する',
+  addItem: '要素を追加',
+  itemLabel: (n) => `要素 ${n}`,
+  removeItem: (n) => `要素 ${n} を削除`,
+  noItems: '要素はありません',
+  applyTypeFirst: 'この値を編集するには、先に DataType と ValueRank を適用してください',
   noArguments: '引数はありません',
   addArgument: '引数を追加',
   removeArgument: (n) => `引数 ${n} を削除`,

@@ -2,11 +2,11 @@
 
 use serde::Serialize;
 
+use super::value::{value_view, ValueView};
 use super::{
     build_tree, definition_kinds, method_arguments, validate_with, DefinitionKind, MethodArguments,
     ModelTableEntry, NodeSet, ReferenceLibrary, TreeItem, UANode, ValidationIssue,
 };
-use crate::xml::variant::scalar_value_text;
 
 /// メッセージ付きのバリデーション結果
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -24,8 +24,8 @@ pub struct NodeSetOverview {
     pub nodes: Vec<UANode>,
     pub tree: Vec<TreeItem>,
     pub issues: Vec<ReportedIssue>,
-    /// `nodes` と同じ並びで、Value が組み込みスカラー型ならその文字列表現
-    pub scalar_values: Vec<Option<String>>,
+    /// `nodes` と同じ並びで、Variable / VariableType の値を表示・編集できる形
+    pub values: Vec<Option<ValueView>>,
     /// `nodes` と同じ並びで、Method ならその引数
     pub method_arguments: Vec<Option<MethodArguments>>,
     /// `nodes` と同じ並びで、定義を持てる DataType ならその種類
@@ -47,17 +47,10 @@ impl NodeSetOverview {
                 issue,
             })
             .collect();
-        let scalar_values = set
+        let values = set
             .nodes
             .iter()
-            .map(|node| {
-                let value = match node {
-                    UANode::Variable(var) => var.value.as_deref(),
-                    UANode::VariableType(var_type) => var_type.value.as_deref(),
-                    _ => None,
-                };
-                value.and_then(scalar_value_text)
-            })
+            .map(|node| value_view(&set, node))
             .collect();
         let method_arguments = set
             .nodes
@@ -74,7 +67,7 @@ impl NodeSetOverview {
             nodes: set.nodes,
             tree,
             issues,
-            scalar_values,
+            values,
             method_arguments,
             definition_kinds,
         }
@@ -171,15 +164,26 @@ mod tests {
     }
 
     #[test]
-    fn exposes_scalar_values_as_text() {
+    fn exposes_how_values_can_be_edited() {
         let xml = include_str!("../../tests/fixtures/minimal_nodeset2.xml");
         let mut set = crate::xml::read_nodeset(xml).unwrap();
         if let UANode::Variable(var) = &mut set.nodes[1] {
             var.value = Some("<uax:Double>21.5</uax:Double>".into());
         }
         let overview = NodeSetOverview::new(set);
-        assert_eq!(overview.scalar_values, [None, Some("21.5".to_string())]);
+        assert_eq!(
+            overview.values,
+            [
+                None,
+                Some(ValueView::Scalar {
+                    text: "21.5".into()
+                })
+            ]
+        );
         let json = serde_json::to_value(&overview).unwrap();
-        assert_eq!(json["scalarValues"], serde_json::json!([null, "21.5"]));
+        assert_eq!(
+            json["values"],
+            serde_json::json!([null, { "kind": "scalar", "text": "21.5" }])
+        );
     }
 }

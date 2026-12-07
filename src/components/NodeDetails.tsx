@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import type { Reference, UANode } from '../types/nodeset';
+import type { Reference, UANode, ValueView } from '../types/nodeset';
 import {
   accessLevelLabel,
   formatLocalizedText,
   nodeIdLabel,
   nodeLabel,
   valueRankLabel,
+  valueText,
 } from './format';
 import { useI18n } from '../i18n/I18nProvider';
 
@@ -13,19 +14,14 @@ interface NodeDetailsProps {
   node: UANode | null;
   /** 指定すると参照ごとに削除ボタンを表示する */
   onDeleteReference?: (reference: Reference) => void;
-  /** Variable / VariableType の値が組み込み型のスカラーなら、その文字列表現 */
-  scalarValue?: string | null;
+  /** 値を表示できる形（扱えない値は null。XML のまま表示する） */
+  value?: ValueView | null;
   /** 名前を表示できるノード（NodeSet のノードと参照用 NodeSet の型） */
   knownNodes?: UANode[];
 }
 
 /** 選択ノードの属性と参照一覧 */
-export function NodeDetails({
-  node,
-  onDeleteReference,
-  scalarValue,
-  knownNodes = [],
-}: NodeDetailsProps) {
+export function NodeDetails({ node, onDeleteReference, value, knownNodes = [] }: NodeDetailsProps) {
   const { t } = useI18n();
   if (!node) {
     return <p className="placeholder">{t.selectNodePrompt}</p>;
@@ -49,7 +45,7 @@ export function NodeDetails({
             <dd>{formatLocalizedText(node.description)}</dd>
           </>
         )}
-        <VariableAttributes node={node} scalarValue={scalarValue} knownNodes={knownNodes} />
+        <VariableAttributes node={node} value={value} knownNodes={knownNodes} />
       </dl>
 
       <h3>{t.references}</h3>
@@ -103,11 +99,11 @@ function Field({ term, children }: { term: string; children: ReactNode }) {
 /** Variable / VariableType 固有の属性（それ以外のノードでは何も表示しない） */
 function VariableAttributes({
   node,
-  scalarValue,
+  value,
   knownNodes,
 }: {
   node: UANode;
-  scalarValue?: string | null;
+  value?: ValueView | null;
   knownNodes: UANode[];
 }) {
   if (node.nodeClass !== 'Variable' && node.nodeClass !== 'VariableType') {
@@ -128,7 +124,9 @@ function VariableAttributes({
         <Field term="IsAbstract">{String(node.isAbstract)}</Field>
       )}
       {node.value !== undefined && (
-        <Field term="Value">{scalarValue ?? <code className="raw-value">{node.value}</code>}</Field>
+        <Field term="Value">
+          {valueText(value) ?? <code className="raw-value">{node.value}</code>}
+        </Field>
       )}
     </>
   );

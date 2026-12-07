@@ -21,6 +21,7 @@ pub mod property;
 pub mod references;
 pub mod subtree;
 pub mod validation;
+pub mod value;
 
 use thiserror::Error;
 
@@ -47,6 +48,7 @@ pub use references::{
     MissingModel, ReferenceLibrary, ReferenceNodeSet, ReferenceSummary, ReferenceView,
 };
 pub use validation::{validate, validate_with, ValidationIssue};
+pub use value::{value_view, ValueView};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DomainError {

@@ -1,4 +1,4 @@
-//! `Value` 要素に入る Variant の XML 表現のうち、組み込み型のスカラー値の読み書き
+//! `Value` 要素に入る Variant の XML 表現のうち、組み込み型のスカラー値と配列の読み書き
 
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -32,8 +32,12 @@ pub enum VariantError {
     UnsupportedType(String),
 }
 
-fn is_scalar_type(name: &str) -> bool {
-    SCALAR_TYPES.iter().any(|(_, scalar)| *scalar == name)
+/// 組み込みスカラー型の名前なら、その型名
+pub(crate) fn scalar_type(name: &str) -> Option<&'static str> {
+    SCALAR_TYPES
+        .iter()
+        .find(|(_, scalar)| *scalar == name)
+        .map(|(_, scalar)| *scalar)
 }
 
 /// 組み込みスカラー型の値なら、その文字列表現を返す（配列・構造体・未知の型は `None`）
@@ -43,20 +47,53 @@ pub fn scalar_value_text(raw: &str) -> Option<String> {
         Event::Empty(element) => (local_name(element.local_name().as_ref())?, String::new()),
         Event::Start(element) => {
             let name = local_name(element.local_name().as_ref())?;
-            let mut text = String::new();
-            loop {
-                match reader.read_event().ok()? {
-                    Event::Text(t) => text.push_str(&t.unescape().ok()?),
-                    Event::End(end) if local_name(end.local_name().as_ref())? == name => break,
-                    _ => return None,
-                }
-            }
+            let text = element_text(&mut reader, &name)?;
             (name, text)
         }
         _ => return None,
     };
     let at_end = matches!(reader.read_event(), Ok(Event::Eof));
-    (at_end && is_scalar_type(&name)).then_some(text)
+    (at_end && scalar_type(&name).is_some()).then_some(text)
+}
+
+/// 組み込みスカラー型の配列（`ListOf...`）なら、要素の型名と各要素の文字列表現を返す
+pub fn array_value_items(raw: &str) -> Option<(&'static str, Vec<String>)> {
+    let mut reader = Reader::from_str(raw.trim());
+    let (list_name, empty) = match reader.read_event().ok()? {
+        Event::Start(element) => (local_name(element.local_name().as_ref())?, false),
+        Event::Empty(element) => (local_name(element.local_name().as_ref())?, true),
+        _ => return None,
+    };
+    let type_name = scalar_type(list_name.strip_prefix("ListOf")?)?;
+    let mut items = Vec::new();
+    if !empty {
+        loop {
+            match reader.read_event().ok()? {
+                Event::Start(item) if local_name(item.local_name().as_ref())? == type_name => {
+                    items.push(element_text(&mut reader, type_name)?);
+                }
+                Event::Empty(item) if local_name(item.local_name().as_ref())? == type_name => {
+                    items.push(String::new());
+                }
+                Event::Text(text) if text.unescape().ok()?.trim().is_empty() => {}
+                Event::End(_) => break,
+                _ => return None,
+            }
+        }
+    }
+    matches!(reader.read_event(), Ok(Event::Eof)).then_some((type_name, items))
+}
+
+/// 開始タグを読んだ後の、終了タグまでのテキスト（子要素があれば `None`）
+fn element_text(reader: &mut Reader<&[u8]>, name: &str) -> Option<String> {
+    let mut text = String::new();
+    loop {
+        match reader.read_event().ok()? {
+            Event::Text(t) => text.push_str(&t.unescape().ok()?),
+            Event::End(end) if local_name(end.local_name().as_ref())? == name => return Some(text),
+            _ => return None,
+        }
+    }
 }
 
 fn local_name(bytes: &[u8]) -> Option<String> {
@@ -65,7 +102,29 @@ fn local_name(bytes: &[u8]) -> Option<String> {
 
 /// 型名と文字列から Variant の XML を作る。値が型に合わなければエラー
 pub fn scalar_value_xml(type_name: &str, text: &str) -> Result<String, VariantError> {
-    if !is_scalar_type(type_name) {
+    let content = scalar_content(type_name, text)?;
+    Ok(format!(
+        "<{type_name} xmlns=\"{TYPES_NAMESPACE}\">{content}</{type_name}>"
+    ))
+}
+
+/// 要素の型名と各要素の文字列から `ListOf...` の XML を作る。値が型に合わなければエラー
+pub fn array_value_xml(type_name: &str, items: &[String]) -> Result<String, VariantError> {
+    if scalar_type(type_name).is_none() {
+        return Err(VariantError::UnsupportedType(type_name.into()));
+    }
+    let items = items
+        .iter()
+        .map(|text| {
+            scalar_content(type_name, text).map(|c| format!("<{type_name}>{c}</{type_name}>"))
+        })
+        .collect::<Result<String, _>>()?;
+    Ok(list_xml(&format!("ListOf{type_name}"), items))
+}
+
+/// 組み込みスカラー型の値の要素の中身（検証・正規化・エスケープ済み）
+pub(crate) fn scalar_content(type_name: &str, text: &str) -> Result<String, VariantError> {
+    if scalar_type(type_name).is_none() {
         return Err(VariantError::UnsupportedType(type_name.into()));
     }
     let invalid = || VariantError::InvalidValue {
@@ -94,9 +153,7 @@ pub fn scalar_value_xml(type_name: &str, text: &str) -> Result<String, VariantEr
         // String は前後の空白も値の一部として残す
         _ => escape(text),
     };
-    Ok(format!(
-        "<{type_name} xmlns=\"{TYPES_NAMESPACE}\">{content}</{type_name}>"
-    ))
+    Ok(content)
 }
 
 fn integer<T: std::str::FromStr + ToString>(value: &str) -> Option<String> {
@@ -299,6 +356,73 @@ mod tests {
     fn round_trips_written_values() {
         let written = scalar_value_xml("String", "x & y").unwrap();
         assert_eq!(scalar_value_text(&written).as_deref(), Some("x & y"));
+    }
+
+    #[test]
+    fn writes_arrays_of_built_in_types() {
+        assert_eq!(
+            array_value_xml("Int32", &[" 1 ".into(), "-2".into()]),
+            Ok(xml("ListOfInt32", "<Int32>1</Int32><Int32>-2</Int32>"))
+        );
+        assert_eq!(
+            array_value_xml("String", &["a & b".into()]),
+            Ok(xml("ListOfString", "<String>a &amp; b</String>"))
+        );
+        assert_eq!(
+            array_value_xml("Double", &[]),
+            Ok("<ListOfDouble xmlns=\"http://opcfoundation.org/UA/2008/02/Types.xsd\"/>".into())
+        );
+        assert_eq!(
+            array_value_xml("Byte", &["1".into(), "256".into()]),
+            Err(VariantError::InvalidValue {
+                type_name: "Byte".into(),
+                value: "256".into(),
+            })
+        );
+        assert_eq!(
+            array_value_xml("Guid", &[]),
+            Err(VariantError::UnsupportedType("Guid".into()))
+        );
+    }
+
+    #[test]
+    fn reads_arrays_of_built_in_types() {
+        let cases = [
+            (
+                xml("ListOfDouble", "<Double>1.5</Double>\n  <Double>2</Double>"),
+                Some(("Double", vec!["1.5", "2"])),
+            ),
+            (
+                "<uax:ListOfString><uax:String>a &lt; b</uax:String><uax:String/></uax:ListOfString>"
+                    .to_string(),
+                Some(("String", vec!["a < b", ""])),
+            ),
+            ("<ListOfInt32/>".to_string(), Some(("Int32", vec![]))),
+            ("<ListOfInt32><Double>1</Double></ListOfInt32>".to_string(), None),
+            ("<ListOfGuid><Guid/></ListOfGuid>".to_string(), None),
+            ("<ListOfInt32>1</ListOfInt32>".to_string(), None),
+            ("<Int32>1</Int32>".to_string(), None),
+        ];
+        for (raw, expected) in cases {
+            let expected = expected.map(|(name, items): (&str, Vec<&str>)| {
+                (
+                    name,
+                    items.into_iter().map(String::from).collect::<Vec<_>>(),
+                )
+            });
+            assert_eq!(
+                array_value_items(&raw)
+                    .as_ref()
+                    .map(|(name, items)| (*name, items.clone())),
+                expected,
+                "{raw}"
+            );
+        }
+        let written = array_value_xml("String", &[" x ".into()]).unwrap();
+        assert_eq!(
+            array_value_items(&written),
+            Some(("String", vec![" x ".to_string()]))
+        );
     }
 
     #[test]
