@@ -785,6 +785,88 @@ describe('App', () => {
     });
   });
 
+  describe('multiple selection', () => {
+    function addToSelection(name: string) {
+      fireEvent.click(screen.getByRole('button', { name: `Select ${name}` }), { metaKey: true });
+    }
+
+    it('acts on several nodes at once', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      select('SampleDevice');
+      addToSelection('Reset');
+      expect(screen.getByRole('heading', { name: '2 nodes selected' })).toBeInTheDocument();
+      expect(screen.queryByRole('tab')).toBeNull();
+
+      applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true, dirty: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Duplicate 2 nodes' }));
+      await screen.findByLabelText('Unsaved changes');
+      expect(applyMock).toHaveBeenLastCalledWith({
+        type: 'duplicateNodes',
+        nodeIds: ['ns=1;i=1001', 'ns=1;i=2000'],
+      });
+      // 編集のあとも選んだままにする
+      expect(screen.getByRole('heading', { name: '2 nodes selected' })).toBeInTheDocument();
+
+      applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true, dirty: true });
+      const form = screen.getByRole('form', { name: 'Move 2 nodes to another parent' });
+      fireEvent.change(within(form).getByLabelText('New parent'), { target: { value: 'i=85' } });
+      fireEvent.change(within(form).getByLabelText('ReferenceType'), {
+        target: { value: 'Organizes' },
+      });
+      fireEvent.click(within(form).getByRole('button', { name: 'Move' }));
+      await waitFor(() =>
+        expect(applyMock).toHaveBeenLastCalledWith({
+          type: 'moveNodes',
+          nodeIds: ['ns=1;i=1001', 'ns=1;i=2000'],
+          parent: { nodeId: 'i=85', referenceType: 'Organizes' },
+        }),
+      );
+
+      confirmMock.mockResolvedValueOnce(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete 2 nodes' }));
+      await waitFor(() =>
+        expect(confirmMock).toHaveBeenCalledWith(messages.en.deleteNodesDialog(2)),
+      );
+      expect(applyMock).toHaveBeenCalledTimes(2);
+
+      confirmMock.mockResolvedValueOnce(true);
+      applyMock.mockResolvedValueOnce(viewWithoutReset({ canUndo: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete 2 nodes' }));
+      await waitFor(() =>
+        expect(applyMock).toHaveBeenLastCalledWith({
+          type: 'deleteNodes',
+          nodeIds: ['ns=1;i=1001', 'ns=1;i=2000'],
+        }),
+      );
+      // 消えたノードは選択から外れ、残った 1 つの詳細を表示する
+      expect(
+        await screen.findByRole('heading', { level: 2, name: 'SampleDevice' }),
+      ).toBeInTheDocument();
+    });
+
+    it('goes back to one node with a plain click', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      select('SampleDevice');
+      addToSelection('Reset');
+      addToSelection('Reset');
+      expect(detailsHeading()).toHaveTextContent('SampleDevice');
+      addToSelection('Reset');
+      select('Reset');
+      expect(detailsHeading()).toHaveTextContent('Reset');
+      expect(screen.queryByRole('heading', { name: /nodes selected/ })).toBeNull();
+    });
+
+    it('can select nothing by removing the last node', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      select('Reset');
+      addToSelection('Reset');
+      expect(screen.getByText('Select a node to see its attributes')).toBeInTheDocument();
+    });
+  });
+
   describe('new NodeSet', () => {
     it('creates an untitled NodeSet with the given namespace URI', async () => {
       renderInEnglish(<App />);

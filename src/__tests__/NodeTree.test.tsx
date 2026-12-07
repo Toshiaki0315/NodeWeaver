@@ -66,6 +66,85 @@ describe('NodeTree', () => {
     expect(onSelect).toHaveBeenCalledWith(1);
   });
 
+  describe('multiple selection', () => {
+    function renderMulti(selectedIndex: number | null, selectedIndexes: number[]) {
+      const onSelect = vi.fn();
+      const onSelectMany = vi.fn();
+      renderInEnglish(
+        <NodeTree
+          nodes={sampleOverview.nodes}
+          tree={sampleOverview.tree}
+          selectedIndex={selectedIndex}
+          selectedIndexes={selectedIndexes}
+          onSelect={onSelect}
+          onSelectMany={onSelectMany}
+        />,
+      );
+      return { onSelect, onSelectMany };
+    }
+
+    const label = (name: string) => screen.getByRole('button', { name: `Select ${name}` });
+
+    it('adds and removes nodes with Command or Ctrl click', () => {
+      const { onSelect, onSelectMany } = renderMulti(1, [0, 1]);
+      fireEvent.click(label('Reset'), { metaKey: true });
+      expect(onSelectMany).toHaveBeenLastCalledWith([0, 1, 3]);
+      fireEvent.click(label('Temperature'), { ctrlKey: true });
+      expect(onSelectMany).toHaveBeenLastCalledWith([0]);
+      expect(onSelect).not.toHaveBeenCalled();
+      // 修飾キーなしのクリックは 1 つだけ選ぶ
+      fireEvent.click(label('Reset'));
+      expect(onSelect).toHaveBeenCalledWith(3);
+    });
+
+    it('selects a range of the shown rows with Shift click', () => {
+      const { onSelectMany } = renderMulti(0, [0]);
+      // Unit は Temperature が閉じているので範囲に入らない
+      fireEvent.click(label('Reset'), { shiftKey: true });
+      expect(onSelectMany).toHaveBeenLastCalledWith([0, 1, 3]);
+      fireEvent.click(screen.getByRole('button', { name: 'Expand Temperature' }));
+      fireEvent.click(label('Reset'), { shiftKey: true });
+      expect(onSelectMany).toHaveBeenLastCalledWith([0, 1, 2, 3]);
+    });
+
+    it('selects a range upwards, ending at the clicked node', () => {
+      const { onSelectMany } = renderMulti(3, [3]);
+      fireEvent.click(label('SampleDevice'), { shiftKey: true });
+      expect(onSelectMany).toHaveBeenLastCalledWith([3, 1, 0]);
+    });
+
+    it('starts a range at the clicked node when nothing is selected', () => {
+      const { onSelectMany } = renderMulti(null, []);
+      fireEvent.click(label('Temperature'), { shiftKey: true });
+      expect(onSelectMany).toHaveBeenLastCalledWith([1]);
+    });
+
+    it('marks every selected node', () => {
+      renderMulti(3, [0, 3]);
+      expect(screen.getByRole('tree')).toHaveAttribute('aria-multiselectable', 'true');
+      expect(screen.getByRole('treeitem', { name: 'SampleDevice' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      expect(screen.getByRole('treeitem', { name: 'Reset' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      expect(screen.getByRole('treeitem', { name: 'Temperature' })).toHaveAttribute(
+        'aria-selected',
+        'false',
+      );
+    });
+
+    it('selects one node with modifier keys when multiple selection is not offered', () => {
+      const onSelect = renderTree(0);
+      fireEvent.click(label('Reset'), { metaKey: true });
+      fireEvent.click(label('Temperature'), { shiftKey: true });
+      expect(onSelect.mock.calls).toEqual([[3], [1]]);
+      expect(screen.getByRole('tree')).not.toHaveAttribute('aria-multiselectable');
+    });
+  });
+
   it('highlights the selected node', () => {
     renderTree(1);
     expect(screen.getByRole('treeitem', { name: 'Temperature' })).toHaveAttribute(

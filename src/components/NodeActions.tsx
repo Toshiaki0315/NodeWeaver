@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { LocalizedText, NodeClass, UANode } from '../types/nodeset';
-import { hasQualifiedName, namespacePrefix, nodeLabel } from './format';
+import { hasQualifiedName, namespacePrefix } from './format';
+import { MOVABLE_CLASSES, MoveNodeForm, type NewParent } from './MoveNodeForm';
 import { TypeDefinitionSelect } from './TypeDefinitionSelect';
 import { useI18n } from '../i18n/I18nProvider';
 
@@ -18,11 +19,7 @@ export interface NewChild {
   typeDefinition?: string;
 }
 
-/** 移動先（新しい親の NodeId と、親 → 子の参照型） */
-export interface NewParent {
-  parent: string;
-  referenceType: string;
-}
+export type { NewParent };
 
 interface NodeActionsProps {
   node: UANode;
@@ -36,15 +33,6 @@ interface NodeActionsProps {
   onDuplicate: () => void;
   onMove: (parent: NewParent) => void;
 }
-
-/** 移動できるノードクラス（ParentNodeId を持つインスタンス） */
-const MOVABLE_CLASSES: NodeClass[] = ['Object', 'Variable', 'Method'];
-
-/** 子を持てるノードクラス（移動先の親の候補） */
-const PARENT_CLASSES: NodeClass[] = ['Object', 'Variable', 'ObjectType', 'VariableType'];
-
-/** NodeSet 外の移動先の候補（標準の Objects フォルダ） */
-const OBJECTS_FOLDER = { nodeId: 'i=85', label: 'Objects' };
 
 const NODE_CLASSES: NodeClass[] = [
   'Object',
@@ -63,9 +51,6 @@ const CHILD_REFERENCE_TYPES = [
   'HasOrderedComponent',
   'HasSubtype',
 ];
-
-/** インスタンスの親子関係の参照型（移動に使う） */
-const MOVE_REFERENCE_TYPES = CHILD_REFERENCE_TYPES.filter((type) => type !== 'HasSubtype');
 
 /** 選択ノードの編集・子ノード追加・移動・複製・削除。ノードや内容が変わったら親が key で作り直す。 */
 export function NodeActions({
@@ -91,13 +76,6 @@ export function NodeActions({
   const [childClass, setChildClass] = useState<NodeClass>('Variable');
   const [referenceType, setReferenceType] = useState(CHILD_REFERENCE_TYPES[0]);
   const [typeDefinition, setTypeDefinition] = useState('');
-
-  const [newParent, setNewParent] = useState('');
-  const [moveReferenceType, setMoveReferenceType] = useState(MOVE_REFERENCE_TYPES[0]);
-  const canMove = newParent.trim() !== '';
-  const parents = parentCandidates.filter(
-    (candidate) => candidate.nodeId !== node.nodeId && PARENT_CLASSES.includes(candidate.nodeClass),
-  );
 
   const canSave = hasQualifiedName(browseName);
   const canAdd = hasQualifiedName(childName);
@@ -136,13 +114,6 @@ export function NodeActions({
     });
     setChildName(prefix);
     setTypeDefinition('');
-  };
-
-  const handleMove = (event: FormEvent) => {
-    event.preventDefault();
-    if (canMove) {
-      onMove({ parent: newParent.trim(), referenceType: moveReferenceType });
-    }
   };
 
   return (
@@ -218,40 +189,12 @@ export function NodeActions({
       </form>
 
       {MOVABLE_CLASSES.includes(node.nodeClass) && (
-        <form onSubmit={handleMove} aria-labelledby={`${id}-move`}>
-          <h3 id={`${id}-move`}>{t.moveNode}</h3>
-          <label htmlFor={`${id}-parent`}>{t.newParent}</label>
-          <input
-            id={`${id}-parent`}
-            list={`${id}-parents`}
-            value={newParent}
-            placeholder="ns=1;i=1001"
-            onChange={(e) => setNewParent(e.target.value)}
-          />
-          <datalist id={`${id}-parents`}>
-            <option value={OBJECTS_FOLDER.nodeId} label={OBJECTS_FOLDER.label} />
-            {parents.map((candidate, i) => (
-              <option
-                key={`${i}:${candidate.nodeId}`}
-                value={candidate.nodeId}
-                label={nodeLabel(candidate)}
-              />
-            ))}
-          </datalist>
-          <label htmlFor={`${id}-move-reference`}>ReferenceType</label>
-          <select
-            id={`${id}-move-reference`}
-            value={moveReferenceType}
-            onChange={(e) => setMoveReferenceType(e.target.value)}
-          >
-            {MOVE_REFERENCE_TYPES.map((type) => (
-              <option key={type}>{type}</option>
-            ))}
-          </select>
-          <button type="submit" disabled={!canMove}>
-            {t.move}
-          </button>
-        </form>
+        <MoveNodeForm
+          title={t.moveNode}
+          parentCandidates={parentCandidates}
+          movingIds={[node.nodeId]}
+          onMove={onMove}
+        />
       )}
 
       <div className="node-buttons">

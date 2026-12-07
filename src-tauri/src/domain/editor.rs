@@ -1,6 +1,6 @@
 //! NodeSet の編集操作（ノードの追加・更新・削除）と Undo / Redo
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -12,7 +12,7 @@ use super::instantiate::instantiate;
 use super::method_arguments::{update_method_arguments, ArgumentDirection};
 use super::model_info::update_model_info;
 use super::references::{ReferenceLibrary, ReferenceView};
-use super::subtree::{duplicate_node, move_node};
+use super::subtree::{duplicate_node, duplicate_nodes, move_node, move_nodes};
 use super::{
     defaults, Argument, DataTypeField, Identifier, LocalizedText, ModelTableEntry, NewNodeSetError,
     NodeBase, NodeClass, NodeId, NodeSet, NodeSetOverview, QualifiedName, Reference, UADataType,
@@ -135,6 +135,15 @@ pub enum Edit {
     DuplicateNode { node_id: NodeId },
     /// ノード（Object・Variable・Method）を子孫ごと別の親の下へ移す
     MoveNode { node_id: NodeId, parent: ParentLink },
+    /// 複数のノードをまとめて削除する（取り消しは 1 回）
+    DeleteNodes { node_ids: Vec<NodeId> },
+    /// 複数のノードをそれぞれ子孫ごと複製する（選んだ子孫は祖先と一緒に複製する）
+    DuplicateNodes { node_ids: Vec<NodeId> },
+    /// 複数のノードをそれぞれ子孫ごと別の親の下へ移す（選んだ子孫は祖先と一緒に移す）
+    MoveNodes {
+        node_ids: Vec<NodeId>,
+        parent: ParentLink,
+    },
     /// `node_id` のノードに参照を記録する
     AddReference {
         node_id: NodeId,
@@ -209,6 +218,8 @@ pub enum EditError {
     TargetNotFound(NodeId),
     #[error("The reference type is empty")]
     EmptyReferenceType,
+    #[error("No nodes are selected")]
+    EmptySelection,
     #[error("Only Objects, Variables and Methods can be moved ({0})")]
     CannotMove(NodeId),
     #[error("{0} cannot be moved under itself or one of its children")]
@@ -428,6 +439,25 @@ fn apply_edit(
         Edit::MoveNode { node_id, parent } => {
             move_node(set, &node_id, parent)?;
             Ok(Some(node_id))
+        }
+        Edit::DeleteNodes { node_ids } => {
+            if node_ids.is_empty() {
+                return Err(EditError::EmptySelection);
+            }
+            let mut deleted = HashSet::new();
+            for node_id in &node_ids {
+                if deleted.insert(node_id) {
+                    delete_node(set, node_id)?;
+                }
+            }
+            Ok(None)
+        }
+        Edit::DuplicateNodes { node_ids } => {
+            Ok(duplicate_nodes(set, &node_ids)?.into_iter().next())
+        }
+        Edit::MoveNodes { node_ids, parent } => {
+            move_nodes(set, &node_ids, parent)?;
+            Ok(node_ids.into_iter().next())
         }
         Edit::AddReference {
             node_id,
@@ -1236,6 +1266,60 @@ mod tests {
         assert_eq!(
             editor.apply(Edit::DeleteNode { node_id: device() }),
             Err(EditError::NodeNotFound(device()))
+        );
+    }
+
+    #[test]
+    fn edits_several_nodes_as_one_step() {
+        let mut editor = editor();
+        let objects = NodeId::numeric(0, 85);
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "duplicateNodes", "nodeIds": ["ns=1;i=1001", "ns=1;i=1002"]
+        }))
+        .unwrap();
+        let focus = editor.apply(edit).unwrap().unwrap();
+        assert_eq!(editor.set().nodes.len(), 4);
+        assert!(editor.set().find_node(&focus).is_some());
+
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "moveNodes", "nodeIds": ["ns=1;i=1002"],
+            "parent": { "nodeId": "i=85", "referenceType": "Organizes" }
+        }))
+        .unwrap();
+        assert_eq!(editor.apply(edit), Ok(Some(temperature())));
+        assert!(find(&editor, &temperature())
+            .base()
+            .references
+            .iter()
+            .any(|r| r.target == objects && !r.is_forward));
+
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "deleteNodes", "nodeIds": ["ns=1;i=1001", "ns=1;i=1002", "ns=1;i=1001"]
+        }))
+        .unwrap();
+        assert_eq!(editor.apply(edit), Ok(None));
+        assert_eq!(editor.set().nodes.len(), 2);
+        // まとめた編集は 1 回で取り消せる
+        editor.undo().unwrap();
+        assert_eq!(editor.set().nodes.len(), 4);
+        assert!(editor.set().find_node(&device()).is_some());
+
+        // 途中で失敗すれば何も変えない
+        let before = editor.set().clone();
+        assert_eq!(
+            editor.apply(Edit::DeleteNodes {
+                node_ids: vec![device(), NodeId::numeric(1, 9999)]
+            }),
+            Err(EditError::NodeNotFound(NodeId::numeric(1, 9999)))
+        );
+        assert_eq!(editor.set(), &before);
+        assert_eq!(
+            editor.apply(Edit::DeleteNodes { node_ids: vec![] }),
+            Err(EditError::EmptySelection)
+        );
+        assert_eq!(
+            EditError::EmptySelection.to_string(),
+            "No nodes are selected"
         );
     }
 

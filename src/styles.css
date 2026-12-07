@@ -700,3 +700,23 @@ button {
   width: 100%;
   box-sizing: border-box;
 }
+
+.multi-node-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.multi-node-actions h2 {
+  margin: 0;
+}
+
+.selected-nodes {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 200px;
+  overflow: auto;
+}
+
+.selected-nodes .node-class {
+  margin-right: 6px;
+}

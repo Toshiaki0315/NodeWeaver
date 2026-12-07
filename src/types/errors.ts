@@ -18,6 +18,7 @@ export type CommandError = { message: string } & (
         | 'nothingToRedo'
         | 'emptyDataType'
         | 'emptyReferenceType'
+        | 'emptySelection'
         | 'emptyNamespaceUri'
         | 'emptyArgumentName'
         | 'emptyFieldName'

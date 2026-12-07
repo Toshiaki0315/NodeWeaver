@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { TreeItem, UANode } from '../types/nodeset';
 import { nodeLabel } from './format';
 import { allIndexes, filterTree, matchRange } from './treeFilter';
@@ -7,8 +7,24 @@ import { useI18n } from '../i18n/I18nProvider';
 interface NodeTreeProps {
   nodes: UANode[];
   tree: TreeItem[];
+  /** 操作の対象になる（最後に選んだ）ノード */
   selectedIndex: number | null;
+  /** 複数選択しているときの、選んだノードすべて（省略時は `selectedIndex` だけ） */
+  selectedIndexes?: readonly number[];
   onSelect: (index: number) => void;
+  /**
+   * ⌘ / Ctrl クリック（追加・解除）と Shift クリック（範囲）で選び直したノード。
+   * 最後の要素が操作の対象になる。省略すると複数選択できない
+   */
+  onSelectMany?: (indexes: number[]) => void;
+}
+
+/** 表示している行の index（上から順） */
+function shownRows(items: TreeItem[], expanded: ReadonlySet<number>): number[] {
+  return items.flatMap((item) => [
+    item.index,
+    ...(expanded.has(item.index) ? shownRows(item.children, expanded) : []),
+  ]);
 }
 
 /** `target` までの index の経路（見つからなければ空配列） */
@@ -45,7 +61,14 @@ function HighlightedLabel({ label, query }: { label: string; query: string }) {
  * 階層参照に基づくノードツリー。ルートのみ初期展開し、選択ノードの祖先は自動で展開してその行までスクロールする。
  * 検索語を入れると、一致したノードとその祖先だけを展開して表示する
  */
-export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps) {
+export function NodeTree({
+  nodes,
+  tree,
+  selectedIndex,
+  selectedIndexes,
+  onSelect,
+  onSelectMany,
+}: NodeTreeProps) {
   const { t } = useI18n();
   const id = useId();
   const [query, setQuery] = useState('');
@@ -97,6 +120,25 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
     }
   };
 
+  const selected: readonly number[] =
+    selectedIndexes ?? (selectedIndex === null ? [] : [selectedIndex]);
+
+  const handleLabelClick = (event: MouseEvent, index: number) => {
+    if (onSelectMany && (event.metaKey || event.ctrlKey)) {
+      onSelectMany(
+        selected.includes(index) ? selected.filter((i) => i !== index) : [...selected, index],
+      );
+    } else if (onSelectMany && event.shiftKey) {
+      const rows = shownRows(filtered.tree, shownExpanded);
+      const from = selectedIndex === null ? -1 : rows.indexOf(selectedIndex);
+      const to = rows.indexOf(index);
+      const range = from < 0 ? [index] : rows.slice(Math.min(from, to), Math.max(from, to) + 1);
+      onSelectMany(from > to ? range.reverse() : range);
+    } else {
+      onSelect(index);
+    }
+  };
+
   const toggle = (index: number) => {
     setExpanded((current) => {
       const next = new Set(current);
@@ -119,7 +161,7 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
         role="treeitem"
         aria-label={label}
         aria-level={level}
-        aria-selected={selectedIndex === item.index}
+        aria-selected={selected.includes(item.index)}
         aria-expanded={hasChildren ? isExpanded : undefined}
       >
         <div className="tree-row" style={{ paddingLeft: `${(level - 1) * 16}px` }}>
@@ -140,7 +182,7 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
             type="button"
             className="tree-label"
             aria-label={t.select(label)}
-            onClick={() => onSelect(item.index)}
+            onClick={(event) => handleLabelClick(event, item.index)}
           >
             <span className="node-class">{node.nodeClass}</span>
             <span className="tree-label-text">
@@ -178,7 +220,13 @@ export function NodeTree({ nodes, tree, selectedIndex, onSelect }: NodeTreeProps
         )}
       </div>
       {filtered.tree.length > 0 && (
-        <ul ref={treeRef} role="tree" aria-label={t.nodes} className="node-tree">
+        <ul
+          ref={treeRef}
+          role="tree"
+          aria-label={t.nodes}
+          aria-multiselectable={onSelectMany ? true : undefined}
+          className="node-tree"
+        >
           {filtered.tree.map((item) => renderItem(item, 1))}
         </ul>
       )}
