@@ -25,6 +25,7 @@ const STANDARD_REFERENCE_TYPES = [
   'HasNotifier',
   'GeneratesEvent',
   'HasEncoding',
+  'HasInterface',
 ];
 
 type Direction = 'forward' | 'inverse';
