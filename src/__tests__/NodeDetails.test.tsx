@@ -28,7 +28,9 @@ describe('NodeDetails', () => {
   });
 
   it('shows the attributes and value of a variable', () => {
-    renderInEnglish(<NodeDetails node={sampleOverview.nodes[1]} scalarValue="21.5" />);
+    renderInEnglish(
+      <NodeDetails node={sampleOverview.nodes[1]} value={{ kind: 'scalar', text: '21.5' }} />,
+    );
     expect(field('DataType')).toHaveTextContent('Double');
     expect(field('ValueRank')).toHaveTextContent('Scalar (-1)');
     expect(screen.queryByText('ArrayDimensions', { selector: 'dt' })).toBeNull();
@@ -46,11 +48,41 @@ describe('NodeDetails', () => {
       accessLevel: 0,
       value: '<ListOfInt32><Int32>1</Int32></ListOfInt32>',
     } as UANode;
-    renderInEnglish(<NodeDetails node={node} scalarValue={null} />);
+    renderInEnglish(<NodeDetails node={node} value={null} />);
     expect(field('ValueRank')).toHaveTextContent('OneDimension (1)');
     expect(field('ArrayDimensions')).toHaveTextContent('2');
     expect(field('AccessLevel')).toHaveTextContent(/^0$/);
     expect(field('Value')).toHaveTextContent('<ListOfInt32><Int32>1</Int32></ListOfInt32>');
+  });
+
+  it('shows arrays and structures in a short form', () => {
+    const node = {
+      ...sampleOverview.nodes[1],
+      valueRank: 1,
+      value: '<ListOfInt32><Int32>1</Int32><Int32>2</Int32></ListOfInt32>',
+    } as UANode;
+    const { unmount } = renderInEnglish(
+      <NodeDetails node={node} value={{ kind: 'array', typeName: 'Int32', items: ['1', '2'] }} />,
+    );
+    expect(field('Value')).toHaveTextContent(/^\[1, 2\]$/);
+    unmount();
+    renderInEnglish(
+      <NodeDetails
+        node={{ ...node, valueRank: -1, value: '<ExtensionObject/>' } as UANode}
+        value={{
+          kind: 'structure',
+          fields: [
+            { name: 'Target', typeName: 'Double', isArray: false },
+            { name: 'Steps', typeName: 'Int32', isArray: true },
+          ],
+          values: [
+            { name: 'Target', text: '21.5' },
+            { name: 'Steps', items: ['1'] },
+          ],
+        }}
+      />,
+    );
+    expect(field('Value')).toHaveTextContent(/^Target=21\.5, Steps=\[1\]$/);
   });
 
   it('shows the attributes of a variable type', () => {

@@ -147,8 +147,8 @@ export interface NodeSetOverview {
   nodes: UANode[];
   tree: TreeItem[];
   issues: ValidationIssue[];
-  /** `nodes` と同じ並びで、Value が組み込みスカラー型ならその文字列表現 */
-  scalarValues: (string | null)[];
+  /** `nodes` と同じ並びで、Variable / VariableType の値を表示・編集できる形 */
+  values: (ValueView | null)[];
   /** `nodes` と同じ並びで、Method ならその引数 */
   methodArguments: (MethodArguments | null)[];
   /** `nodes` と同じ並びで、定義を持てる DataType ならその種類 */
@@ -219,8 +219,37 @@ export interface EditorView {
   references: ReferenceView;
 }
 
+/** Structure のフィールド 1 つの型（Rust 側 `xml::structure::FieldLayout`） */
+export interface FieldLayout {
+  name: string;
+  /** 組み込みスカラー型の名前 */
+  typeName: string;
+  /** 1 次元配列か */
+  isArray: boolean;
+}
+
+/** Structure のフィールド 1 つの値（スカラーなら `text`、配列なら `items`） */
+export interface FieldValue {
+  name: string;
+  text?: string;
+  items?: string[];
+}
+
+/** 値を表示・編集できる形（Rust 側 `domain::ValueView`） */
+export type ValueView =
+  | { kind: 'scalar'; text: string }
+  /** 組み込み型の 1 次元配列（値がまだ無ければ `items` は無い） */
+  | { kind: 'array'; typeName: string; items?: string[] }
+  /** フィールドが組み込み型の Structure（値がまだ無ければ `values` は無い） */
+  | { kind: 'structure'; fields: FieldLayout[]; values?: FieldValue[] };
+
 /** Rust 側 `domain::ValueEdit`（Value の変更方法） */
-export type ValueEdit = { kind: 'keep' } | { kind: 'clear' } | { kind: 'scalar'; text: string };
+export type ValueEdit =
+  | { kind: 'keep' }
+  | { kind: 'clear' }
+  | { kind: 'scalar'; text: string }
+  | { kind: 'array'; items: string[] }
+  | { kind: 'structure'; fields: FieldValue[] };
 
 /** 値と DataType を持つノード */
 export type VariableNode = Extract<UANode, { nodeClass: 'Variable' | 'VariableType' }>;

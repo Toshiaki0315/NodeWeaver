@@ -446,6 +446,55 @@ button {
   align-items: center;
 }
 
+.variable-attributes .field-caption {
+  align-self: start;
+  color: #486581;
+}
+
+.variable-attributes .structured-value {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  grid-column: 2;
+  min-width: 0;
+}
+
+.variable-attributes .structured-value fieldset,
+.variable-attributes .structured-value .checkbox,
+.variable-attributes .structured-value .hint {
+  grid-column: auto;
+}
+
+.variable-attributes .value-items {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+
+.variable-attributes .value-item {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.variable-attributes .value-items > button {
+  align-self: flex-start;
+}
+
+.variable-attributes .structure-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.variable-attributes .structure-field {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+
 .variable-attributes textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;

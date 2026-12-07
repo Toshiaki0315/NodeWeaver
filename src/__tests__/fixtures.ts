@@ -66,7 +66,7 @@ export const sampleOverview: NodeSetOverview = {
     { index: 3, children: [] },
   ],
   issues: [],
-  scalarValues: [null, '21.5', null, null],
+  values: [null, { kind: 'scalar', text: '21.5' }, null, null],
   methodArguments: [
     null,
     null,

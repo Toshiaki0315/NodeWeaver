@@ -520,8 +520,7 @@ export function App() {
     selectedIndexes.length > 0 ? selectedIndexes[selectedIndexes.length - 1] : -1;
   const multiSelection = selectedIndexes.length > 1 ? selectedIndexes.map((i) => nodes[i]) : null;
   const selectedNode = selectedIndex >= 0 ? nodes[selectedIndex] : null;
-  const selectedScalarValue =
-    selectedIndex >= 0 ? (view?.overview.scalarValues[selectedIndex] ?? null) : null;
+  const selectedValue = selectedIndex >= 0 ? (view?.overview.values[selectedIndex] ?? null) : null;
   const selectedDefinitionKind =
     selectedIndex >= 0 ? (view?.overview.definitionKinds[selectedIndex] ?? null) : null;
   const selectedArguments =
@@ -778,7 +777,7 @@ export function App() {
                       onDeleteReference={(reference) =>
                         handleDeleteReference(selectedNode, reference)
                       }
-                      scalarValue={selectedScalarValue}
+                      value={selectedValue}
                       knownNodes={knownNodes}
                     />
                     {(selectedNode.nodeClass === 'Variable' ||
@@ -786,7 +785,7 @@ export function App() {
                       <VariableAttributesForm
                         key={`variable:${selectedNode.nodeId}:${viewVersion}`}
                         node={selectedNode}
-                        scalarValue={selectedScalarValue}
+                        value={selectedValue}
                         dataTypes={dataTypes}
                         onUpdate={(update) => handleUpdateVariable(selectedNode, update)}
                       />
