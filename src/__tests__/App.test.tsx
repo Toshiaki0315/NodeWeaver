@@ -271,9 +271,9 @@ describe('App', () => {
     restoreMock.mockResolvedValue({ loaded: [], failed: [] });
   });
 
-  it('renders the title and an empty state', () => {
+  it('renders the empty state without repeating the app name of the title bar', () => {
     renderInEnglish(<App />);
-    expect(screen.getByRole('heading', { name: 'NodeWeaver' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'NodeWeaver' })).toBeNull();
     expect(screen.getByText('Open a NodeSet2.xml file to get started')).toBeInTheDocument();
     expect(screen.getByTestId('status-text')).toHaveTextContent('Ready');
     expect(menuItem('Undo')).toBeDisabled();

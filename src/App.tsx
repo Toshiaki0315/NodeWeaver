@@ -844,7 +844,6 @@ export function App() {
   return (
     <div className="app">
       <header className="toolbar">
-        <h1>NodeWeaver</h1>
         <MenuBar
           enabled={menuEnabled}
           titles={{

@@ -29,14 +29,10 @@ button {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
-  padding: 8px 16px;
+  /* メニュー名の左の余白（ボタン内の余白）と合わせて、左端をツリーとそろえる */
+  padding: 8px 16px 8px 6px;
   border-bottom: 1px solid #d9e2ec;
   background: #ffffff;
-}
-
-.toolbar h1 {
-  margin: 0 8px 0 0;
-  font-size: 16px;
 }
 
 /* ボタンは折り返さずに並べ、入りきらなければ次の行へ送る */
