@@ -443,7 +443,9 @@ const en = {
     referenceNodeSets: 'Reference NodeSets…',
     help: 'NodeWeaver Help',
     openSample: 'Open Sample NodeSet',
+    clearRecent: 'Clear Menu',
   } satisfies Record<MenuAction, string>,
+  menuOpenRecent: 'Open Recent',
   sampleOpened: (fileName: string) => `Opened the sample ${fileName}. Choose where to save it`,
   helpTitle: 'NodeWeaver Help',
   helpIntro:
@@ -452,7 +454,7 @@ const en = {
     {
       heading: 'Getting started',
       items: [
-        'The menus at the top of the window and in the Mac menu bar hold the same commands. In the File menu, open a NodeSet2.xml with “Open NodeSet…”, or create an empty NodeSet for a namespace URI with “New…”.',
+        'The menus at the top of the window and in the Mac menu bar hold the same commands. In the File menu, open a NodeSet2.xml with “Open NodeSet…”, or create an empty NodeSet for a namespace URI with “New…”. “Open Recent” lists the files you opened or saved recently.',
         'Help ▸ Open Sample NodeSet opens a small boiler plant model. Saving it asks where to save it.',
         '“Save” (⌘S) writes your changes back; “Save As…” (⇧⌘S) writes them to another file.',
       ],
@@ -953,7 +955,9 @@ const ja: Messages = {
     referenceNodeSets: '参照 NodeSet…',
     help: 'NodeWeaver ヘルプ',
     openSample: 'サンプル NodeSet を開く',
+    clearRecent: 'メニューを消去',
   },
+  menuOpenRecent: '最近使ったファイルを開く',
   sampleOpened: (fileName) =>
     `サンプル ${fileName} を開きました。保存するときは保存先を選んでください`,
   helpTitle: 'NodeWeaver ヘルプ',
@@ -963,7 +967,7 @@ const ja: Messages = {
     {
       heading: 'はじめに',
       items: [
-        'ウインドウ上部のメニューと Mac のメニューバーには同じ操作があります。「ファイル」メニューの「NodeSet を開く…」で NodeSet2.xml を開くか、「新規作成…」で名前空間 URI を決めて空の NodeSet を作ります。',
+        'ウインドウ上部のメニューと Mac のメニューバーには同じ操作があります。「ファイル」メニューの「NodeSet を開く…」で NodeSet2.xml を開くか、「新規作成…」で名前空間 URI を決めて空の NodeSet を作ります。「最近使ったファイルを開く」に、最近開いた・保存したファイルが並びます。',
         'ヘルプメニューの「サンプル NodeSet を開く」で、小さなボイラープラントのモデルを開けます。保存するときは保存先を選びます。',
         '「保存」（⌘S）で変更を書き戻し、「別名で保存…」（⇧⌘S）で別のファイルに書き出します。',
       ],

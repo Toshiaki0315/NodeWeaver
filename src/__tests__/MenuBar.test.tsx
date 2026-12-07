@@ -28,6 +28,57 @@ function itemsOf(menu: HTMLElement) {
 }
 
 describe('MenuBar', () => {
+  it('opens a recent file from Open Recent in the File menu', () => {
+    const onAction = vi.fn();
+    const onOpenRecent = vi.fn();
+    renderInEnglish(
+      <MenuBar
+        enabled={allEnabled}
+        recentFiles={['/models/Boiler.xml', '/other/Pump.xml']}
+        onAction={onAction}
+        onOpenRecent={onOpenRecent}
+      />,
+    );
+    open('File');
+    const openRecent = screen.getByRole('menuitem', { name: 'Open Recent' });
+    expect(openRecent).toHaveAttribute('aria-haspopup', 'menu');
+    expect(openRecent).toHaveAttribute('aria-expanded', 'false');
+    // ポインタを載せるとファイルの一覧が開く
+    fireEvent.mouseEnter(openRecent);
+    expect(openRecent).toHaveAttribute('aria-expanded', 'true');
+    const recent = screen.getByRole('menu', { name: 'Open Recent' });
+    expect(itemsOf(recent)).toEqual(['Boiler.xml', 'Pump.xml', '-', 'Clear Menu']);
+    expect(within(recent).getByRole('menuitem', { name: 'Pump.xml' })).toHaveAttribute(
+      'title',
+      '/other/Pump.xml',
+    );
+    fireEvent.click(within(recent).getByRole('menuitem', { name: 'Pump.xml' }));
+    expect(onOpenRecent).toHaveBeenCalledWith('/other/Pump.xml');
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    // クリックでも開き、「メニューを消去」で一覧を忘れる（ポインタを載せても一覧は閉じない）
+    open('File');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open Recent' }));
+    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Boiler.xml' }));
+    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Clear Menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear Menu' }));
+    expect(onAction).toHaveBeenCalledWith('clearRecent');
+    // 他の項目にポインタを移すと一覧は閉じる
+    open('File');
+    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Open Recent' }));
+    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Save' }));
+    expect(screen.queryByRole('menu', { name: 'Open Recent' })).toBeNull();
+  });
+
+  it('shows only a disabled Clear Menu without recent files', () => {
+    renderMenuBar({ clearRecent: false });
+    open('File');
+    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Open Recent' }));
+    const recent = screen.getByRole('menu', { name: 'Open Recent' });
+    expect(itemsOf(recent)).toEqual(['Clear Menu']);
+    expect(within(recent).getByRole('menuitem', { name: 'Clear Menu' })).toBeDisabled();
+  });
+
   it('groups the operations into menus like the Mac menu bar', () => {
     renderMenuBar();
     const bar = screen.getByRole('menubar');
@@ -41,6 +92,7 @@ describe('MenuBar', () => {
     expect(itemsOf(open('File'))).toEqual([
       'New…⌘N',
       'Open NodeSet…⌘O',
+      'Open Recent',
       '-',
       'Save⌘S',
       'Save As…⇧⌘S',
@@ -142,5 +194,7 @@ describe('MenuBar', () => {
     expect(screen.getByRole('menuitem', { name: 'ノードをコピー' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('menuitem', { name: 'ファイル' }));
     expect(screen.getByRole('menuitem', { name: '別名で保存…' })).toBeInTheDocument();
+    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: '最近使ったファイルを開く' }));
+    expect(screen.getByRole('menuitem', { name: 'メニューを消去' })).toBeInTheDocument();
   });
 });

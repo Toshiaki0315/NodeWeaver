@@ -37,6 +37,7 @@ export const MENU_ACTIONS = [
   'referenceNodeSets',
   'help',
   'openSample',
+  'clearRecent',
 ] as const;
 export type MenuAction = (typeof MENU_ACTIONS)[number];
 
@@ -212,6 +213,21 @@ export async function onMenuAction(handler: (action: MenuAction) => void): Promi
       handler(payload as MenuAction);
     }
   });
+}
+
+/** 最近使ったファイル（新しい順）。macOS のメニューの「最近使ったファイルを開く」もこの一覧にする */
+export async function getRecentFiles(): Promise<string[]> {
+  return invoke<string[]>('get_recent_files');
+}
+
+/** 最近使ったファイルを忘れる */
+export async function clearRecentFiles(): Promise<void> {
+  await invoke('clear_recent_files');
+}
+
+/** macOS のメニューの「最近使ったファイルを開く」で選ばれたファイルを受け取る */
+export async function onOpenRecent(handler: (path: string) => void): Promise<() => void> {
+  return listen<string>('menu-open-recent', ({ payload }) => handler(payload));
 }
 
 /** メニューバーの項目のうち、今使えるものを知らせる */

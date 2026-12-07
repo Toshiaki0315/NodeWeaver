@@ -117,6 +117,22 @@ button {
   background: #d9e2ec;
 }
 
+/* 「最近使ったファイルを開く」: 項目の右にファイルの一覧を開く */
+.menu-submenu {
+  position: relative;
+}
+
+.menu-submenu-title::after {
+  content: '›';
+  margin-left: auto;
+  padding-left: 24px;
+}
+
+.menu-submenu-dropdown {
+  top: -6px;
+  left: calc(100% + 4px);
+}
+
 /* ファイル名は残りの幅を使い、長ければ末尾を省略する（狭すぎれば次の行へ送る） */
 .toolbar > .file-name {
   flex: 1 1 6em;

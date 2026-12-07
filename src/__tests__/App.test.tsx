@@ -33,6 +33,9 @@ import {
   setMenuLanguage,
   setMenuState,
   undo,
+  getRecentFiles,
+  clearRecentFiles,
+  onOpenRecent,
 } from '../services/tauriClient';
 import { messages } from '../i18n/messages';
 import { sampleGraph, sampleOverview, sampleView } from './fixtures';
@@ -70,6 +73,9 @@ vi.mock('../services/tauriClient', async (importOriginal) => ({
   pasteNodes: vi.fn(),
   onMenuAction: vi.fn(),
   openSampleNodeSet: vi.fn(),
+  getRecentFiles: vi.fn(),
+  clearRecentFiles: vi.fn(),
+  onOpenRecent: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -119,6 +125,9 @@ const pasteMock = vi.mocked(pasteNodes);
 const menuActionMock = vi.mocked(onMenuAction);
 const menuStateMock = vi.mocked(setMenuState);
 const openSampleMock = vi.mocked(openSampleNodeSet);
+const recentMock = vi.mocked(getRecentFiles);
+const clearRecentMock = vi.mocked(clearRecentFiles);
+const openRecentMock = vi.mocked(onOpenRecent);
 const unlistenMenu = vi.fn();
 const unlistenClose = vi.fn();
 
@@ -251,6 +260,16 @@ const MENU_OF: Record<string, string> = {
   '参照 NodeSet…': 'モデル',
 };
 
+/** 開いているメニューの項目の名前（区切り線は除く） */
+function itemsIn(menu: HTMLElement) {
+  return within(menu)
+    .getAllByRole('menuitem')
+    .map((item) => item.textContent);
+}
+
+/** 最後に macOS のメニューバーに知らせた、使える操作 */
+const lastMenuStateOf = () => menuStateMock.mock.lastCall?.[0] ?? {};
+
 /** ウインドウ内のメニューバーの項目（そのメニューが開いていなければ開く） */
 function menuItem(name: string): HTMLElement {
   const shown = screen.queryByRole('menuitem', { name });
@@ -269,6 +288,9 @@ describe('App', () => {
     menuLanguageMock.mockResolvedValue(undefined);
     menuStateMock.mockResolvedValue(undefined);
     restoreMock.mockResolvedValue({ loaded: [], failed: [] });
+    recentMock.mockResolvedValue([]);
+    clearRecentMock.mockResolvedValue(undefined);
+    openRecentMock.mockResolvedValue(vi.fn());
   });
 
   it('renders the empty state without repeating the app name of the title bar', () => {
@@ -1303,6 +1325,74 @@ describe('App', () => {
       expect(screen.getByRole('menuitem', { name: /^Undo/ })).toBeDisabled();
       act(() => screen.getByLabelText('Search nodes').blur());
       await waitFor(() => expect(lastMenuState()).toMatchObject({ undo: false, redo: false }));
+    });
+  });
+
+  describe('recent files', () => {
+    const recent = ['/models/Boiler.xml', '/models/Pump.xml'];
+
+    function openRecentMenu() {
+      fireEvent.click(within(screen.getByRole('menubar')).getByRole('menuitem', { name: 'File' }));
+      fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Open Recent' }));
+      return screen.getByRole('menu', { name: 'Open Recent' });
+    }
+
+    it('opens a file chosen in Open Recent and refreshes the list', async () => {
+      recentMock.mockResolvedValueOnce(recent);
+      renderInEnglish(<App />);
+      await waitFor(() => expect(recentMock).toHaveBeenCalledTimes(1));
+      const menu = openRecentMenu();
+      await within(menu).findByRole('menuitem', { name: 'Pump.xml' });
+
+      recentMock.mockResolvedValueOnce(['/models/Pump.xml', '/models/Boiler.xml']);
+      openMock.mockResolvedValueOnce(sampleView);
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Pump.xml' }));
+      await screen.findByRole('tree', { name: 'Nodes' });
+      expect(openMock).toHaveBeenCalledWith('/models/Pump.xml');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('Pump.xml');
+      // 開いたファイルが先頭になった一覧を読み直す
+      await waitFor(() => expect(recentMock).toHaveBeenCalledTimes(2));
+      expect(itemsIn(openRecentMenu())).toEqual(['Pump.xml', 'Boiler.xml', 'Clear Menu']);
+    });
+
+    it('opens a file chosen in the macOS menu after asking to discard changes', async () => {
+      renderInEnglish(<App />);
+      await waitFor(() => expect(openRecentMock).toHaveBeenCalledTimes(1));
+      const handler = openRecentMock.mock.calls[0][0];
+      await openAndEdit();
+
+      confirmMock.mockResolvedValueOnce(false);
+      await act(async () => handler('/models/Pump.xml'));
+      expect(confirmMock).toHaveBeenCalledTimes(1);
+      expect(openMock).toHaveBeenCalledTimes(1);
+
+      confirmMock.mockResolvedValueOnce(true);
+      openMock.mockResolvedValueOnce(sampleView);
+      await act(async () => handler('/models/Pump.xml'));
+      await waitFor(() => expect(openMock).toHaveBeenLastCalledWith('/models/Pump.xml'));
+      expect(screen.getByTestId('file-name')).toHaveTextContent('Pump.xml');
+
+      // 開けなければ理由を示す
+      openMock.mockRejectedValueOnce(new Error('gone'));
+      await act(async () => handler('/models/Gone.xml'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Gone.xml');
+    });
+
+    it('clears the recent files from the menu', async () => {
+      recentMock.mockResolvedValueOnce(recent);
+      renderInEnglish(<App />);
+      await waitFor(() => expect(lastMenuStateOf()).toMatchObject({ clearRecent: true }));
+      fireEvent.click(within(openRecentMenu()).getByRole('menuitem', { name: 'Clear Menu' }));
+      await waitFor(() => expect(clearRecentMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(lastMenuStateOf()).toMatchObject({ clearRecent: false }));
+      expect(itemsIn(openRecentMenu())).toEqual(['Clear Menu']);
+    });
+
+    it('keeps working when the recent files cannot be read', async () => {
+      recentMock.mockRejectedValueOnce(new Error('no access'));
+      renderInEnglish(<App />);
+      await waitFor(() => expect(recentMock).toHaveBeenCalled());
+      expect(itemsIn(openRecentMenu())).toEqual(['Clear Menu']);
     });
   });
 

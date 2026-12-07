@@ -18,8 +18,9 @@ pub fn run() {
         .on_menu_event(menu::handle_event)
         .setup(|app| {
             if let Ok(dir) = app.path().app_config_dir() {
-                app.state::<commands::AppState>()
-                    .set_reference_store(dir.join("reference-nodesets.json"));
+                let state = app.state::<commands::AppState>();
+                state.set_reference_store(dir.join("reference-nodesets.json"));
+                state.set_recent_store(dir.join("recent-files.json"));
             }
             quit_guard::install(app.handle());
             Ok(())
@@ -36,6 +37,8 @@ pub fn run() {
             commands::save_nodeset_as,
             commands::set_menu_language,
             commands::set_menu_state,
+            commands::get_recent_files,
+            commands::clear_recent_files,
             commands::get_reference_graph,
             commands::restore_reference_nodesets,
             commands::load_reference_nodeset,

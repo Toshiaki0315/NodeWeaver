@@ -21,6 +21,9 @@ use crate::xml::{read_nodeset_with_report, write_nodeset};
 mod error;
 pub use error::CommandError;
 
+/// 最近使ったファイルとして覚えておく数
+const MAX_RECENT_FILES: usize = 10;
+
 /// 開いているドキュメント（エディタと保存先。新規作成して未保存なら保存先なし）
 #[derive(Debug)]
 struct Document {
@@ -37,6 +40,8 @@ pub struct AppState {
     references: Mutex<ReferenceLibrary>,
     /// 参照用 NodeSet のパスを覚えておくファイル（設定されていなければ覚えない）
     reference_store: OnceLock<PathBuf>,
+    /// 最近開いた・保存したファイルのパスを覚えておくファイル（設定されていなければ覚えない）
+    recent_store: OnceLock<PathBuf>,
     /// ノードを取り込む元の NodeSet
     import_source: Mutex<Option<NodeSet>>,
     /// コピーしたノード（別の NodeSet を開いても残す）
@@ -99,6 +104,46 @@ impl AppState {
         let _ = self.reference_store.set(file);
     }
 
+    /// 最近使ったファイルを覚えておくファイルを決める（最初の 1 回だけ有効）
+    pub fn set_recent_store(&self, file: PathBuf) {
+        let _ = self.recent_store.set(file);
+    }
+
+    /// 最近開いた・保存したファイル（新しい順）。無くなったファイルは除く
+    pub fn recent_files(&self) -> Vec<String> {
+        self.recent_store
+            .get()
+            .map(|file| reference_store::read(file))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|path| Path::new(path).is_file())
+            .collect()
+    }
+
+    /// 最近使ったファイルを忘れる
+    pub fn clear_recent_files(&self) {
+        if let Some(file) = self.recent_store.get() {
+            if let Err(err) = reference_store::write(file, &[]) {
+                eprintln!("Failed to clear the recent files: {err}");
+            }
+        }
+    }
+
+    /// `path` を最近使ったファイルの先頭に加える（10 件まで）。覚えられなくても操作は続ける
+    fn remember_recent(&self, path: &Path) {
+        let Some(file) = self.recent_store.get() else {
+            return;
+        };
+        let path = path.to_string_lossy().into_owned();
+        let mut paths = reference_store::read(file);
+        paths.retain(|known| known != &path);
+        paths.insert(0, path);
+        paths.truncate(MAX_RECENT_FILES);
+        if let Err(err) = reference_store::write(file, &paths) {
+            eprintln!("Failed to remember the recent files: {err}");
+        }
+    }
+
     /// 覚えておいた参照用 NodeSet のうち、まだ読み込んでいないものを読み込む。
     /// NodeSet を開いていなくてよい。読み込めなかったものは忘れる
     pub fn restore_references(&self) -> RestoreReport {
@@ -148,9 +193,11 @@ impl AppState {
         let editor = NodeSetEditor::new(set).with_dropped_content(report.dropped);
         let mut document = self.lock();
         let view = self.view(&editor, None);
+        let path = PathBuf::from(path);
+        self.remember_recent(&path);
         *document = Some(Document {
             editor,
-            path: Some(PathBuf::from(path)),
+            path: Some(path),
         });
         Ok(view)
     }
@@ -338,6 +385,9 @@ impl AppState {
             path: path.to_string_lossy().into_owned(),
             source: err,
         })?;
+        if document.path.as_ref() != Some(&path) {
+            self.remember_recent(&path);
+        }
         document.path = Some(path);
         document.editor.mark_saved();
         Ok(self.view(&document.editor, None))
@@ -500,6 +550,25 @@ pub fn set_menu_language(app: AppHandle, language: Language) -> Result<(), Comma
 }
 
 /// メニューの項目のうち、今使えるもの（操作の名前 → 使えるか）を反映する
+/// 最近使ったファイル（新しい順）。macOS の「最近使ったファイルを開く」も同じ一覧にする
+#[tauri::command]
+pub fn get_recent_files(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, CommandError> {
+    let paths = state.recent_files();
+    menu::set_recent_files(&app, paths.clone())
+        .map_err(|err| CommandError::Menu(err.to_string()))?;
+    Ok(paths)
+}
+
+/// 最近使ったファイルを忘れる
+#[tauri::command]
+pub fn clear_recent_files(app: AppHandle, state: State<'_, AppState>) -> Result<(), CommandError> {
+    state.clear_recent_files();
+    menu::set_recent_files(&app, Vec::new()).map_err(|err| CommandError::Menu(err.to_string()))
+}
+
 #[tauri::command]
 pub fn set_menu_state(
     app: AppHandle,
@@ -905,6 +974,70 @@ mod tests {
         next.remove_reference(DI.into()).unwrap();
         let after_removal = AppState::with_reference_store(store);
         assert!(after_removal.restore_references().loaded.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn opened_and_saved_files_are_remembered_newest_first() {
+        let dir = scratch_dir("recent-files");
+        let store = dir.join("config").join("recent-files.json");
+        let first = copy_fixture_to(&dir);
+        let second = dir.join("second.xml").to_string_lossy().into_owned();
+        std::fs::copy(&first, &second).unwrap();
+
+        let state = AppState::default();
+        state.set_recent_store(store.clone());
+        assert!(state.recent_files().is_empty());
+        state.open(first.clone()).unwrap();
+        state.open(second.clone()).unwrap();
+        // 開き直したファイルは先頭に移す（重複させない）
+        state.open(first.clone()).unwrap();
+        assert_eq!(state.recent_files(), vec![first.clone(), second.clone()]);
+        // 開けなかったファイルは覚えない
+        assert!(state.open(fixture("does_not_exist.xml")).is_err());
+        // 別名で保存した先も覚える
+        let saved = dir.join("saved.xml").to_string_lossy().into_owned();
+        state.save_as(saved.clone()).unwrap();
+        assert_eq!(
+            state.recent_files(),
+            vec![saved.clone(), first.clone(), second.clone()]
+        );
+
+        // 次の起動でも覚えている。無くなったファイルは一覧に出さない
+        std::fs::remove_file(&second).unwrap();
+        let next = AppState::default();
+        next.set_recent_store(store.clone());
+        assert_eq!(next.recent_files(), vec![saved, first]);
+
+        next.clear_recent_files();
+        assert!(next.recent_files().is_empty());
+        let after_clear = AppState::default();
+        after_clear.set_recent_store(store);
+        assert!(after_clear.recent_files().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn remembers_at_most_ten_recent_files() {
+        let dir = scratch_dir("recent-limit");
+        let state = AppState::default();
+        state.set_recent_store(dir.join("recent-files.json"));
+        let source = copy_fixture_to(&dir);
+        let paths: Vec<String> = (0..12)
+            .map(|i| {
+                let path = dir.join(format!("m{i}.xml")).to_string_lossy().into_owned();
+                std::fs::copy(&source, &path).unwrap();
+                state.open(path.clone()).unwrap();
+                path
+            })
+            .collect();
+        let expected: Vec<String> = paths.iter().rev().take(10).cloned().collect();
+        assert_eq!(state.recent_files(), expected);
+        // 覚えておくファイルが無ければ何も覚えない
+        let forgetful = AppState::default();
+        forgetful.open(source).unwrap();
+        assert!(forgetful.recent_files().is_empty());
+        forgetful.clear_recent_files();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
