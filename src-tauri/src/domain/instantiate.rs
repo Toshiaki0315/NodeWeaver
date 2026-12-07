@@ -225,26 +225,32 @@ fn is_mandatory(set: &NodeSet, node: &UANode) -> bool {
 
 /// `parent` の Mandatory な子（親から子への参照型, 子）。NodeSet 内の出現順。
 /// 参照は子の逆方向参照・親の順方向参照のどちらに記録されていてもよい
-fn mandatory_children<'a>(set: &'a NodeSet, parent: &NodeId) -> Vec<(String, &'a UANode)> {
+pub(super) fn mandatory_children<'a>(
+    set: &'a NodeSet,
+    parent: &NodeId,
+) -> Vec<(String, &'a UANode)> {
     let parent_references = set
         .find_node(parent)
         .map(|node| node.base().references.as_slice())
         .unwrap_or_default();
+    // 参照型と ModellingRule の判定は重いので、親とつながるノードだけ調べる
     set.nodes
         .iter()
-        .filter(|node| is_mandatory(set, node))
         .filter_map(|node| {
             let child = node.node_id();
             let recorded_by_child = node.base().references.iter().find(|r| {
                 !r.is_forward && &r.target == parent && is_child_reference(set, &r.reference_type)
             });
-            let recorded_by_parent = parent_references.iter().find(|r| {
-                r.is_forward && &r.target == child && is_child_reference(set, &r.reference_type)
-            });
+            let recorded_by_parent = || {
+                parent_references.iter().find(|r| {
+                    r.is_forward && &r.target == child && is_child_reference(set, &r.reference_type)
+                })
+            };
             recorded_by_child
-                .or(recorded_by_parent)
+                .or_else(recorded_by_parent)
                 .map(|r| (r.reference_type.clone(), node))
         })
+        .filter(|(_, node)| is_mandatory(set, node))
         .collect()
 }
 
@@ -252,15 +258,15 @@ fn mandatory_children<'a>(set: &'a NodeSet, parent: &NodeId) -> Vec<(String, &'a
 pub(super) fn supertype(set: &NodeSet, type_id: &NodeId) -> Option<NodeId> {
     set.nodes.iter().find_map(|node| {
         node.base().references.iter().find_map(|r| {
-            if !is_reference_type(set, &r.reference_type, HAS_SUBTYPE_ID) {
-                None
-            } else if node.node_id() == type_id && !r.is_forward {
-                Some(r.target.clone())
+            // 参照型の判定は重いので、型につながる参照だけ調べる
+            let supertype = if node.node_id() == type_id && !r.is_forward {
+                &r.target
             } else if &r.target == type_id && r.is_forward {
-                Some(node.node_id().clone())
+                node.node_id()
             } else {
-                None
-            }
+                return None;
+            };
+            is_reference_type(set, &r.reference_type, HAS_SUBTYPE_ID).then(|| supertype.clone())
         })
     })
 }

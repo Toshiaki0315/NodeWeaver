@@ -1,13 +1,16 @@
 //! NodeSet の基本バリデーション
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use serde::Serialize;
 use thiserror::Error;
 
+use super::instantiate::{mandatory_children, supertype};
 use super::method_arguments::data_type_id;
 use super::property::is_reference_type;
+use super::references::{NamespaceMapping, ReferenceLibrary};
 use super::{is_hierarchical_reference_type, NodeClass, NodeId, NodeSet, QualifiedName, UANode};
 
 const HAS_MODELLING_RULE_ID: u32 = 37;
@@ -84,7 +87,14 @@ fn field_suffix(field: &Option<String>) -> String {
 /// 参照先・DataType・型定義の存在チェックは、この NodeSet が 1 つ以上ノードを定義している名前空間の
 /// NodeId のみを対象とする。それ以外（標準ノードセット `ns=0` や依存モデル）は外部の定義とみなし検査しない。
 pub fn validate(set: &NodeSet) -> Vec<ValidationIssue> {
-    let model = Model::new(set);
+    validate_with(set, &ReferenceLibrary::default())
+}
+
+/// `validate` と同じ検証を、参照用 NodeSet（`library`）も使って行う。
+/// 参照用 NodeSet がノードを定義している名前空間の NodeId も存在と種類を確かめ、
+/// 参照用 NodeSet の型（NodeSet 内の型の上位の型を含む）の Mandatory な子の欠落も調べる
+pub fn validate_with(set: &NodeSet, library: &ReferenceLibrary) -> Vec<ValidationIssue> {
+    let model = Model::new(set, library);
     let mut issues = duplicate_node_ids(set);
     issues.extend(unresolved_references(&model));
     let mut mandatory_names = HashMap::new();
@@ -154,8 +164,11 @@ fn type_definition_issues(model: &Model, node: &UANode) -> Option<ValidationIssu
     let Some(type_definition) = model.type_definition(node) else {
         return Some(ValidationIssue::MissingTypeDefinition { node_id });
     };
-    let target = model.find(type_definition)?;
-    (target.node_class() != expected).then(|| ValidationIssue::InvalidTypeDefinition {
+    let node_class = match model.find(type_definition) {
+        Some(target) => target.node_class(),
+        None => model.find_external(type_definition)?.1.node_class(),
+    };
+    (node_class != expected).then(|| ValidationIssue::InvalidTypeDefinition {
         node_id,
         type_definition: type_definition.clone(),
     })
@@ -191,7 +204,7 @@ fn data_type_issues(model: &Model, node: &UANode) -> Vec<ValidationIssue> {
 fn missing_mandatory_children<'a>(
     model: &Model<'a>,
     node: &'a UANode,
-    cache: &mut HashMap<&'a NodeId, Vec<&'a QualifiedName>>,
+    cache: &mut HashMap<&'a NodeId, Vec<QualifiedName>>,
 ) -> Vec<ValidationIssue> {
     if !matches!(node, UANode::Object(_) | UANode::Variable(_))
         || model.modelling_rule(node).is_some()
@@ -201,12 +214,9 @@ fn missing_mandatory_children<'a>(
     let Some(type_definition) = model.type_definition(node) else {
         return Vec::new();
     };
-    let Some(type_node) = model.find(type_definition) else {
-        return Vec::new();
-    };
     let required = cache
-        .entry(type_node.node_id())
-        .or_insert_with(|| model.mandatory_names(type_node.node_id()));
+        .entry(type_definition)
+        .or_insert_with(|| model.mandatory_names(type_definition));
     let present: HashSet<&QualifiedName> = model
         .children(node.node_id())
         .filter_map(|child| model.find(child))
@@ -214,11 +224,11 @@ fn missing_mandatory_children<'a>(
         .collect();
     required
         .iter()
-        .filter(|name| !present.contains(*name))
+        .filter(|name| !present.contains(name))
         .map(|name| ValidationIssue::MissingMandatoryChild {
             node_id: node.node_id().clone(),
             type_definition: type_definition.clone(),
-            browse_name: (*name).clone(),
+            browse_name: name.clone(),
         })
         .collect()
 }
@@ -245,6 +255,10 @@ struct Model<'a> {
     /// NodeId → 最初に現れるノードの位置
     index: HashMap<&'a NodeId, usize>,
     local_namespaces: HashSet<u16>,
+    /// 参照用 NodeSet
+    library: &'a ReferenceLibrary,
+    /// 参照用 NodeSet がノードを定義している名前空間
+    external_namespaces: HashSet<u16>,
     /// 親 → 子（HasSubtype 以外の階層参照。親・子のどちらに記録されていてもよく、重複は除く）
     children: HashMap<&'a NodeId, Vec<&'a NodeId>>,
     /// 子を持つ親（見つかった順）
@@ -252,10 +266,20 @@ struct Model<'a> {
     /// 型 → NodeSet 内に記録された直接の上位の型
     supertypes: HashMap<&'a NodeId, &'a NodeId>,
     references: ReferenceKinds,
+    /// 参照用 NodeSet の型 → その型自身の Mandatory な子の BrowseName と直接の上位の型
+    /// （どちらも編集中の NodeSet の名前空間番号）。参照用 NodeSet を探すのは重いので覚えておく
+    external_types: RefCell<HashMap<NodeId, ExternalType>>,
+}
+
+/// 参照用 NodeSet の型について、Mandatory な子の検査に使う内容
+#[derive(Clone)]
+struct ExternalType {
+    mandatory_names: Vec<QualifiedName>,
+    supertype: Option<NodeId>,
 }
 
 impl<'a> Model<'a> {
-    fn new(set: &'a NodeSet) -> Self {
+    fn new(set: &'a NodeSet, library: &'a ReferenceLibrary) -> Self {
         let mut index = HashMap::new();
         for (position, node) in set.nodes.iter().enumerate() {
             index.entry(node.node_id()).or_insert(position);
@@ -290,10 +314,13 @@ impl<'a> Model<'a> {
             set,
             index,
             local_namespaces,
+            library,
+            external_namespaces: library.defined_namespaces(&set.namespace_uris),
             children,
             parents,
             supertypes,
             references,
+            external_types: RefCell::default(),
         }
     }
 
@@ -303,10 +330,20 @@ impl<'a> Model<'a> {
             .map(|&position| &self.set.nodes[position])
     }
 
-    /// この NodeSet が定義するはずの名前空間にあるのに見つからない
+    /// 参照用 NodeSet にある、編集中の NodeSet の NodeId `node_id` のノード（とその NodeSet の名前空間の対応）
+    fn find_external(&self, node_id: &NodeId) -> Option<(NamespaceMapping<'a>, &'a UANode)> {
+        self.library
+            .find(&self.set.namespace_uris, node_id)
+            .map(|(_, mapping, node)| (mapping, node))
+    }
+
+    /// この NodeSet か参照用 NodeSet が定義している名前空間にあるのに、どちらにも見つからない
     fn is_missing(&self, node_id: &NodeId) -> bool {
-        self.local_namespaces.contains(&node_id.namespace_index)
+        let namespace = node_id.namespace_index;
+        (self.local_namespaces.contains(&namespace)
+            || self.external_namespaces.contains(&namespace))
             && !self.index.contains_key(node_id)
+            && self.find_external(node_id).is_none()
     }
 
     fn children(&self, parent: &NodeId) -> impl Iterator<Item = &'a NodeId> + '_ {
@@ -333,30 +370,79 @@ impl<'a> Model<'a> {
         self.modelling_rule(node) == Some(&NodeId::numeric(0, MANDATORY_ID))
     }
 
-    /// 型と NodeSet 内の上位の型が持つ Mandatory なインスタンス宣言の BrowseName（派生側から順に、重複なし）
-    fn mandatory_names(&self, type_id: &'a NodeId) -> Vec<&'a QualifiedName> {
+    /// 型と上位の型が持つ Mandatory なインスタンス宣言の BrowseName（派生側から順に、重複なし）。
+    /// 型は NodeSet 内に無ければ参照用 NodeSet から探し、BrowseName の名前空間番号を直す
+    fn mandatory_names(&self, type_id: &NodeId) -> Vec<QualifiedName> {
         let mut names = Vec::new();
-        let mut visited = HashSet::new();
-        let mut current = Some(type_id);
-        while let Some(type_id) = current.filter(|id| visited.insert(*id)) {
-            for child in self.children(type_id).filter_map(|child| self.find(child)) {
-                let name = &child.base().browse_name;
-                if self.is_mandatory(child) && !names.contains(&name) {
-                    names.push(name);
-                }
+        let mut push = |name: QualifiedName| {
+            if !names.contains(&name) {
+                names.push(name);
             }
-            current = self.supertypes.get(type_id).copied();
+        };
+        let mut visited = HashSet::new();
+        let mut current = Some(type_id.clone());
+        while let Some(type_id) = current.filter(|id| visited.insert(id.clone())) {
+            if self.index.contains_key(&type_id) {
+                for child in self.children(&type_id).filter_map(|child| self.find(child)) {
+                    if self.is_mandatory(child) {
+                        push(child.base().browse_name.clone());
+                    }
+                }
+                current = self.supertypes.get(&type_id).map(|id| (*id).clone());
+            } else if let Some(external) = self.external_type(&type_id) {
+                external.mandatory_names.into_iter().for_each(&mut push);
+                current = external.supertype;
+            } else {
+                break;
+            }
         }
         names
+    }
+
+    /// 参照用 NodeSet にある型 `type_id` の、型自身の Mandatory な子の BrowseName と直接の上位の型
+    fn external_type(&self, type_id: &NodeId) -> Option<ExternalType> {
+        if let Some(found) = self.external_types.borrow().get(type_id) {
+            return Some(found.clone());
+        }
+        let (mapping, type_node) = self.find_external(type_id)?;
+        let mandatory_names = mandatory_children(mapping.from, type_node.node_id())
+            .into_iter()
+            .filter_map(|(_, child)| {
+                let name = &child.base().browse_name;
+                // 編集中の NodeSet に無い名前空間の名前の子は、インスタンスも持てない
+                let index = mapping.index(name.namespace_index)?;
+                Some(QualifiedName::new(index, name.name.clone()))
+            })
+            .collect();
+        let supertype = supertype(mapping.from, type_node.node_id()).and_then(|id| {
+            Some(NodeId {
+                namespace_index: mapping.index(id.namespace_index)?,
+                identifier: id.identifier,
+            })
+        });
+        let external = ExternalType {
+            mandatory_names,
+            supertype,
+        };
+        self.external_types
+            .borrow_mut()
+            .insert(type_id.clone(), external.clone());
+        Some(external)
     }
 
     /// Alias・NodeId・組み込み型名として解決でき、外部の名前空間か、NodeSet 内の DataType を指す
     fn is_known_data_type(&self, data_type: &str) -> bool {
         match data_type_id(self.set, data_type) {
             Err(_) => false,
-            Ok(id) => match self.find(&id) {
+            Ok(id) => match self
+                .find(&id)
+                .or_else(|| self.find_external(&id).map(|(_, n)| n))
+            {
                 Some(node) => matches!(node, UANode::DataType(_)),
-                None => !self.local_namespaces.contains(&id.namespace_index),
+                None => {
+                    !self.local_namespaces.contains(&id.namespace_index)
+                        && !self.external_namespaces.contains(&id.namespace_index)
+                }
             },
         }
     }
@@ -893,5 +979,146 @@ mod tests {
             assert_eq!(issue.to_string(), message);
             assert_eq!(serde_json::to_value(&issue).unwrap(), json);
         }
+    }
+
+    /// 参照用に読み込む DI の一部（DI が ns=1）
+    const DI_XML: &str = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>http://opcfoundation.org/UA/DI/</Uri></NamespaceUris>
+  <Models><Model ModelUri="http://opcfoundation.org/UA/DI/"/></Models>
+  <UAObjectType NodeId="ns=1;i=1001" BrowseName="1:TopologyElementType" IsAbstract="true">
+    <DisplayName>TopologyElementType</DisplayName>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=5002</Reference>
+    </References>
+  </UAObjectType>
+  <UAObject NodeId="ns=1;i=5002" BrowseName="1:ParameterSet" ParentNodeId="ns=1;i=1001">
+    <DisplayName>ParameterSet</DisplayName>
+    <References>
+      <Reference ReferenceType="HasModellingRule">i=78</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=58</Reference>
+    </References>
+  </UAObject>
+  <UAObjectType NodeId="ns=1;i=1002" BrowseName="1:DeviceType">
+    <DisplayName>DeviceType</DisplayName>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=1001</Reference>
+    </References>
+  </UAObjectType>
+  <UAVariable NodeId="ns=1;i=6001" BrowseName="1:SerialNumber" ParentNodeId="ns=1;i=1002" DataType="String">
+    <DisplayName>SerialNumber</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1002</Reference>
+      <Reference ReferenceType="HasModellingRule">i=78</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=6002" BrowseName="1:Manual" ParentNodeId="ns=1;i=1002" DataType="String">
+    <DisplayName>Manual</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1002</Reference>
+      <Reference ReferenceType="HasModellingRule">i=80</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+    </References>
+  </UAVariable>
+  <UADataType NodeId="ns=1;i=6244" BrowseName="1:DeviceHealthEnumeration"><DisplayName>DeviceHealthEnumeration</DisplayName></UADataType>
+  <UAObject NodeId="ns=1;i=5001" BrowseName="1:DeviceSet"><DisplayName>DeviceSet</DisplayName></UAObject>
+</UANodeSet>"#;
+
+    /// DI を ns=2 に持つ編集中の NodeSet
+    const PLANT_XML: &str = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:plant</Uri><Uri>http://opcfoundation.org/UA/DI/</Uri><Uri>urn:other</Uri></NamespaceUris>
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Device1">
+    <DisplayName>Device1</DisplayName>
+    <References>
+      <Reference ReferenceType="Organizes" IsForward="false">ns=2;i=5001</Reference>
+      <Reference ReferenceType="HasTypeDefinition">ns=2;i=1002</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=5</Reference>
+    </References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=5" BrowseName="2:SerialNumber" ParentNodeId="ns=1;i=1" DataType="ns=2;i=6244">
+    <DisplayName>SerialNumber</DisplayName>
+    <References><Reference ReferenceType="HasTypeDefinition">i=68</Reference></References>
+  </UAVariable>
+  <UAObject NodeId="ns=1;i=2" BrowseName="1:Wrong">
+    <DisplayName>Wrong</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">ns=2;i=6244</Reference>
+      <Reference ReferenceType="Organizes" IsForward="false">ns=2;i=7777</Reference>
+      <Reference ReferenceType="Organizes" IsForward="false">ns=3;i=1</Reference>
+    </References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=3" BrowseName="1:Missing" DataType="ns=2;i=9999">
+    <DisplayName>Missing</DisplayName>
+    <References><Reference ReferenceType="HasTypeDefinition">i=63</Reference></References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=4" BrowseName="1:NotADataType" DataType="ns=2;i=1002">
+    <DisplayName>NotADataType</DisplayName>
+    <References><Reference ReferenceType="HasTypeDefinition">i=63</Reference></References>
+  </UAVariable>
+  <UAObjectType NodeId="ns=1;i=10" BrowseName="1:PumpType">
+    <DisplayName>PumpType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=2;i=1002</Reference></References>
+  </UAObjectType>
+  <UAObject NodeId="ns=1;i=11" BrowseName="1:Pump1">
+    <DisplayName>Pump1</DisplayName>
+    <References><Reference ReferenceType="HasTypeDefinition">ns=1;i=10</Reference></References>
+  </UAObject>
+</UANodeSet>"#;
+
+    fn di_library() -> ReferenceLibrary {
+        let mut library = ReferenceLibrary::default();
+        library.add(crate::domain::ReferenceNodeSet {
+            name: "Opc.Ua.Di.NodeSet2.xml".into(),
+            set: crate::xml::read_nodeset(DI_XML).unwrap(),
+        });
+        library
+    }
+
+    #[test]
+    fn checks_external_nodes_against_reference_nodesets() {
+        let plant = crate::xml::read_nodeset(PLANT_XML).unwrap();
+        assert_eq!(
+            validate(&plant),
+            vec![],
+            "without references, other namespaces are not checked"
+        );
+
+        let missing = |node: &str, type_definition: &str, browse_name: &str| {
+            ValidationIssue::MissingMandatoryChild {
+                node_id: id(node),
+                type_definition: id(type_definition),
+                browse_name: name(browse_name),
+            }
+        };
+        assert_eq!(
+            validate_with(&plant, &di_library()),
+            vec![
+                ValidationIssue::UnresolvedReference {
+                    node_id: id("ns=1;i=2"),
+                    reference_type: "Organizes".into(),
+                    target: id("ns=2;i=7777"),
+                },
+                // DeviceType の SerialNumber はあり、上位の型（TopologyElementType）の ParameterSet が無い
+                missing("ns=1;i=1", "ns=2;i=1002", "2:ParameterSet"),
+                ValidationIssue::InvalidTypeDefinition {
+                    node_id: id("ns=1;i=2"),
+                    type_definition: id("ns=2;i=6244"),
+                },
+                ValidationIssue::UnknownDataType {
+                    node_id: id("ns=1;i=3"),
+                    data_type: "ns=2;i=9999".into(),
+                    field: None,
+                },
+                ValidationIssue::UnknownDataType {
+                    node_id: id("ns=1;i=4"),
+                    data_type: "ns=2;i=1002".into(),
+                    field: None,
+                },
+                // NodeSet 内の型の上位が参照用 NodeSet の型なら、その Mandatory な子も要る
+                missing("ns=1;i=11", "ns=1;i=10", "2:SerialNumber"),
+                missing("ns=1;i=11", "ns=1;i=10", "2:ParameterSet"),
+            ]
+        );
     }
 }
