@@ -306,8 +306,11 @@ pub const NODE_ITEMS: &[Option<ActionItem>] = &[
     item("search", Some("CmdOrCtrl+F")),
 ];
 /// 「モデル」メニューの項目
-pub const MODEL_ITEMS: &[Option<ActionItem>] =
-    &[item("modelInfo", None), item("referenceNodeSets", None)];
+pub const MODEL_ITEMS: &[Option<ActionItem>] = &[
+    item("modelInfo", None),
+    item("referenceNodeSets", None),
+    item("validationOptions", None),
+];
 /// 「最近使ったファイルを開く」の、ファイルの一覧の後の項目
 pub const RECENT_ITEMS: &[Option<ActionItem>] = &[item("clearRecent", None)];
 /// 「ヘルプ」メニューの項目
@@ -335,6 +338,7 @@ pub const ACTIONS: &[&str] = &[
     "search",
     "modelInfo",
     "referenceNodeSets",
+    "validationOptions",
     "help",
     "openSample",
     "clearRecent",
@@ -365,6 +369,7 @@ pub fn action_label(language: Language, app_name: &str, action: &str) -> String 
         "search" => ("ノードを検索", "Find Nodes"),
         "modelInfo" => ("モデル情報…", "Model info…"),
         "referenceNodeSets" => ("参照 NodeSet…", "Reference NodeSets…"),
+        "validationOptions" => ("検証の設定…", "Validation settings…"),
         "help" => {
             return match language {
                 Language::Ja => format!("{app_name} ヘルプ"),
@@ -599,7 +604,10 @@ mod tests {
                 "search (CmdOrCtrl+F)",
             ]
         );
-        assert_eq!(describe(MODEL_ITEMS), ["modelInfo", "referenceNodeSets"]);
+        assert_eq!(
+            describe(MODEL_ITEMS),
+            ["modelInfo", "referenceNodeSets", "validationOptions"]
+        );
         // 「最近使ったファイルを開く」の、ファイルの一覧の後の項目
         assert_eq!(describe(RECENT_ITEMS), ["clearRecent"]);
         assert_eq!(
@@ -660,6 +668,10 @@ mod tests {
         assert_eq!(
             action_label(Language::Ja, "NodeWeaver", "help"),
             "NodeWeaver ヘルプ"
+        );
+        assert_eq!(
+            action_label(Language::Ja, "NodeWeaver", "validationOptions"),
+            "検証の設定…"
         );
         let mut seen = std::collections::HashSet::new();
         for action in ACTIONS {

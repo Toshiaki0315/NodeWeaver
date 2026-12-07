@@ -6,6 +6,7 @@ import { ModelInfoDialog } from './components/ModelInfoDialog';
 import { MenuBar } from './components/MenuBar';
 import { MultiNodeActions } from './components/MultiNodeActions';
 import { ReferenceNodeSetsDialog } from './components/ReferenceNodeSetsDialog';
+import { ValidationOptionsDialog } from './components/ValidationOptionsDialog';
 import { ImportNodesDialog } from './components/ImportNodesDialog';
 import { ExportDialog, type ExportScope } from './components/ExportDialog';
 import { HelpDialog } from './components/HelpDialog';
@@ -41,6 +42,8 @@ import {
   getReferenceGraph,
   getTypeHierarchy,
   getUnits,
+  getValidationOptions,
+  setValidationOptions,
   importNodes,
   loadReferenceNodeSet,
   openImportSource,
@@ -88,6 +91,7 @@ import type {
   TypeAttributesUpdate,
   UANode,
   VariableUpdate,
+  ValidationOptions,
 } from './types/nodeset';
 
 interface OpenedFile {
@@ -240,6 +244,11 @@ export function App() {
   const [modelDialog, setModelDialog] = useState<{ error?: Localized } | null>(null);
   /** 参照 NodeSet ダイアログの状態（閉じていれば null） */
   const [referenceDialog, setReferenceDialog] = useState<{ error?: Localized } | null>(null);
+  /** 検証の設定のダイアログ（開いたときの設定と、前回の適用に失敗した理由） */
+  const [validationDialog, setValidationDialog] = useState<{
+    options: ValidationOptions;
+    error?: Localized;
+  } | null>(null);
   /** ノードの取り込みダイアログの状態（閉じていれば null） */
   const [importDialog, setImportDialog] = useState<{ error?: Localized } | null>(null);
   /** CSV からのノード追加ダイアログの状態（閉じていれば null） */
@@ -490,6 +499,29 @@ export function App() {
   };
 
   /** 比べるファイルを選んで比べる（選ぶのをやめたら何もしない） */
+  /** 検証の設定を読み込んでダイアログを開く */
+  const handleOpenValidationOptions = async () => {
+    try {
+      setValidationDialog({ options: await getValidationOptions() });
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** 検証の設定を変える。開いている NodeSet は、選択を変えずに検証し直した結果を表示する */
+  const handleApplyValidationOptions = async (options: ValidationOptions) => {
+    try {
+      const next = await setValidationOptions(options);
+      if (next) {
+        showView(next, true);
+      }
+      setValidationDialog(null);
+    } catch (err) {
+      const error = describeError(err);
+      setValidationDialog((dialog) => dialog && { ...dialog, error });
+    }
+  };
+
   const handleCompare = async () => {
     try {
       const path = await pickNodeSetFile();
@@ -898,6 +930,7 @@ export function App() {
       : null,
     modelInfo: view ? () => setModelDialog({}) : null,
     referenceNodeSets: view ? () => setReferenceDialog({}) : null,
+    validationOptions: () => void handleOpenValidationOptions(),
     help: () => setHelpOpen(true),
     openSample: () => void handleOpenSample(),
     clearRecent: recentFiles.length > 0 ? () => void handleClearRecent() : null,
@@ -1233,6 +1266,9 @@ export function App() {
           <ul>
             {issues.map((issue, i) => (
               <li key={i}>
+                <span className={`severity severity-${issue.severity}`}>
+                  {t.severities[issue.severity]}
+                </span>
                 <button
                   type="button"
                   className="issue-link"
@@ -1297,6 +1333,15 @@ export function App() {
           onLoad={handleLoadReference}
           onRemove={handleRemoveReference}
           onClose={() => setReferenceDialog(null)}
+        />
+      )}
+
+      {validationDialog && (
+        <ValidationOptionsDialog
+          options={validationDialog.options}
+          error={validationDialog.error?.(t)}
+          onApply={(options) => void handleApplyValidationOptions(options)}
+          onClose={() => setValidationDialog(null)}
         />
       )}
 

@@ -12,6 +12,7 @@ use crate::domain::{
     reference_graph, type_hierarchy, unece_units, CopiedNodes, CsvRow, Edit, EditError, EditorView,
     EuInformation, ExportFormat, InheritedMember, NodeDiff, NodeId, NodeSet, NodeSetEditor,
     ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, TreeItem, TypeTreeItem, UANode,
+    ValidationOptions,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -32,7 +33,7 @@ struct Document {
 }
 
 /// アプリ全体で共有する状態（現在開いている NodeSet のエディタと、参照用・取り込み元に読み込んだ NodeSet）。
-/// いくつかをロックするときは `document`、`references`、`import_source`、`clipboard` の順にする
+/// いくつかをロックするときは `document`、`references`、`import_source`、`clipboard`、`validation` の順にする
 #[derive(Debug, Default)]
 pub struct AppState {
     document: Mutex<Option<Document>>,
@@ -42,6 +43,10 @@ pub struct AppState {
     reference_store: OnceLock<PathBuf>,
     /// 最近開いた・保存したファイルのパスを覚えておくファイル（設定されていなければ覚えない）
     recent_store: OnceLock<PathBuf>,
+    /// 検証の設定
+    validation: Mutex<ValidationOptions>,
+    /// 検証の設定を覚えておくファイル（設定されていなければ覚えない）
+    validation_store: OnceLock<PathBuf>,
     /// ノードを取り込む元の NodeSet
     import_source: Mutex<Option<NodeSet>>,
     /// コピーしたノード（別の NodeSet を開いても残す）
@@ -102,6 +107,34 @@ impl AppState {
     /// 参照用 NodeSet のパスを覚えておくファイルを決める（最初の 1 回だけ有効）
     pub fn set_reference_store(&self, file: PathBuf) {
         let _ = self.reference_store.set(file);
+    }
+
+    /// 検証の設定を覚えておくファイルを決め、覚えていた設定を読み込む（最初の 1 回だけ有効）
+    pub fn set_validation_store(&self, file: PathBuf) {
+        if let Some(options) = reference_store::read_json::<ValidationOptions>(&file) {
+            *self.lock_validation() = options.normalized();
+        }
+        let _ = self.validation_store.set(file);
+    }
+
+    /// 検証の設定（すべての項目を決まった順に）
+    pub fn validation_options(&self) -> ValidationOptions {
+        self.lock_validation().normalized()
+    }
+
+    /// 検証の設定を変えて覚える。開いている NodeSet があれば、その設定で検証し直した状態を返す
+    pub fn set_validation_options(&self, options: ValidationOptions) -> Option<EditorView> {
+        let options = options.normalized();
+        if let Some(file) = self.validation_store.get() {
+            if let Err(err) = reference_store::write_json(file, &options) {
+                eprintln!("Failed to remember the validation options: {err}");
+            }
+        }
+        let document = self.lock();
+        *self.lock_validation() = options;
+        document
+            .as_ref()
+            .map(|document| self.view(&document.editor, None))
     }
 
     /// 最近使ったファイルを覚えておくファイルを決める（最初の 1 回だけ有効）
@@ -362,7 +395,10 @@ impl AppState {
 
     /// 参照用 NodeSet を加えたエディタの状態（`document` をロックしたまま呼んでよい）
     fn view(&self, editor: &NodeSetEditor, focus: Option<NodeId>) -> EditorView {
-        EditorView::with_references(editor, focus, &self.lock_references())
+        let mut view = EditorView::with_references(editor, focus, &self.lock_references());
+        let issues = std::mem::take(&mut view.overview.issues);
+        view.overview.issues = self.lock_validation().apply(issues);
+        view
     }
 
     /// 開いているファイルへ上書き保存する
@@ -425,6 +461,12 @@ impl AppState {
     /// 編集中にパニックしても状態自体は一貫しているため、ポイズンは無視して使い続ける
     fn lock(&self) -> MutexGuard<'_, Option<Document>> {
         self.document.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_validation(&self) -> MutexGuard<'_, ValidationOptions> {
+        self.validation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn lock_references(&self) -> MutexGuard<'_, ReferenceLibrary> {
@@ -635,6 +677,20 @@ pub fn units() -> Vec<EuInformation> {
 }
 
 #[tauri::command]
+pub fn get_validation_options(state: State<'_, AppState>) -> ValidationOptions {
+    state.validation_options()
+}
+
+/// 検証の設定を変える。開いている NodeSet があれば、検証し直した状態を返す
+#[tauri::command]
+pub fn set_validation_options(
+    state: State<'_, AppState>,
+    options: ValidationOptions,
+) -> Option<EditorView> {
+    state.set_validation_options(options)
+}
+
+#[tauri::command]
 pub fn get_units() -> Vec<EuInformation> {
     units()
 }
@@ -719,6 +775,7 @@ pub fn add_csv_nodes(state: State<'_, AppState>, path: String) -> Result<EditorV
 mod tests {
     use super::*;
     use crate::domain::DiffKind;
+    use crate::domain::{RuleSetting, Severity, ValidationRule};
     use crate::xml::XmlError;
     use std::path::PathBuf;
 
@@ -1441,6 +1498,56 @@ mod tests {
     }
 
     /// テストごとに独立した一時ディレクトリ
+    #[test]
+    fn validation_options_filter_issues_and_are_remembered() {
+        let dir = scratch_dir("validation-options");
+        let store = dir.join("config").join("validation-options.json");
+        let state = AppState::default();
+        state.set_validation_store(store.clone());
+        assert_eq!(state.validation_options(), ValidationOptions::default());
+        // 開いていなければ、設定を覚えるだけ
+        let off = ValidationOptions {
+            rules: vec![RuleSetting {
+                rule: ValidationRule::DuplicateNodeId,
+                enabled: false,
+                severity: Severity::Error,
+            }],
+        };
+        assert!(state.set_validation_options(off).is_none());
+
+        let path = copy_fixture_to(&dir);
+        let mut xml = std::fs::read_to_string(&path).unwrap();
+        let duplicate = xml[xml.find("<UAVariable").unwrap()..xml.find("</UAVariable>").unwrap()]
+            .to_string()
+            + "</UAVariable>";
+        xml = xml.replace("</UANodeSet>", &format!("{duplicate}</UANodeSet>"));
+        std::fs::write(&path, xml).unwrap();
+        let view = state.open(path).unwrap();
+        assert!(view.overview.issues.is_empty(), "the rule is off");
+
+        let warn = ValidationOptions {
+            rules: vec![RuleSetting {
+                rule: ValidationRule::DuplicateNodeId,
+                enabled: true,
+                severity: Severity::Warning,
+            }],
+        };
+        let view = state.set_validation_options(warn).unwrap();
+        assert_eq!(view.overview.issues.len(), 1);
+        assert_eq!(view.overview.issues[0].severity, Severity::Warning);
+
+        // 次の起動でも同じ設定を使う（すべての項目を並べて覚える）
+        let restarted = AppState::default();
+        restarted.set_validation_store(store);
+        let remembered = restarted.validation_options();
+        assert_eq!(remembered.rules.len(), ValidationRule::ALL.len());
+        assert_eq!(
+            remembered.setting(ValidationRule::DuplicateNodeId).severity,
+            Severity::Warning
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn scratch_dir(name: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("nodeweaver-test-{}-{name}", std::process::id()));

@@ -39,11 +39,13 @@ import {
   getRecentFiles,
   clearRecentFiles,
   onOpenRecent,
+  getValidationOptions,
+  setValidationOptions,
 } from '../services/tauriClient';
 import { messages } from '../i18n/messages';
 import { sampleGraph, sampleOverview, sampleView } from './fixtures';
 import { boilerType, DI_URI, diReferences } from './typeFixtures';
-import type { EditorView, ReferenceGraph, UANode } from '../types/nodeset';
+import { VALIDATION_RULES, type EditorView, type ReferenceGraph, type UANode } from '../types/nodeset';
 
 vi.mock('../services/tauriClient', async (importOriginal) => ({
   MENU_ACTIONS: (await importOriginal<typeof import('../services/tauriClient')>()).MENU_ACTIONS,
@@ -82,6 +84,8 @@ vi.mock('../services/tauriClient', async (importOriginal) => ({
   getRecentFiles: vi.fn(),
   clearRecentFiles: vi.fn(),
   onOpenRecent: vi.fn(),
+  getValidationOptions: vi.fn(),
+  setValidationOptions: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -137,6 +141,8 @@ const openSampleMock = vi.mocked(openSampleNodeSet);
 const recentMock = vi.mocked(getRecentFiles);
 const clearRecentMock = vi.mocked(clearRecentFiles);
 const openRecentMock = vi.mocked(onOpenRecent);
+const getValidationMock = vi.mocked(getValidationOptions);
+const setValidationMock = vi.mocked(setValidationOptions);
 const unlistenMenu = vi.fn();
 const unlistenClose = vi.fn();
 
@@ -255,6 +261,7 @@ const MENU_OF: Record<string, string> = {
   'Find Nodes': 'Edit',
   'Model info…': 'Model',
   'Reference NodeSets…': 'Model',
+  'Validation settings…': 'Model',
   'NodeWeaver Help': 'Help',
   'Open Sample NodeSet': 'Help',
   '新規作成…': 'ファイル',
@@ -439,15 +446,88 @@ describe('App', () => {
             nodeId: 'ns=1;i=1001',
             count: 2,
             message: 'NodeId ns=1;i=1001 is defined 2 times',
+            severity: 'error',
+          },
+          {
+            kind: 'missingTypeDefinition',
+            nodeId: 'ns=1;i=1003',
+            message: 'ns=1;i=1003 has no type definition',
+            severity: 'warning',
           },
         ],
       },
     });
 
     const issues = screen.getByRole('region', {
-      name: 'Validation issues (1)',
+      name: 'Validation issues (2)',
     });
-    expect(issues).toHaveTextContent('NodeId ns=1;i=1001 is defined 2 times');
+    const items = within(issues).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('ErrorNodeId ns=1;i=1001 is defined 2 times');
+    expect(items[1]).toHaveTextContent('Warningns=1;i=1003 has no type definition');
+    expect(within(items[1]).getByText('Warning')).toHaveClass('severity', 'severity-warning');
+  });
+
+  it('chooses which checks run and their severity', async () => {
+    const options = {
+      rules: VALIDATION_RULES.map((rule) => ({ rule, enabled: true, severity: 'error' as const })),
+    };
+    renderInEnglish(<App />);
+    // NodeSet を開いていなくても設定できる
+    getValidationMock.mockResolvedValueOnce(options);
+    setValidationMock.mockResolvedValueOnce(null);
+    fireEvent.click(menuItem('Validation settings…'));
+    let dialog = await screen.findByRole('dialog', { name: 'Validation settings' });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Run Duplicate NodeIds' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Validation settings' })).toBeNull(),
+    );
+    expect(setValidationMock).toHaveBeenCalledWith({
+      rules: [{ ...options.rules[0], enabled: false }, ...options.rules.slice(1)],
+    });
+
+    // 開いている NodeSet は、新しい設定で検証し直した結果を表示する
+    await openFile();
+    select('Temperature');
+    getValidationMock.mockResolvedValueOnce(options);
+    fireEvent.click(menuItem('Validation settings…'));
+    dialog = await screen.findByRole('dialog', { name: 'Validation settings' });
+    fireEvent.change(
+      within(dialog).getByRole('combobox', { name: 'Severity of Duplicate NodeIds' }),
+      { target: { value: 'warning' } },
+    );
+    setValidationMock.mockRejectedValueOnce({ code: 'noDocument', message: 'No document' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    setValidationMock.mockResolvedValueOnce({
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        issues: [
+          {
+            kind: 'duplicateNodeId',
+            nodeId: 'ns=1;i=1001',
+            count: 2,
+            message: 'NodeId ns=1;i=1001 is defined 2 times',
+            severity: 'warning',
+          },
+        ],
+      },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(
+      await screen.findByRole('region', { name: 'Validation issues (1)' }),
+    ).toHaveTextContent('Warning');
+    expect(screen.getByRole('treeitem', { name: 'Temperature' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    // 設定を読めなければステータスに出す
+    getValidationMock.mockRejectedValueOnce({ code: 'noDocument', message: 'No document' });
+    fireEvent.click(menuItem('Validation settings…'));
+    await waitFor(() => expect(getValidationMock).toHaveBeenCalledTimes(3));
+    expect(screen.queryByRole('dialog', { name: 'Validation settings' })).toBeNull();
   });
 
   it('selects the node of an issue when the issue is clicked', async () => {
@@ -461,6 +541,7 @@ describe('App', () => {
             kind: 'missingTypeDefinition',
             nodeId: 'ns=1;i=1003',
             message: 'ns=1;i=1003 has no type definition',
+            severity: 'error',
           },
         ],
       },
@@ -2853,6 +2934,7 @@ describe('App', () => {
               nodeId: 'ns=1;i=1001',
               count: 2,
               message: 'NodeId ns=1;i=1001 is defined 2 times',
+              severity: 'error',
             },
           ],
         },

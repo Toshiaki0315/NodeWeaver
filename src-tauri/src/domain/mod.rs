@@ -28,6 +28,7 @@ pub mod type_attributes;
 pub mod type_members;
 pub mod units;
 pub mod validation;
+pub mod validation_options;
 pub mod value;
 
 use thiserror::Error;
@@ -58,6 +59,7 @@ pub use references::{
 pub use type_members::{inherited_members, type_hierarchy, InheritedMember, TypeTreeItem};
 pub use units::{unece_units, EuInformation, Range};
 pub use validation::{validate, validate_with, ValidationIssue};
+pub use validation_options::{RuleSetting, Severity, ValidationOptions, ValidationRule};
 pub use value::{value_view, ValueView};
 
 #[derive(Debug, Error, PartialEq, Eq)]

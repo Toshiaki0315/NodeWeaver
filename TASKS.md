@@ -82,7 +82,7 @@ OPC Foundation の UA NodeSet Editor（Web 版エディタ、CESMII ProfileDesig
 - [x] AnalogItemType などの EngineeringUnits（UNECE の単位から検索して選ぶ）と EURange・InstrumentRange を編集できるようにする
 - [x] 選んだノードと、それが依存するノードだけを、新しい NodeSet2.xml として書き出す（部分的な NodeSet の書き出し）
 - [x] CSV から ObjectType を、その子ノード（Property・Variable・Method）ごと作成する（今の CSV 一括作成はインスタンス向け）
-- [ ] 検証の項目ごとに、実行するかどうかと重要度（エラー・警告）を選べるようにする
+- [x] 検証の項目ごとに、実行するかどうかと重要度（エラー・警告）を選べるようにする
 - [ ] UA Cloud Library で NodeSet を検索・ダウンロードし、参照用 NodeSet や取り込み元として使えるようにする（API キーは利用者が設定する）
 - [ ] UA-ModelCompiler 形式の NodeId 一覧 CSV（SymbolicName, 番号, NodeClass）を書き出し、既存の CSV に合わせて NodeId を割り当てられるようにする
 - [ ] ReleaseStatus（Draft・Deprecated など）で、保存・書き出しに含めるノードを絞り込めるようにする

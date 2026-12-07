@@ -470,6 +470,38 @@ button {
   cursor: pointer;
 }
 
+.severity {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.severity-error {
+  background: #fde8e7;
+  color: #b42318;
+}
+
+.severity-warning {
+  background: #fff1c2;
+  color: #8a5a00;
+}
+
+.validation-options-dialog table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.validation-options-dialog th,
+.validation-options-dialog td {
+  padding: 4px 8px;
+  border-bottom: 1px solid #d9e2ec;
+  text-align: left;
+}
+
 .issue-link:hover,
 .issue-link:focus-visible {
   color: #2f6fcf;

@@ -1,4 +1,11 @@
-import type { CsvProblem, DiffKind, Reference, ValidationIssue } from '../types/nodeset';
+import type {
+  CsvProblem,
+  DiffKind,
+  Reference,
+  Severity,
+  ValidationIssue,
+  ValidationRule,
+} from '../types/nodeset';
 import type { CommandError } from '../types/errors';
 import type { MenuAction } from '../services/tauriClient';
 
@@ -342,6 +349,25 @@ const en = {
   noRequiredModels: 'No required models',
   addRequiredModel: 'Add required model',
   removeRequiredModel: (n: number) => `Remove required model ${n}`,
+  validationOptionsTitle: 'Validation settings',
+  validationOptionsHelp:
+    'Choose which checks run and whether their problems are errors or warnings. The settings are kept for the next time you start the app.',
+  validationRuleColumn: 'Check',
+  validationRunColumn: 'Run',
+  validationSeverityColumn: 'Severity',
+  validationRules: {
+    duplicateNodeId: 'Duplicate NodeIds',
+    unresolvedReference: 'References to missing nodes',
+    missingTypeDefinition: 'Missing type definitions',
+    invalidTypeDefinition: 'Type definitions of the wrong kind',
+    unknownDataType: 'Unknown DataTypes',
+    missingMandatoryChild: 'Missing mandatory children',
+    duplicateBrowseName: 'Children with the same BrowseName',
+  } as Record<ValidationRule, string>,
+  runRule: (name: string) => `Run ${name}`,
+  ruleSeverity: (name: string) => `Severity of ${name}`,
+  severities: { error: 'Error', warning: 'Warning' } as Record<Severity, string>,
+  restoreDefaults: 'Restore defaults',
   referenceNodeSetsTitle: 'Reference NodeSets',
   referenceNodeSetsHelp:
     'Types of these NodeSets can be chosen as DataTypes and reference targets. They are not edited or saved.',
@@ -475,6 +501,7 @@ const en = {
     search: 'Find Nodes',
     modelInfo: 'Model info…',
     referenceNodeSets: 'Reference NodeSets…',
+    validationOptions: 'Validation settings…',
     help: 'NodeWeaver Help',
     openSample: 'Open Sample NodeSet',
     clearRecent: 'Clear Menu',
@@ -526,7 +553,7 @@ const en = {
     {
       heading: 'Types and other NodeSets',
       items: [
-        '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app.',
+        '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app. “Validation settings…” chooses which checks run and whether their problems are errors or warnings.',
         'The “Type hierarchy” tab above the tree shows the types of the NodeSet under their supertypes. The details of a type list the members it inherits from its supertypes and Interfaces, and which type each comes from.',
         'In the File menu, “Import nodes…” copies nodes with their children from another NodeSet.',
         '“Export…” writes a table of the nodes as CSV or Markdown, or the chosen nodes with the nodes they depend on as a new NodeSet2 XML, and “Add from CSV…” creates nodes from the rows of a CSV file, including ObjectTypes with their Properties, Variables and Methods.',
@@ -900,6 +927,25 @@ const ja: Messages = {
   noRequiredModels: '依存するモデルはありません',
   addRequiredModel: '依存するモデルを追加',
   removeRequiredModel: (n) => `依存するモデル ${n} を削除`,
+  validationOptionsTitle: '検証の設定',
+  validationOptionsHelp:
+    '実行する検証の項目と、見つかった問題をエラーにするか警告にするかを選びます。設定は次の起動時にも使います。',
+  validationRuleColumn: '項目',
+  validationRunColumn: '実行',
+  validationSeverityColumn: '重要度',
+  validationRules: {
+    duplicateNodeId: 'NodeId の重複',
+    unresolvedReference: '見つからないノードへの参照',
+    missingTypeDefinition: 'TypeDefinition の欠落',
+    invalidTypeDefinition: '種類の合わない TypeDefinition',
+    unknownDataType: '解決できない DataType',
+    missingMandatoryChild: 'Mandatory な子の欠落',
+    duplicateBrowseName: '子の BrowseName の重複',
+  },
+  runRule: (name) => `${name} を実行する`,
+  ruleSeverity: (name) => `${name} の重要度`,
+  severities: { error: 'エラー', warning: '警告' },
+  restoreDefaults: '初めの設定に戻す',
   referenceNodeSetsTitle: '参照 NodeSet',
   referenceNodeSetsHelp:
     'ここで読み込んだ NodeSet の型を DataType や参照先として選べます。読み込んだ NodeSet は編集・保存しません。',
@@ -1023,6 +1069,7 @@ const ja: Messages = {
     search: 'ノードを検索',
     modelInfo: 'モデル情報…',
     referenceNodeSets: '参照 NodeSet…',
+    validationOptions: '検証の設定…',
     help: 'NodeWeaver ヘルプ',
     openSample: 'サンプル NodeSet を開く',
     clearRecent: 'メニューを消去',
@@ -1075,7 +1122,7 @@ const ja: Messages = {
     {
       heading: '型とほかの NodeSet',
       items: [
-        '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。',
+        '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。「検証の設定…」では、実行する検証の項目と、問題をエラー・警告のどちらにするかを選べます。',
         'ツリーの上の「型階層」タブで、NodeSet の型を上位の型の下に並べて表示します。型の詳細には、上位の型や Interface から継承した子ノードと、その継承元を表示します。',
         '「ファイル」メニューの「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
         '「書き出し…」でノードの一覧を CSV・Markdown の表に、または選んだノードと依存するノードを新しい NodeSet2 XML に書き出し、「CSV から追加…」で CSV の行からノードをまとめて作ります（ObjectType も、その Property・Variable・Method ごと作れます）。',
