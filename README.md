@@ -2,6 +2,19 @@
 
 OPC UA 情報モデル（`NodeSet2.xml`）の設計・可視化・編集を行う macOS（Apple Silicon）向けデスクトップアプリケーション。
 
+## インストール
+1. [Releases](https://github.com/Toshiaki0315/NodeWeaver/releases) から `NodeWeaver_<バージョン>_aarch64.dmg` をダウンロードする（Apple Silicon 向け）。
+2. .dmg を開き、`NodeWeaver.app` を「アプリケーション」フォルダへドラッグする。
+3. 初めて開くときは、Gatekeeper の確認を済ませる（下記）。
+
+NodeWeaver はアドホック証明書で署名しており、Apple の公証を受けていない。そのため、ダウンロードしたアプリを初めて開くと「開けません」という警告が出る。次のどちらかで開けるようになる（2 回目以降は確認なしで開ける）。
+
+- **システム設定から許可する**: 警告を「完了」で閉じ、「システム設定」→「プライバシーとセキュリティ」を開く。「セキュリティ」欄の「"NodeWeaver" は開けませんでした」の横にある「このまま開く」をクリックし、確認ダイアログで「このまま開く」を選ぶ。
+- **ターミナルで隔離属性を外す**: ダウンロードの印（隔離属性）を外すと、警告なしで開ける。
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/NodeWeaver.app
+  ```
+
 ## 技術スタック
 - **Tauri v2** (Rust + TypeScript / React / Vite)
 - **TDD & カバレッジ 90% 以上**: `cargo-llvm-cov` (Rust) / `Vitest` (TypeScript)
@@ -50,3 +63,21 @@ cd src-tauri && cargo llvm-cov --workspace --fail-under-lines 90
 PR と main への push では、GitHub Actions（`.github/workflows/ci.yml`）が同じ検証を実行する。
 - フロントエンド（Ubuntu）: `npm run build`（tsc による型チェック）と `npm run test:coverage`
 - Rust（macOS）: `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo llvm-cov --workspace --fail-under-lines 90`
+
+## リリース手順
+バージョンのタグ（`v` + バージョン）を push すると、GitHub Actions（`.github/workflows/release.yml`）が .dmg を作って Releases に公開する。
+
+1. 3 つのファイルのバージョンを揃えて上げる: `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`（揃っていないとテストが失敗する）。`Cargo.lock` もビルドで更新されるので一緒にコミットする。
+2. PR を作り、CI が通ってから main へマージする。
+3. main の最新のコミットにタグを付けて push する。
+   ```bash
+   git switch main && git pull --ff-only
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+4. Release ワークフローは次のように進む。
+   - タグとアプリのバージョンが一致することを確かめる。
+   - `make dmg` でアドホック署名した .dmg を作り、署名を検証する。
+   - GitHub Releases に、リリースノートを自動生成して公開する。
+
+タグとバージョンが一致しないとき、または署名の検証に失敗したときは、リリースは作られない。
