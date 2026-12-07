@@ -155,6 +155,29 @@ export interface NodeSetOverview {
   definitionKinds: (DefinitionKind | null)[];
   /** `nodes` と同じ並びで、インスタンス宣言（型の下の Object・Variable・Method）ならその ModellingRule */
   instanceDeclarations: (InstanceDeclaration | null)[];
+  /** `nodes` と同じ並びで、アナログ値の Variable・VariableType ならその EngineeringUnits・EURange・InstrumentRange */
+  analogItems: (AnalogView | null)[];
+}
+
+/** Rust 側 `domain::EuInformation`（EngineeringUnits の値） */
+export interface EuInformation {
+  namespaceUri: string;
+  unitId: number;
+  displayName: LocalizedText;
+  description: LocalizedText;
+}
+
+/** Rust 側 `domain::Range`（EURange・InstrumentRange の値） */
+export interface Range {
+  low: number;
+  high: number;
+}
+
+/** Rust 側 `domain::analog::AnalogView`。プロパティが無い（読めない）ものは省略 */
+export interface AnalogView {
+  engineeringUnits?: EuInformation;
+  euRange?: Range;
+  instrumentRange?: Range;
 }
 
 /** Rust 側 `domain::type_attributes::ModellingRule`（インスタンス宣言の標準の ModellingRule） */
@@ -348,6 +371,7 @@ export type Edit =
   | { type: 'addTopLevelNode'; nodeClass: NodeClass; browseName: string }
   | ({ type: 'updateVariable'; nodeId: string } & VariableUpdate)
   | { type: 'setModellingRule'; nodeId: string; rule?: ModellingRule }
+  | ({ type: 'updateAnalogProperties'; nodeId: string } & AnalogView)
   | ({ type: 'updateTypeAttributes'; nodeId: string } & TypeAttributesUpdate)
   | {
       type: 'instantiate';

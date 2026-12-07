@@ -38,6 +38,7 @@ import {
   getReferenceGraph,
   getInheritedMembers,
   getTypeHierarchy,
+  getUnits,
   importNodes,
   copyNodes,
   pasteNodes,
@@ -363,6 +364,8 @@ describe('tauriClient', () => {
     expect(invokeMock).toHaveBeenCalledWith('get_inherited_members', { nodeId: 'ns=1;i=1001' });
     await expect(getTypeHierarchy()).resolves.toEqual([]);
     expect(invokeMock).toHaveBeenCalledWith('get_type_hierarchy');
+    await expect(getUnits()).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenCalledWith('get_units');
   });
 
   it('getReferenceGraph invokes get_reference_graph with the node id', async () => {

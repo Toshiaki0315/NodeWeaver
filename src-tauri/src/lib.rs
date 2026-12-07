@@ -42,6 +42,7 @@ pub fn run() {
             commands::get_reference_graph,
             commands::get_inherited_members,
             commands::get_type_hierarchy,
+            commands::get_units,
             commands::restore_reference_nodesets,
             commands::load_reference_nodeset,
             commands::remove_reference_nodeset,

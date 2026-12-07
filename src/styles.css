@@ -1269,3 +1269,19 @@ button {
   cursor: pointer;
   text-decoration: underline;
 }
+
+/* アナログ値のプロパティ */
+.analog-properties fieldset .checkbox {
+  flex-basis: 100%;
+}
+
+.analog-properties .range-bound {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: #486581;
+}
+
+.analog-properties .range-bound input {
+  width: 96px;
+}

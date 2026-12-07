@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 
+use super::analog::{analog_view, AnalogView};
 use super::type_attributes::{instance_declarations, InstanceDeclaration};
 use super::value::{value_view, ValueView};
 use super::{
@@ -33,6 +34,8 @@ pub struct NodeSetOverview {
     pub definition_kinds: Vec<Option<DefinitionKind>>,
     /// `nodes` と同じ並びで、インスタンス宣言（型の下の Object・Variable・Method）ならその ModellingRule
     pub instance_declarations: Vec<Option<InstanceDeclaration>>,
+    /// `nodes` と同じ並びで、アナログ値の Variable・VariableType ならその EngineeringUnits・EURange・InstrumentRange
+    pub analog_items: Vec<Option<AnalogView>>,
 }
 
 impl NodeSetOverview {
@@ -65,6 +68,11 @@ impl NodeSetOverview {
             .collect();
         let definition_kinds = definition_kinds(&set);
         let instance_declarations = instance_declarations(&set, &tree);
+        let analog_items = set
+            .nodes
+            .iter()
+            .map(|node| analog_view(&set, node))
+            .collect();
         Self {
             namespace_uris: set.namespace_uris,
             models: set.models,
@@ -75,6 +83,7 @@ impl NodeSetOverview {
             method_arguments,
             definition_kinds,
             instance_declarations,
+            analog_items,
         }
     }
 }
@@ -205,6 +214,21 @@ mod tests {
             json["instanceDeclarations"],
             serde_json::json!([null, {"modellingRule": "Optional"}, null, {}, {}])
         );
+    }
+
+    #[test]
+    fn exposes_the_properties_of_analog_variables() {
+        let xml = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Pump"><DisplayName>Pump</DisplayName></UAObject>
+  <UAVariable NodeId="ns=1;i=2" BrowseName="1:Speed" DataType="i=11">
+    <DisplayName>Speed</DisplayName>
+    <References><Reference ReferenceType="HasTypeDefinition">i=2368</Reference></References>
+  </UAVariable>
+</UANodeSet>"#;
+        let overview = NodeSetOverview::new(crate::xml::read_nodeset(xml).unwrap());
+        assert_eq!(overview.analog_items, [None, Some(AnalogView::default())]);
+        let json = serde_json::to_value(&overview).unwrap();
+        assert_eq!(json["analogItems"], serde_json::json!([null, {}]));
     }
 
     #[test]

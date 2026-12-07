@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::analog::{update_analog, AnalogUpdate};
 use super::csv_nodes::CsvError;
 use super::definition::update_definition;
 use super::graph::OTHER_REFERENCE_TYPES;
@@ -20,9 +21,10 @@ use super::type_attributes::{
 };
 use super::value::type_layout;
 use super::{
-    defaults, Argument, DataTypeField, Identifier, LocalizedText, ModelTableEntry, NewNodeSetError,
-    NodeBase, NodeClass, NodeId, NodeSet, NodeSetOverview, QualifiedName, Reference, UADataType,
-    UAMethod, UANode, UAObject, UAObjectType, UAReferenceType, UAVariable, UAVariableType,
+    defaults, Argument, DataTypeField, EuInformation, Identifier, LocalizedText, ModelTableEntry,
+    NewNodeSetError, NodeBase, NodeClass, NodeId, NodeSet, NodeSetOverview, QualifiedName, Range,
+    Reference, UADataType, UAMethod, UANode, UAObject, UAObjectType, UAReferenceType, UAVariable,
+    UAVariableType,
 };
 use crate::xml::typed_value::{write_value, TypeLayout, Value};
 use crate::xml::variant::{scalar_value_xml, VariantError};
@@ -110,6 +112,16 @@ pub enum Edit {
         symmetric: bool,
         #[serde(default)]
         inverse_name: Option<LocalizedText>,
+    },
+    /// アナログ値の EngineeringUnits・EURange・InstrumentRange プロパティを置き換える。省略したものは削除する
+    UpdateAnalogProperties {
+        node_id: NodeId,
+        #[serde(default)]
+        engineering_units: Option<EuInformation>,
+        #[serde(default)]
+        eu_range: Option<Range>,
+        #[serde(default)]
+        instrument_range: Option<Range>,
     },
     /// Variable / VariableType の DataType などの属性と Value を更新する。
     /// アクセス属性（`access_level` など）は Variable にだけ適用し、省略時は変えない
@@ -222,6 +234,12 @@ pub enum EditError {
     NotATypeNode(NodeId),
     #[error("Only Objects, Variables and Methods have a ModellingRule ({0})")]
     NoModellingRule(NodeId),
+    #[error("{name}: Low ({low}) is greater than High ({high})")]
+    LowAboveHigh {
+        name: String,
+        low: String,
+        high: String,
+    },
     #[error("Symmetric reference type {0} cannot have an InverseName")]
     SymmetricWithInverseName(NodeId),
     #[error("{0} is an abstract type and cannot be instantiated")]
@@ -487,6 +505,20 @@ fn apply_edit(
             base.browse_name = browse_name;
             base.display_name = display_name;
             base.description = description;
+            Ok(Some(node_id))
+        }
+        Edit::UpdateAnalogProperties {
+            node_id,
+            engineering_units,
+            eu_range,
+            instrument_range,
+        } => {
+            let update = AnalogUpdate {
+                engineering_units,
+                eu_range,
+                instrument_range,
+            };
+            update_analog(set, &node_id, update)?;
             Ok(Some(node_id))
         }
         Edit::SetModellingRule { node_id, rule } => {
