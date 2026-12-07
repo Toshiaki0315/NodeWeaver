@@ -6,7 +6,7 @@ function Probe() {
   const { language, setLanguage, t } = useI18n();
   return (
     <button type="button" onClick={() => setLanguage(language === 'ja' ? 'en' : 'ja')}>
-      {t.save}
+      {t.menuItems.save}
     </button>
   );
 }

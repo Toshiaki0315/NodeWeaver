@@ -56,6 +56,7 @@ import {
   saveNodeSet,
   saveNodeSetAs,
   setMenuLanguage,
+  setMenuState,
   undo,
 } from '../services/tauriClient';
 import { sampleGraph, sampleView } from './fixtures';
@@ -242,8 +243,18 @@ describe('tauriClient', () => {
     const listener = listenMock.mock.calls[0][1] as (event: { payload: string }) => void;
     listener({ payload: 'help' });
     listener({ payload: 'openSample' });
+    listener({ payload: 'save' });
+    listener({ payload: 'copyNodes' });
     listener({ payload: 'somethingElse' });
-    expect(handler.mock.calls).toEqual([['help'], ['openSample']]);
+    expect(handler.mock.calls).toEqual([['help'], ['openSample'], ['save'], ['copyNodes']]);
+  });
+
+  it('setMenuState tells the menu bar which items can be used', async () => {
+    invokeMock.mockResolvedValueOnce(undefined);
+    await setMenuState({ save: false, undo: true });
+    expect(invokeMock).toHaveBeenLastCalledWith('set_menu_state', {
+      enabled: { save: false, undo: true },
+    });
   });
 
   it('copyNodes and pasteNodes invoke their commands', async () => {

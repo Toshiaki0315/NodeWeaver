@@ -3,6 +3,7 @@ import { AddReferenceForm } from './components/AddReferenceForm';
 import { AddTopLevelNodeForm, type NewTopLevelNode } from './components/AddTopLevelNodeForm';
 import { NewNodeSetDialog } from './components/NewNodeSetDialog';
 import { ModelInfoDialog } from './components/ModelInfoDialog';
+import { MenuBar } from './components/MenuBar';
 import { MultiNodeActions } from './components/MultiNodeActions';
 import { ReferenceNodeSetsDialog } from './components/ReferenceNodeSetsDialog';
 import { ImportNodesDialog } from './components/ImportNodesDialog';
@@ -39,6 +40,7 @@ import {
   pickCsvFile,
   pickExportPath,
   onCloseRequested,
+  MENU_ACTIONS,
   onMenuAction,
   openNodeSet,
   openSampleNodeSet,
@@ -51,6 +53,7 @@ import {
   saveNodeSet,
   saveNodeSetAs,
   setMenuLanguage,
+  setMenuState,
   undo,
   type MenuAction,
 } from './services/tauriClient';
@@ -142,15 +145,18 @@ function isTextInput(target: EventTarget | null): boolean {
   );
 }
 
-type ShortcutAction =
-  'save' | 'saveAs' | 'undo' | 'redo' | 'copy' | 'paste' | 'duplicate' | 'remove';
+/** キー入力に割り当てた操作（メニューの操作の一部） */
+type ShortcutAction = Extract<
+  MenuAction,
+  'save' | 'saveAs' | 'undo' | 'redo' | 'copyNodes' | 'pasteNodes' | 'duplicate' | 'remove' | 'search'
+>;
 
 /**
  * キー入力に割り当てた操作（割り当てが無ければ null）。
  * テキスト入力欄の中の取り消し・コピー・貼り付け・削除と、画面の文字を選んでいるときのコピーは
  * ブラウザ標準に任せる
  */
-function shortcutAction(event: KeyboardEvent): ShortcutAction | 'search' | null {
+function shortcutAction(event: KeyboardEvent): ShortcutAction | null {
   const inText = isTextInput(event.target);
   if (!(event.metaKey || event.ctrlKey)) {
     return !inText && (event.key === 'Delete' || event.key === 'Backspace') ? 'remove' : null;
@@ -169,9 +175,9 @@ function shortcutAction(event: KeyboardEvent): ShortcutAction | 'search' | null 
     case 'z':
       return event.shiftKey ? 'redo' : 'undo';
     case 'c':
-      return window.getSelection()?.isCollapsed === false ? null : 'copy';
+      return window.getSelection()?.isCollapsed === false ? null : 'copyNodes';
     case 'v':
-      return 'paste';
+      return 'pasteNodes';
     case 'd':
       return 'duplicate';
     default:
@@ -327,17 +333,6 @@ export function App() {
       showError(err);
     }
   };
-
-  /** メニューから選ばれたときの操作（登録は一度だけで、最新の状態の操作をここから読む） */
-  const menuActions = useRef<Record<MenuAction, () => void> | null>(null);
-  menuActions.current = {
-    help: () => setHelpOpen(true),
-    openSample: () => void handleOpenSample(),
-  };
-  useEffect(
-    () => listenWhileMounted(onMenuAction((action) => menuActions.current?.[action]())),
-    [],
-  );
 
   /** 新規作成する。失敗したらダイアログを開いたまま理由を表示する */
   const handleCreate = async (namespaceUri: string) => {
@@ -758,24 +753,76 @@ export function App() {
     );
 
   /**
-   * キーボードショートカットで実行する操作（今はできないものは null）。
-   * キー入力のハンドラは一度だけ登録し、最新の選択と状態の操作をここから読む
+   * メニューとキーボードショートカットから実行する操作（今はできないものは null）。
+   * イベントのハンドラは一度だけ登録し、最新の選択と状態の操作をここから読む
    */
-  const shortcuts = useRef<Record<ShortcutAction, (() => void) | null> | null>(null);
-  shortcuts.current = {
+  const currentActions: Record<MenuAction, (() => void) | null> = {
+    new: () => void handleNew(),
+    open: () => void handleOpen(),
     save: canSave ? () => void handleSave(false) : null,
     saveAs: canSaveAs ? () => void handleSave(true) : null,
+    importNodes: view ? () => setImportDialog({}) : null,
+    exportNodes: view ? () => setExportDialog({}) : null,
+    addFromCsv: view ? () => void handleChooseCsv() : null,
+    compare: view ? () => void handleCompare() : null,
     undo: canUndo ? () => void handleUndo() : null,
     redo: canRedo ? () => void handleRedo() : null,
-    copy: selection.length > 0 ? () => void handleCopy(selection) : null,
-    paste: copiedCount > 0 && view ? () => void handlePaste(pasteParent) : null,
+    copyNodes: selection.length > 0 ? () => void handleCopy(selection) : null,
+    pasteNodes: copiedCount > 0 && view ? () => void handlePaste(pasteParent) : null,
     duplicate: multiSelection
       ? () => void handleDuplicateNodes(multiSelection)
-      : selectedNode && (() => void handleDuplicate(selectedNode)),
+      : selectedNode
+        ? () => void handleDuplicate(selectedNode)
+        : null,
     remove: multiSelection
       ? () => void handleDeleteNodes(multiSelection)
-      : selectedNode && (() => void handleDelete(selectedNode)),
+      : selectedNode
+        ? () => void handleDelete(selectedNode)
+        : null,
+    search: view
+      ? () => document.querySelector<HTMLInputElement>('.node-search input')?.focus()
+      : null,
+    modelInfo: view ? () => setModelDialog({}) : null,
+    referenceNodeSets: view ? () => setReferenceDialog({}) : null,
+    help: () => setHelpOpen(true),
+    openSample: () => void handleOpenSample(),
   };
+  const actions = useRef(currentActions);
+  actions.current = currentActions;
+  const menuEnabled = Object.fromEntries(
+    MENU_ACTIONS.map((action) => [action, currentActions[action] !== null]),
+  ) as Record<MenuAction, boolean>;
+  /** 入力欄にフォーカスがあるか。あれば macOS のメニューの取り消し・やり直し（⌘Z・⇧⌘Z）はその文字に使う */
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const update = () => setTyping(isTextInput(document.activeElement));
+    document.addEventListener('focusin', update);
+    document.addEventListener('focusout', update);
+    return () => {
+      document.removeEventListener('focusin', update);
+      document.removeEventListener('focusout', update);
+    };
+  }, []);
+  /** 使える操作（変わったときだけ macOS のメニューバーに知らせる） */
+  const enabledKey = MENU_ACTIONS.filter(
+    (action) => menuEnabled[action] || (typing && (action === 'undo' || action === 'redo')),
+  ).join(',');
+  useEffect(() => {
+    const usable = new Set(enabledKey.split(','));
+    const enabled = Object.fromEntries(MENU_ACTIONS.map((action) => [action, usable.has(action)]));
+    // Tauri 外（ブラウザでの表示確認など）では知らせる先が無いが、画面の表示には影響しない
+    setMenuState(enabled).catch(() => {});
+  }, [enabledKey]);
+
+  /** メニューで選ばれた操作を実行する。入力欄の中での取り消し・やり直しは、その入力欄の文字に対して行う */
+  const runMenuAction = useCallback((action: MenuAction) => {
+    if ((action === 'undo' || action === 'redo') && isTextInput(document.activeElement)) {
+      document.execCommand(action);
+      return;
+    }
+    actions.current[action]?.();
+  }, []);
+  useEffect(() => listenWhileMounted(onMenuAction(runMenuAction)), [runMenuAction]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -783,14 +830,9 @@ export function App() {
       if (action === null) {
         return;
       }
-      if (action === 'search') {
-        event.preventDefault();
-        document.querySelector<HTMLInputElement>('.node-search input')?.focus();
-        return;
-      }
-      const run = shortcuts.current?.[action];
-      // 保存・取り消し・やり直し・複製はできなくてもブラウザ標準の動作をさせない
-      if (run || ['save', 'saveAs', 'undo', 'redo', 'duplicate'].includes(action)) {
+      const run = actions.current[action];
+      // 保存・取り消し・やり直し・複製・検索はできなくてもブラウザ標準の動作をさせない
+      if (run || ['save', 'saveAs', 'undo', 'redo', 'duplicate', 'search'].includes(action)) {
         event.preventDefault();
       }
       run?.();
@@ -803,60 +845,14 @@ export function App() {
     <div className="app">
       <header className="toolbar">
         <h1>NodeWeaver</h1>
-        <button type="button" onClick={handleNew}>
-          {t.newNodeSet}
-        </button>
-        <button type="button" onClick={handleOpen}>
-          {t.openNodeSet}
-        </button>
-        <button type="button" onClick={() => handleSave(false)} disabled={!canSave}>
-          {t.save}
-        </button>
-        <button type="button" onClick={() => handleSave(true)} disabled={!canSaveAs}>
-          {t.saveAs}
-        </button>
-        <button type="button" onClick={handleUndo} disabled={!canUndo}>
-          {t.undo}
-        </button>
-        <button type="button" onClick={handleRedo} disabled={!canRedo}>
-          {t.redo}
-        </button>
-        <button
-          type="button"
-          title={t.copyTitle}
-          aria-keyshortcuts="Meta+C"
-          onClick={() => handleCopy(selection)}
-          disabled={selection.length === 0}
-        >
-          {t.copy}
-        </button>
-        <button
-          type="button"
-          title={pasteParent ? t.pasteUnder(nodeLabel(pasteParent)) : t.pasteAtTopLevel}
-          aria-keyshortcuts="Meta+V"
-          onClick={() => handlePaste(pasteParent)}
-          disabled={copiedCount === 0 || !view}
-        >
-          {t.paste}
-        </button>
-        <button type="button" onClick={() => setModelDialog({})} disabled={!view}>
-          {t.modelInfo}
-        </button>
-        <button type="button" onClick={() => setReferenceDialog({})} disabled={!view}>
-          {t.referenceNodeSets}
-        </button>
-        <button type="button" onClick={() => setImportDialog({})} disabled={!view}>
-          {t.importNodes}
-        </button>
-        <button type="button" onClick={() => setExportDialog({})} disabled={!view}>
-          {t.exportNodes}
-        </button>
-        <button type="button" onClick={handleChooseCsv} disabled={!view}>
-          {t.addFromCsv}
-        </button>
-        <button type="button" onClick={handleCompare} disabled={!view}>
-          {t.compareNodeSet}
-        </button>
+        <MenuBar
+          enabled={menuEnabled}
+          titles={{
+            copyNodes: t.copyTitle,
+            pasteNodes: pasteParent ? t.pasteUnder(nodeLabel(pasteParent)) : t.pasteAtTopLevel,
+          }}
+          onAction={runMenuAction}
+        />
         {file && (
           <span
             className="file-name"
