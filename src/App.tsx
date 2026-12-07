@@ -21,6 +21,7 @@ import { MethodArgumentsForm } from './components/MethodArgumentsForm';
 import { DataTypeDefinitionForm } from './components/DataTypeDefinitionForm';
 import { NodeDetails } from './components/NodeDetails';
 import { VariableAttributesForm } from './components/VariableAttributesForm';
+import { ModellingRuleForm, TypeAttributesForm } from './components/TypeAttributesForm';
 import { NodeTree } from './components/NodeTree';
 import { ReferenceGraphView } from './components/ReferenceGraphView';
 import { nodeLabel } from './components/format';
@@ -71,10 +72,12 @@ import type {
   EditorView,
   ExportFormat,
   ImportSource,
+  ModellingRule,
   ModelTableEntry,
   NodeSetComparison,
   Reference,
   ReferenceGraph,
+  TypeAttributesUpdate,
   UANode,
   VariableUpdate,
 } from './types/nodeset';
@@ -653,6 +656,8 @@ export function App() {
     selectedIndex >= 0 ? (view?.overview.definitionKinds[selectedIndex] ?? null) : null;
   const selectedArguments =
     selectedIndex >= 0 ? (view?.overview.methodArguments[selectedIndex] ?? null) : null;
+  const selectedDeclaration =
+    selectedIndex >= 0 ? (view?.overview.instanceDeclarations[selectedIndex] ?? null) : null;
   const issues = view?.overview.issues ?? [];
   const graphNodeId = selectedNode?.nodeId ?? null;
   const graphKey = `${graphNodeId}:${viewVersion}`;
@@ -708,6 +713,14 @@ export function App() {
 
   const handleAddReference = (node: UANode, reference: Reference) =>
     runEdit(() => applyEdit({ type: 'addReference', nodeId: node.nodeId, ...reference }));
+
+  const handleSetModellingRule = (node: UANode, rule: ModellingRule | null) =>
+    runEdit(() =>
+      applyEdit({ type: 'setModellingRule', nodeId: node.nodeId, ...(rule && { rule }) }),
+    );
+
+  const handleUpdateTypeAttributes = (node: UANode, update: TypeAttributesUpdate) =>
+    runEdit(() => applyEdit({ type: 'updateTypeAttributes', nodeId: node.nodeId, ...update }));
 
   const handleUpdateVariable = (node: UANode, update: VariableUpdate) =>
     runEdit(() => applyEdit({ type: 'updateVariable', nodeId: node.nodeId, ...update }));
@@ -1012,6 +1025,18 @@ export function App() {
                       }
                       value={selectedValue}
                       knownNodes={knownNodes}
+                    />
+                    {selectedDeclaration && (
+                      <ModellingRuleForm
+                        key={`rule:${selectedNode.nodeId}:${viewVersion}`}
+                        rule={selectedDeclaration.modellingRule ?? null}
+                        onUpdate={(rule) => handleSetModellingRule(selectedNode, rule)}
+                      />
+                    )}
+                    <TypeAttributesForm
+                      key={`type:${selectedNode.nodeId}:${viewVersion}`}
+                      node={selectedNode}
+                      onUpdate={(update) => handleUpdateTypeAttributes(selectedNode, update)}
                     />
                     {(selectedNode.nodeClass === 'Variable' ||
                       selectedNode.nodeClass === 'VariableType') && (

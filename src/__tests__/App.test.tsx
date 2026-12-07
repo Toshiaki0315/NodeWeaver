@@ -194,6 +194,7 @@ const emptyView: EditorView = {
     values: [],
     methodArguments: [],
     definitionKinds: [],
+    instanceDeclarations: [],
   },
 };
 
@@ -2062,6 +2063,78 @@ describe('App', () => {
 
     select('SampleDevice');
     expect(screen.queryByRole('form', { name: /^Definition/ })).toBeNull();
+  });
+
+  it('changes the ModellingRule of instance declarations only', async () => {
+    renderInEnglish(<App />);
+    const withDeclaration: EditorView = {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        instanceDeclarations: [null, { modellingRule: 'Mandatory' }, null, null],
+      },
+    };
+    await openFile('/models/model.xml', withDeclaration);
+    select('Temperature');
+
+    applyMock.mockResolvedValueOnce({ ...withDeclaration, canUndo: true });
+    const rule = screen.getByLabelText('ModellingRule');
+    expect(rule).toHaveValue('Mandatory');
+    fireEvent.change(rule, { target: { value: '' } });
+    fireEvent.click(within(rule.closest('form')!).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'setModellingRule',
+        nodeId: 'ns=1;i=1002',
+      }),
+    );
+
+    applyMock.mockResolvedValueOnce({ ...withDeclaration, canUndo: true });
+    fireEvent.change(screen.getByLabelText('ModellingRule'), { target: { value: 'Optional' } });
+    fireEvent.click(
+      within(screen.getByLabelText('ModellingRule').closest('form')!).getByRole('button', {
+        name: 'Apply',
+      }),
+    );
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'setModellingRule',
+        nodeId: 'ns=1;i=1002',
+        rule: 'Optional',
+      }),
+    );
+
+    select('SampleDevice');
+    expect(screen.queryByLabelText('ModellingRule')).toBeNull();
+  });
+
+  it('edits the attributes of types', async () => {
+    renderInEnglish(<App />);
+    const withType: EditorView = {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        nodes: [...sampleOverview.nodes, boilerType],
+        tree: [...sampleOverview.tree, { index: 4, children: [] }],
+      },
+    };
+    await openFile('/models/model.xml', withType);
+    select('BoilerType');
+
+    applyMock.mockResolvedValueOnce({ ...withType, canUndo: true });
+    const form = screen.getByRole('form', { name: 'Type attributes' });
+    fireEvent.click(within(form).getByLabelText('IsAbstract'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'updateTypeAttributes',
+        nodeId: 'ns=1;i=3001',
+        isAbstract: true,
+      }),
+    );
+
+    select('SampleDevice');
+    expect(screen.queryByRole('form', { name: 'Type attributes' })).toBeNull();
   });
 
   it('has no variable form for other node classes', async () => {

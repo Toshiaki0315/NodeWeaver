@@ -22,6 +22,7 @@ pub mod property;
 pub mod references;
 pub mod renumber;
 pub mod subtree;
+pub mod type_attributes;
 pub mod validation;
 pub mod value;
 

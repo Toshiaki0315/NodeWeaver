@@ -15,6 +15,9 @@ use super::model_info::update_model_info;
 use super::references::{ReferenceLibrary, ReferenceView};
 use super::renumber::{change_node_ids, renumber_nodes};
 use super::subtree::{duplicate_node, duplicate_nodes, move_node, move_nodes, move_nodes_into};
+use super::type_attributes::{
+    set_modelling_rule, update_type_attributes, ModellingRule, TypeAttributes,
+};
 use super::value::type_layout;
 use super::{
     defaults, Argument, DataTypeField, Identifier, LocalizedText, ModelTableEntry, NewNodeSetError,
@@ -92,6 +95,21 @@ pub enum Edit {
         display_name: LocalizedText,
         #[serde(default)]
         description: Option<LocalizedText>,
+    },
+    /// Object・Variable・Method の ModellingRule を置き換える。`rule` 省略時は取り除く
+    SetModellingRule {
+        node_id: NodeId,
+        #[serde(default)]
+        rule: Option<ModellingRule>,
+    },
+    /// 型の IsAbstract を更新する。ReferenceType では Symmetric・InverseName も更新する
+    UpdateTypeAttributes {
+        node_id: NodeId,
+        is_abstract: bool,
+        #[serde(default)]
+        symmetric: bool,
+        #[serde(default)]
+        inverse_name: Option<LocalizedText>,
     },
     /// Variable / VariableType の DataType などの属性と Value を更新する。
     /// アクセス属性（`access_level` など）は Variable にだけ適用し、省略時は変えない
@@ -200,6 +218,12 @@ pub enum EditError {
     NotAVariable(NodeId),
     #[error("Node {0} is not an ObjectType or VariableType")]
     NotAType(NodeId),
+    #[error("Node {0} is not an ObjectType, VariableType, DataType or ReferenceType")]
+    NotATypeNode(NodeId),
+    #[error("Only Objects, Variables and Methods have a ModellingRule ({0})")]
+    NoModellingRule(NodeId),
+    #[error("Symmetric reference type {0} cannot have an InverseName")]
+    SymmetricWithInverseName(NodeId),
     #[error("{0} is an abstract type and cannot be instantiated")]
     AbstractType(NodeId),
     #[error("Namespace {0} is not in the namespace table of the model")]
@@ -463,6 +487,24 @@ fn apply_edit(
             base.browse_name = browse_name;
             base.display_name = display_name;
             base.description = description;
+            Ok(Some(node_id))
+        }
+        Edit::SetModellingRule { node_id, rule } => {
+            set_modelling_rule(set, &node_id, rule)?;
+            Ok(Some(node_id))
+        }
+        Edit::UpdateTypeAttributes {
+            node_id,
+            is_abstract,
+            symmetric,
+            inverse_name,
+        } => {
+            let attributes = TypeAttributes {
+                is_abstract,
+                symmetric,
+                inverse_name,
+            };
+            update_type_attributes(set, &node_id, attributes)?;
             Ok(Some(node_id))
         }
         Edit::UpdateVariable {
