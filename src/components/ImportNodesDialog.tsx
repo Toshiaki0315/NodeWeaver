@@ -2,8 +2,8 @@ import { useId, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { ImportSource, NodeClass, UANode } from '../types/nodeset';
 import { NodeTree } from './NodeTree';
 import type { NewParent } from './MoveNodeForm';
-import { nodeLabel } from './format';
 import { useI18n } from '../i18n/I18nProvider';
+import { NodeOptions } from './NodeOptions';
 
 /** 子を持てるノードクラス（取り込み先の親の候補） */
 const PARENT_CLASSES: NodeClass[] = ['Object', 'Variable', 'ObjectType', 'VariableType'];
@@ -111,16 +111,9 @@ export function ImportNodesDialog({
               placeholder={t.importParentPlaceholder}
               onChange={(e) => setParent(e.target.value)}
             />
-            <datalist id={`${id}-parents`}>
+            <NodeOptions id={`${id}-parents`} candidates={parents} query={parent}>
               <option value="i=85" label="Objects" />
-              {parents.map((candidate, i) => (
-                <option
-                  key={`${i}:${candidate.nodeId}`}
-                  value={candidate.nodeId}
-                  label={nodeLabel(candidate)}
-                />
-              ))}
-            </datalist>
+            </NodeOptions>
             <label htmlFor={`${id}-reference`}>ReferenceType</label>
             <select
               id={`${id}-reference`}

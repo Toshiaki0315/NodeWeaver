@@ -339,6 +339,8 @@ export interface GraphEdge {
 export interface ReferenceGraph {
   nodes: GraphNode[];
   edges: GraphEdge[];
+  /** 多すぎて描かなかった隣接ノードの数 */
+  omitted: number;
 }
 
 /** Rust 側 `commands::RestoreReport`（前回読み込んでいた参照用 NodeSet を読み込み直した結果） */

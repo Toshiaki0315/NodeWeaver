@@ -144,8 +144,29 @@ button {
 }
 
 .tree-pane {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-right: 1px solid #d9e2ec;
   background: #ffffff;
+}
+
+/* ツリーだけをスクロールさせ、下のノード追加フォームは常に見せる */
+.tree-pane > * {
+  flex: none;
+}
+
+.tree-pane > .node-tree-pane {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.node-tree-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 
 .node-search {
@@ -174,8 +195,8 @@ button {
   color: inherit;
 }
 
-.node-tree,
-.node-tree ul {
+.node-tree {
+  box-sizing: border-box;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -184,6 +205,10 @@ button {
 .tree-row {
   display: flex;
   align-items: center;
+  /* NodeTree の ROW_HEIGHT と合わせる（見えている行だけを描くのに使う） */
+  box-sizing: border-box;
+  height: 22px;
+  white-space: nowrap;
 }
 
 .tree-toggle {
@@ -564,10 +589,24 @@ button {
 }
 
 .graph-view {
+  position: relative;
   flex: 1;
   border: 1px solid #d9e2ec;
   border-radius: 6px;
   background: #ffffff;
+}
+
+.graph-omitted {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 5;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #fff8e1;
+  color: #7a5b00;
+  font-size: 12px;
 }
 
 .react-flow__node.graph-node {
@@ -899,7 +938,7 @@ button {
   gap: 4px;
 }
 
-.import-tree [role='tree'] {
+.import-tree .node-tree-scroll {
   max-height: 40vh;
   overflow: auto;
   border: 1px solid #d9e2ec;

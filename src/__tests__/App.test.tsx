@@ -1752,6 +1752,7 @@ describe('App', () => {
         },
       ],
       edges: [],
+      omitted: 0,
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Graph Temperature' }));
 
@@ -1802,6 +1803,7 @@ describe('App', () => {
         },
       ],
       edges: [],
+      omitted: 0,
     });
     select('Reset');
 

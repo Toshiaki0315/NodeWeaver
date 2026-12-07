@@ -33,6 +33,7 @@ export function ReferenceGraphView({ graph, onSelectNode }: ReferenceGraphViewPr
         <Background />
         <Controls showInteractive={false} />
       </ReactFlow>
+      {graph.omitted > 0 && <p className="graph-omitted">{t.graphOmitted(graph.omitted)}</p>}
     </div>
   );
 }

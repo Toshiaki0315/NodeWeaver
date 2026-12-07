@@ -266,4 +266,18 @@ describe('NodeDetails', () => {
     ).toBeInTheDocument();
     expect(within(table).getByRole('cell', { name: 'i=63' })).toBeInTheDocument();
   });
+
+  it('names a NodeId defined twice after its first node', () => {
+    const node = {
+      ...sampleOverview.nodes[0],
+      references: [{ referenceType: 'HasInterface', isForward: true, target: 'ns=2;i=1002' }],
+    } as UANode;
+    renderInEnglish(
+      <NodeDetails
+        node={node}
+        knownNodes={[deviceType, { ...deviceType, displayName: { text: 'Copy' } }]}
+      />,
+    );
+    expect(screen.getByRole('cell', { name: 'DeviceType (ns=2;i=1002)' })).toBeInTheDocument();
+  });
 });
