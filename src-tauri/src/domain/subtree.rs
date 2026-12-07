@@ -165,6 +165,53 @@ pub(super) fn move_node(
 }
 
 /// 子をたどる階層参照か（サブタイプは子として扱わない）
+/// `node_ids` のうち、ほかに選んだノードの子孫でないもの（重複を除き、選んだ順）。
+/// 子孫は祖先と一緒に複製・移動されるので、別に扱わない
+pub(super) fn topmost(set: &NodeSet, node_ids: &[NodeId]) -> Vec<NodeId> {
+    let hierarchy = Hierarchy::new(set);
+    let mut covered = HashSet::new();
+    for node_id in node_ids {
+        covered.extend(hierarchy.subtree(node_id).into_iter().skip(1));
+    }
+    let mut result: Vec<NodeId> = Vec::new();
+    for node_id in node_ids {
+        if !covered.contains(node_id) && !result.contains(node_id) {
+            result.push(node_id.clone());
+        }
+    }
+    result
+}
+
+/// 選んだノードをそれぞれ子孫ごと複製する（子孫も選ばれていれば祖先と一緒に複製する）。
+/// 複製したノードの NodeId を返す
+pub(super) fn duplicate_nodes(
+    set: &mut NodeSet,
+    node_ids: &[NodeId],
+) -> Result<Vec<NodeId>, EditError> {
+    if node_ids.is_empty() {
+        return Err(EditError::EmptySelection);
+    }
+    topmost(set, node_ids)
+        .iter()
+        .map(|node_id| duplicate_node(set, node_id))
+        .collect()
+}
+
+/// 選んだノードをそれぞれ子孫ごと `parent` の下へ移す（子孫も選ばれていれば祖先と一緒に移す）
+pub(super) fn move_nodes(
+    set: &mut NodeSet,
+    node_ids: &[NodeId],
+    parent: ParentLink,
+) -> Result<(), EditError> {
+    if node_ids.is_empty() {
+        return Err(EditError::EmptySelection);
+    }
+    for node_id in topmost(set, node_ids) {
+        move_node(set, &node_id, parent.clone())?;
+    }
+    Ok(())
+}
+
 fn is_child_reference(set: &NodeSet, reference_type: &str) -> bool {
     is_hierarchical_reference_type(set, reference_type)
         && !same_reference_type(set, reference_type, HAS_SUBTYPE)
@@ -556,6 +603,58 @@ mod tests {
                 r("HasTypeDefinition", true, "i=58"),
                 r("Organizes", false, "i=85"),
             ]
+        );
+    }
+
+    #[test]
+    fn selected_descendants_of_selected_nodes_are_left_out() {
+        let set = plant();
+        // Temperature は Boiler の子。重複も除き、選んだ順に並べる
+        assert_eq!(
+            topmost(&set, &[id(3), id(2), id(2), id(4)]),
+            vec![id(2), id(4)]
+        );
+        assert_eq!(topmost(&set, &[id(11), id(3)]), vec![id(11), id(3)]);
+    }
+
+    #[test]
+    fn duplicates_several_nodes_at_once() {
+        let mut set = plant();
+        let copies = duplicate_nodes(&mut set, &[id(2), id(3), id(4)]).unwrap();
+        // Temperature は Boiler と一緒に複製されるので、別には複製しない
+        assert_eq!(copies, vec![id(13), id(15)]);
+        assert_eq!(
+            children_names(&set, &id(1)),
+            ["1:Boiler", "1:Pump", "1:Boiler_Copy", "1:Pump_Copy"]
+        );
+        assert_eq!(children_names(&set, &id(13)), ["1:Temperature"]);
+        assert_eq!(
+            duplicate_nodes(&mut set, &[id(4), id(99)]),
+            Err(EditError::NodeNotFound(id(99)))
+        );
+        assert_eq!(
+            duplicate_nodes(&mut set, &[]),
+            Err(EditError::EmptySelection)
+        );
+    }
+
+    #[test]
+    fn moves_several_nodes_at_once() {
+        let mut set = plant();
+        move_nodes(&mut set, &[id(3), id(2)], link(id(4), "Organizes")).unwrap();
+        // Temperature は Boiler と一緒に移り、Boiler の子のまま
+        assert_eq!(children_names(&set, &id(4)), ["1:Boiler"]);
+        assert_eq!(children_names(&set, &id(2)), ["1:Temperature"]);
+        assert_eq!(children_names(&set, &id(1)), ["1:Pump"]);
+
+        let mut set = plant();
+        assert_eq!(
+            move_nodes(&mut set, &[id(4), id(2)], link(id(3), "HasComponent")),
+            Err(EditError::MoveIntoOwnSubtree(id(2)))
+        );
+        assert_eq!(
+            move_nodes(&mut set, &[], link(id(3), "HasComponent")),
+            Err(EditError::EmptySelection)
         );
     }
 

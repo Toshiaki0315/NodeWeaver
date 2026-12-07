@@ -271,6 +271,8 @@ export type Edit =
   | { type: 'deleteNode'; nodeId: string }
   | { type: 'duplicateNode'; nodeId: string }
   | { type: 'moveNode'; nodeId: string; parent: { nodeId: string; referenceType: string } }
+  | { type: 'deleteNodes' | 'duplicateNodes'; nodeIds: string[] }
+  | { type: 'moveNodes'; nodeIds: string[]; parent: { nodeId: string; referenceType: string } }
   | ({ type: 'addReference' | 'deleteReference'; nodeId: string } & Reference);
 
 /** Rust 側 `domain::ReferenceGraph`（選択ノードを中心とした参照関係） */

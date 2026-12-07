@@ -46,6 +46,7 @@ describe('messages', () => {
       { code: 'nothingToRedo', message: '' },
       { code: 'emptyDataType', message: '' },
       { code: 'emptyReferenceType', message: '' },
+      { code: 'emptySelection', message: '' },
       { code: 'emptyNamespaceUri', message: '' },
       { code: 'nodeNotFound', nodeId: 'ns=1;i=1', message: '' },
       { code: 'duplicateNodeId', nodeId: 'ns=1;i=1', message: '' },

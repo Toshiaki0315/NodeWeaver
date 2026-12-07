@@ -183,6 +183,7 @@ fn edit_details(err: &EditError) -> Details {
         ),
         EditError::TargetNotFound(id) => ("targetNotFound", node(id)),
         EditError::EmptyReferenceType => ("emptyReferenceType", vec![]),
+        EditError::EmptySelection => ("emptySelection", vec![]),
         EditError::CannotMove(id) => ("cannotMove", node(id)),
         EditError::MoveIntoOwnSubtree(id) => ("moveIntoOwnSubtree", node(id)),
         EditError::DuplicateReference {
@@ -501,6 +502,11 @@ mod tests {
             (
                 EditError::EmptyReferenceType.into(),
                 "emptyReferenceType",
+                json!({}),
+            ),
+            (
+                EditError::EmptySelection.into(),
+                "emptySelection",
                 json!({}),
             ),
             (

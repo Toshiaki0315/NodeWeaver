@@ -3,6 +3,7 @@ import { AddReferenceForm } from './components/AddReferenceForm';
 import { AddTopLevelNodeForm, type NewTopLevelNode } from './components/AddTopLevelNodeForm';
 import { NewNodeSetDialog } from './components/NewNodeSetDialog';
 import { ModelInfoDialog } from './components/ModelInfoDialog';
+import { MultiNodeActions } from './components/MultiNodeActions';
 import { ReferenceNodeSetsDialog } from './components/ReferenceNodeSetsDialog';
 import {
   NodeActions,
@@ -85,7 +86,12 @@ export function App() {
   const [view, setView] = useState<EditorView | null>(null);
   /** View が更新されるたびに増え、編集フォームを最新の値で作り直すキーに使う */
   const [viewVersion, setViewVersion] = useState(0);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  /** 選んだノード（複数選択していなければ 1 つ）。最後のものが操作の対象になる */
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const setSelectedNodeId = useCallback(
+    (nodeId: string | null) => setSelectedNodeIds(nodeId === null ? [] : [nodeId]),
+    [],
+  );
   const [status, setStatusState] = useState<Localized>(() => (m: Messages) => m.ready);
   const [error, setErrorState] = useState<Localized | null>(null);
   // 関数を state に入れるため、更新関数として解釈されないよう包んで渡す
@@ -109,25 +115,26 @@ export function App() {
   const fileLabel = file ? (file.fileName ?? t.untitled) : null;
   const [graphResult, setGraphResult] = useState<GraphResult | null>(null);
 
+  /** View を表示する。`keepSelection` なら、編集で注目するノードがあっても選択を変えない */
   const showView = useCallback(
-    (next: EditorView) => {
+    (next: EditorView, keepSelection = false) => {
       setView(next);
       setViewVersion((version) => version + 1);
-      if (next.focusNodeId) {
+      if (next.focusNodeId && !keepSelection) {
         setSelectedNodeId(next.focusNodeId);
       }
       setError(null);
     },
-    [setError],
+    [setError, setSelectedNodeId],
   );
 
   /** 編集系の操作を実行する。`null` を返した場合（キャンセル）は何もしない */
   const runEdit = useCallback(
-    async (action: () => Promise<EditorView | null>) => {
+    async (action: () => Promise<EditorView | null>, keepSelection = false) => {
       try {
         const next = await action();
         if (next) {
-          showView(next);
+          showView(next, keepSelection);
         }
       } catch (err) {
         showError(err);
@@ -356,7 +363,14 @@ export function App() {
   /** NodeSet のノードと、参照用 NodeSet から使える型（選択肢と表示名に使う） */
   const knownNodes = view ? [...nodes, ...view.references.nodes] : nodes;
   const dataTypes = knownNodes.filter((node) => node.nodeClass === 'DataType');
-  const selectedIndex = nodes.findIndex((node) => node.nodeId === selectedNodeId);
+  /** 選んだノードのうち、NodeSet に残っているものの index（最後のものが操作の対象） */
+  const selectedIndexes = selectedNodeIds.flatMap((nodeId) => {
+    const index = nodes.findIndex((node) => node.nodeId === nodeId);
+    return index >= 0 ? [index] : [];
+  });
+  const selectedIndex =
+    selectedIndexes.length > 0 ? selectedIndexes[selectedIndexes.length - 1] : -1;
+  const multiSelection = selectedIndexes.length > 1 ? selectedIndexes.map((i) => nodes[i]) : null;
   const selectedNode = selectedIndex >= 0 ? nodes[selectedIndex] : null;
   const selectedScalarValue =
     selectedIndex >= 0 ? (view?.overview.scalarValues[selectedIndex] ?? null) : null;
@@ -446,6 +460,31 @@ export function App() {
         nodeId: node.nodeId,
         parent: { nodeId: parent, referenceType },
       }),
+    );
+
+  const nodeIds = (selection: UANode[]) => selection.map((node) => node.nodeId);
+
+  const handleDuplicateNodes = (selection: UANode[]) =>
+    runEdit(() => applyEdit({ type: 'duplicateNodes', nodeIds: nodeIds(selection) }), true);
+
+  const handleMoveNodes = (selection: UANode[], { parent, referenceType }: NewParent) =>
+    runEdit(
+      () =>
+        applyEdit({
+          type: 'moveNodes',
+          nodeIds: nodeIds(selection),
+          parent: { nodeId: parent, referenceType },
+        }),
+      true,
+    );
+
+  const handleDeleteNodes = (selection: UANode[]) =>
+    runEdit(
+      async () =>
+        (await confirm(t.deleteNodesDialog(selection.length)))
+          ? applyEdit({ type: 'deleteNodes', nodeIds: nodeIds(selection) })
+          : null,
+      true,
     );
 
   const handleDeleteReference = (node: UANode, reference: Reference) =>
@@ -545,7 +584,11 @@ export function App() {
               nodes={nodes}
               tree={view.overview.tree}
               selectedIndex={selectedNode ? selectedIndex : null}
+              selectedIndexes={selectedIndexes}
               onSelect={(index) => setSelectedNodeId(nodes[index].nodeId)}
+              onSelectMany={(indexes) =>
+                setSelectedNodeIds(indexes.map((index) => nodes[index].nodeId))
+              }
             />
             <AddTopLevelNodeForm
               key={`top:${viewVersion}`}
@@ -555,7 +598,15 @@ export function App() {
             />
           </nav>
           <section className="details-pane">
-            {selectedNode ? (
+            {multiSelection ? (
+              <MultiNodeActions
+                nodes={multiSelection}
+                parentCandidates={nodes}
+                onDuplicate={() => handleDuplicateNodes(multiSelection)}
+                onMove={(parent) => handleMoveNodes(multiSelection, parent)}
+                onDelete={() => handleDeleteNodes(multiSelection)}
+              />
+            ) : selectedNode ? (
               <>
                 <div role="tablist" className="tabs" aria-label={t.nodeViews}>
                   {(

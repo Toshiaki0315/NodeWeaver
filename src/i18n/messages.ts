@@ -100,6 +100,12 @@ const en = {
   duplicateNode: 'Duplicate node',
   moveNode: 'Move to another parent',
   newParent: 'New parent',
+  selectedNodes: (count: number) => `${count} nodes selected`,
+  multiSelectHint: 'Command-click to add or remove nodes, Shift-click to select a range.',
+  duplicateNodes: (count: number) => `Duplicate ${count} nodes`,
+  deleteNodes: (count: number) => `Delete ${count} nodes`,
+  moveNodes: (count: number) => `Move ${count} nodes to another parent`,
+  cannotMoveSelection: 'Only Objects, Variables and Methods can be moved together',
   move: 'Move',
   addReference: 'Add reference',
   newNodeSet: 'New…',
@@ -144,6 +150,8 @@ const en = {
         return 'The DataType is empty';
       case 'emptyReferenceType':
         return 'The reference type is empty';
+      case 'emptySelection':
+        return 'No nodes are selected';
       case 'emptyNamespaceUri':
         return 'The namespace URI is empty';
       case 'nodeNotFound':
@@ -300,6 +308,12 @@ const en = {
     okLabel: 'Delete',
     cancelLabel: 'Cancel',
   }),
+  deleteNodesDialog: (count: number): ConfirmDialog => ({
+    title: 'Delete nodes',
+    message: `Delete ${count} nodes? References to these nodes will also be removed.`,
+    okLabel: 'Delete',
+    cancelLabel: 'Cancel',
+  }),
   discardDialog: (fileName: string): ConfirmDialog => ({
     title: 'Unsaved changes',
     message: `${fileName} has unsaved changes. Discard them and open another file?`,
@@ -389,6 +403,12 @@ const ja: Messages = {
   duplicateNode: 'ノードを複製',
   moveNode: '別の親へ移動',
   newParent: '移動先の親',
+  selectedNodes: (count) => `${count} 件のノードを選択中`,
+  multiSelectHint: '⌘ クリックでノードを追加・解除し、Shift クリックで範囲を選べます。',
+  duplicateNodes: (count) => `${count} 件のノードを複製`,
+  deleteNodes: (count) => `${count} 件のノードを削除`,
+  moveNodes: (count) => `${count} 件のノードを別の親へ移動`,
+  cannotMoveSelection: 'まとめて移動できるのは Object・Variable・Method だけです',
   move: '移動',
   addReference: '参照を追加',
   newNodeSet: '新規作成…',
@@ -432,6 +452,8 @@ const ja: Messages = {
         return 'DataType が空です';
       case 'emptyReferenceType':
         return '参照の種類が空です';
+      case 'emptySelection':
+        return 'ノードが選択されていません';
       case 'emptyNamespaceUri':
         return '名前空間 URI が空です';
       case 'nodeNotFound':
@@ -581,6 +603,12 @@ const ja: Messages = {
   deleteDialog: (label) => ({
     title: 'ノードの削除',
     message: `「${label}」を削除しますか？このノードへの参照も削除されます。`,
+    okLabel: '削除',
+    cancelLabel: 'キャンセル',
+  }),
+  deleteNodesDialog: (count) => ({
+    title: 'ノードの削除',
+    message: `${count} 件のノードを削除しますか？これらのノードへの参照も削除されます。`,
     okLabel: '削除',
     cancelLabel: 'キャンセル',
   }),
