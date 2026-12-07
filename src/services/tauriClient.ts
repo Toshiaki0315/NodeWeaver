@@ -17,6 +17,7 @@ import type {
   TypeTreeItem,
   RestoreReport,
   SampleNodeSet,
+  ValidationOptions,
 } from '../types/nodeset';
 
 /** Frontend が処理するメニュー項目の操作（Rust 側 `menu::ACTIONS`） */
@@ -38,6 +39,7 @@ export const MENU_ACTIONS = [
   'search',
   'modelInfo',
   'referenceNodeSets',
+  'validationOptions',
   'help',
   'openSample',
   'clearRecent',
@@ -156,6 +158,18 @@ export async function getInheritedMembers(nodeId: string): Promise<InheritedMemb
 /** NodeSet の型と、その上位の型の継承関係 */
 export async function getTypeHierarchy(): Promise<TypeTreeItem[]> {
   return invoke<TypeTreeItem[]>('get_type_hierarchy');
+}
+
+/** 検証の設定 */
+export async function getValidationOptions(): Promise<ValidationOptions> {
+  return invoke<ValidationOptions>('get_validation_options');
+}
+
+/** 検証の設定を変えて覚える。開いている NodeSet があれば、検証し直した状態を返す */
+export async function setValidationOptions(
+  options: ValidationOptions,
+): Promise<EditorView | null> {
+  return invoke<EditorView | null>('set_validation_options', { options });
 }
 
 /** EngineeringUnits に選べる単位（UNECE） */

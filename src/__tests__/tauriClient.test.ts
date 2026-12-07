@@ -39,6 +39,8 @@ import {
   getInheritedMembers,
   getTypeHierarchy,
   getUnits,
+  getValidationOptions,
+  setValidationOptions,
   importNodes,
   copyNodes,
   pasteNodes,
@@ -372,6 +374,16 @@ describe('tauriClient', () => {
     expect(invokeMock).toHaveBeenCalledWith('get_type_hierarchy');
     await expect(getUnits()).resolves.toEqual([]);
     expect(invokeMock).toHaveBeenCalledWith('get_units');
+  });
+
+  it('reads and changes the validation options', async () => {
+    const options = { rules: [{ rule: 'duplicateNodeId', enabled: false, severity: 'error' }] };
+    invokeMock.mockResolvedValueOnce(options);
+    await expect(getValidationOptions()).resolves.toBe(options);
+    expect(invokeMock).toHaveBeenLastCalledWith('get_validation_options');
+    invokeMock.mockResolvedValueOnce(null);
+    await expect(setValidationOptions(options as never)).resolves.toBeNull();
+    expect(invokeMock).toHaveBeenLastCalledWith('set_validation_options', { options });
   });
 
   it('getReferenceGraph invokes get_reference_graph with the node id', async () => {

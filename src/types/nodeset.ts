@@ -121,7 +121,34 @@ export interface TreeItem {
   children: TreeItem[];
 }
 
-export type ValidationIssue = { message: string } & (
+/** 検証の項目（Rust 側 `domain::ValidationRule`。設定画面に並べる順） */
+export const VALIDATION_RULES = [
+  'duplicateNodeId',
+  'unresolvedReference',
+  'missingTypeDefinition',
+  'invalidTypeDefinition',
+  'unknownDataType',
+  'missingMandatoryChild',
+  'duplicateBrowseName',
+] as const;
+export type ValidationRule = (typeof VALIDATION_RULES)[number];
+
+/** 問題の重要度（Rust 側 `domain::Severity`） */
+export type Severity = 'error' | 'warning';
+
+/** 検証の 1 項目の設定（Rust 側 `domain::RuleSetting`） */
+export interface RuleSetting {
+  rule: ValidationRule;
+  enabled: boolean;
+  severity: Severity;
+}
+
+/** 検証の設定（Rust 側 `domain::ValidationOptions`） */
+export interface ValidationOptions {
+  rules: RuleSetting[];
+}
+
+export type ValidationIssue = { message: string; severity: Severity } & (
   | { kind: 'duplicateNodeId'; nodeId: string; count: number }
   | {
       kind: 'unresolvedReference';

@@ -21,6 +21,7 @@ pub fn run() {
                 let state = app.state::<commands::AppState>();
                 state.set_reference_store(dir.join("reference-nodesets.json"));
                 state.set_recent_store(dir.join("recent-files.json"));
+                state.set_validation_store(dir.join("validation-options.json"));
             }
             quit_guard::install(app.handle());
             Ok(())
@@ -43,6 +44,8 @@ pub fn run() {
             commands::get_inherited_members,
             commands::get_type_hierarchy,
             commands::get_units,
+            commands::get_validation_options,
+            commands::set_validation_options,
             commands::restore_reference_nodesets,
             commands::load_reference_nodeset,
             commands::remove_reference_nodeset,

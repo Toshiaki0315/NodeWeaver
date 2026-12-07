@@ -1,7 +1,8 @@
-//! 参照用に読み込んだ NodeSet のパスを覚えておくファイル（JSON）。次の起動時に読み込み直すのに使う
+//! 参照用に読み込んだ NodeSet のパスや設定を覚えておくファイル（JSON）。次の起動時に読み込み直すのに使う
 
 use std::path::Path;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -11,22 +12,31 @@ struct Stored {
 
 /// 覚えておいたパス。ファイルが無い・読めない・壊れているときは空
 pub fn read(file: &Path) -> Vec<String> {
-    std::fs::read_to_string(file)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Stored>(&text).ok())
-        .unwrap_or_default()
-        .paths
+    read_json::<Stored>(file).unwrap_or_default().paths
 }
 
 /// パスを覚えておく（ファイルのあるディレクトリが無ければ作る）
 pub fn write(file: &Path, paths: &[String]) -> std::io::Result<()> {
+    write_json(
+        file,
+        &Stored {
+            paths: paths.to_vec(),
+        },
+    )
+}
+
+/// 覚えておいた値。ファイルが無い・読めない・壊れているときは None
+pub fn read_json<T: DeserializeOwned>(file: &Path) -> Option<T> {
+    let text = std::fs::read_to_string(file).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// 値を覚えておく（ファイルのあるディレクトリが無ければ作る）
+pub fn write_json<T: Serialize>(file: &Path, value: &T) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let stored = Stored {
-        paths: paths.to_vec(),
-    };
-    let json = serde_json::to_string_pretty(&stored).map_err(std::io::Error::other)?;
+    let json = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
     std::fs::write(file, json)
 }
 

@@ -114,7 +114,11 @@ describe('MenuBar', () => {
       '-',
       'Find Nodes⌘F',
     ]);
-    expect(itemsOf(open('Model'))).toEqual(['Model info…', 'Reference NodeSets…']);
+    expect(itemsOf(open('Model'))).toEqual([
+      'Model info…',
+      'Reference NodeSets…',
+      'Validation settings…',
+    ]);
     expect(itemsOf(open('Help'))).toEqual(['NodeWeaver Help⇧⌘/', 'Open Sample NodeSet']);
   });
 

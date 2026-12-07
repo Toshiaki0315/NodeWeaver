@@ -120,7 +120,10 @@ fn builds_the_standard_menus_in_the_chosen_language() {
     assert!(menus[2].items().unwrap()[4]
         .as_predefined_menuitem()
         .is_some());
-    assert_eq!(texts(&menus[3]), ["Model info…", "Reference NodeSets…"]);
+    assert_eq!(
+        texts(&menus[3]),
+        ["Model info…", "Reference NodeSets…", "Validation settings…"]
+    );
     assert_eq!(
         texts(&menus[6]),
         [format!("{name} Help"), "Open Sample NodeSet".to_string()]

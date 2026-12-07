@@ -157,6 +157,7 @@ describe('messages', () => {
       nodeId: 'ns=1;i=1001',
       count: 2,
       message: '',
+      severity: 'error',
     } as const;
     const unresolved = {
       kind: 'unresolvedReference',
@@ -164,6 +165,7 @@ describe('messages', () => {
       referenceType: 'HasComponent',
       target: 'ns=1;i=9',
       message: '',
+      severity: 'error',
     } as const;
 
     expect(messages.en.issue(duplicate)).toBe('NodeId ns=1;i=1001 is defined 2 times');
@@ -177,7 +179,7 @@ describe('messages', () => {
   });
 
   it('describes model issues in each language', () => {
-    const base = { nodeId: 'ns=1;i=5', message: '' };
+    const base = { nodeId: 'ns=1;i=5', message: '', severity: 'warning' } as const;
     const issues = [
       { ...base, kind: 'missingTypeDefinition' },
       { ...base, kind: 'invalidTypeDefinition', typeDefinition: 'ns=1;i=2' },

@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use super::analog::{analog_view, AnalogView};
 use super::type_attributes::{instance_declarations, InstanceDeclaration};
+use super::validation_options::Severity;
 use super::value::{value_view, ValueView};
 use super::{
     build_tree, definition_kinds, method_arguments, validate_with, DefinitionKind, MethodArguments,
@@ -16,6 +17,8 @@ pub struct ReportedIssue {
     #[serde(flatten)]
     pub issue: ValidationIssue,
     pub message: String,
+    /// 重要度（検証の設定で選ぶ。初めはエラー）
+    pub severity: Severity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -51,6 +54,7 @@ impl NodeSetOverview {
             .map(|issue| ReportedIssue {
                 message: issue.to_string(),
                 issue,
+                severity: Severity::Error,
             })
             .collect();
         let values = set
@@ -113,6 +117,7 @@ mod tests {
                     count: 2
                 },
                 message: "NodeId ns=1;i=1002 is defined 2 times".into(),
+                severity: Severity::Error,
             }]
         );
     }
