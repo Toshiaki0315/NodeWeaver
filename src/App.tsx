@@ -7,6 +7,7 @@ import { MultiNodeActions } from './components/MultiNodeActions';
 import { ReferenceNodeSetsDialog } from './components/ReferenceNodeSetsDialog';
 import { ImportNodesDialog } from './components/ImportNodesDialog';
 import { ExportDialog, type ExportScope } from './components/ExportDialog';
+import { CsvNodesDialog } from './components/CsvNodesDialog';
 import {
   NodeActions,
   type NewChild,
@@ -21,6 +22,7 @@ import { NodeTree } from './components/NodeTree';
 import { ReferenceGraphView } from './components/ReferenceGraphView';
 import { nodeLabel } from './components/format';
 import {
+  addCsvNodes,
   applyEdit,
   confirm,
   createNodeSet,
@@ -29,6 +31,8 @@ import {
   importNodes,
   loadReferenceNodeSet,
   openImportSource,
+  previewCsvNodes,
+  pickCsvFile,
   pickExportPath,
   onCloseRequested,
   openNodeSet,
@@ -48,6 +52,7 @@ import { LANGUAGES, type Language, type Messages } from './i18n/messages';
 import type {
   Argument,
   ArgumentDirection,
+  CsvRow,
   DataTypeField,
   EditorView,
   ExportFormat,
@@ -133,6 +138,12 @@ export function App() {
   const [referenceDialog, setReferenceDialog] = useState<{ error?: Localized } | null>(null);
   /** ノードの取り込みダイアログの状態（閉じていれば null） */
   const [importDialog, setImportDialog] = useState<{ error?: Localized } | null>(null);
+  /** CSV からのノード追加ダイアログの状態（閉じていれば null） */
+  const [csvDialog, setCsvDialog] = useState<{
+    path: string;
+    rows: CsvRow[] | null;
+    error?: Localized;
+  } | null>(null);
   /** ノードの書き出しダイアログの状態（閉じていれば null） */
   const [exportDialog, setExportDialog] = useState<{ error?: Localized } | null>(null);
   /** ノードを取り込む元の NodeSet（ダイアログを閉じても覚えておく） */
@@ -288,6 +299,38 @@ export function App() {
       setStatus((m) => m.nodesImported(nodeIds.length));
     } catch (err) {
       setImportDialog({ error: describeError(err) });
+    }
+  };
+
+  /** CSV ファイルを選び、各行から作るノードを確かめるダイアログを開く（選ぶのをやめたら何もしない） */
+  const handleChooseCsv = async () => {
+    let path: string | null = null;
+    try {
+      path = await pickCsvFile();
+      if (path === null) {
+        return;
+      }
+      setCsvDialog({ path, rows: await previewCsvNodes(path) });
+    } catch (err) {
+      if (path === null) {
+        showError(err);
+      } else {
+        setCsvDialog({ path, rows: null, error: describeError(err) });
+      }
+    }
+  };
+
+  /** CSV の問題の無い行のノードを作る。失敗したらダイアログを開いたまま理由を表示する */
+  const handleAddCsv = async (path: string, rows: CsvRow[] | null) => {
+    try {
+      const next = await addCsvNodes(path);
+      setCsvDialog(null);
+      showView(next);
+      const count = rows?.filter((row) => row.problems.length === 0).length ?? 0;
+      const name = baseName(path);
+      setStatus((m) => m.csvNodesAdded(count, name));
+    } catch (err) {
+      setCsvDialog({ path, rows, error: describeError(err) });
     }
   };
 
@@ -602,6 +645,9 @@ export function App() {
         <button type="button" onClick={() => setExportDialog({})} disabled={!view}>
           {t.exportNodes}
         </button>
+        <button type="button" onClick={handleChooseCsv} disabled={!view}>
+          {t.addFromCsv}
+        </button>
         {file && (
           <span
             className="file-name"
@@ -621,18 +667,6 @@ export function App() {
             )}
           </span>
         )}
-        <select
-          className="language-select"
-          aria-label={t.language}
-          value={language}
-          onChange={(event) => setLanguage(event.target.value as Language)}
-        >
-          {LANGUAGES.map(({ code, label }) => (
-            <option key={code} value={code}>
-              {label}
-            </option>
-          ))}
-        </select>
       </header>
 
       {error && (
@@ -814,6 +848,18 @@ export function App() {
             {file.path ?? t.notSavedYet}
           </span>
         )}
+        <select
+          className="language-select"
+          aria-label={t.language}
+          value={language}
+          onChange={(event) => setLanguage(event.target.value as Language)}
+        >
+          {LANGUAGES.map(({ code, label }) => (
+            <option key={code} value={code}>
+              {label}
+            </option>
+          ))}
+        </select>
       </footer>
 
       {modelDialog && view && (
@@ -845,6 +891,17 @@ export function App() {
           onPickSource={handlePickImportSource}
           onImport={handleImport}
           onClose={() => setImportDialog(null)}
+        />
+      )}
+
+      {csvDialog && view && (
+        <CsvNodesDialog
+          fileName={baseName(csvDialog.path)}
+          rows={csvDialog.rows}
+          error={csvDialog.error?.(t)}
+          onPick={handleChooseCsv}
+          onAdd={() => handleAddCsv(csvDialog.path, csvDialog.rows)}
+          onClose={() => setCsvDialog(null)}
         />
       )}
 

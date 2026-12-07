@@ -4,6 +4,7 @@ import { I18nProvider, LANGUAGE_STORAGE_KEY } from '../i18n/I18nProvider';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import App from '../App';
 import {
+  addCsvNodes,
   applyEdit,
   confirm,
   createNodeSet,
@@ -14,6 +15,8 @@ import {
   onCloseRequested,
   openImportSource,
   openNodeSet,
+  previewCsvNodes,
+  pickCsvFile,
   pickExportPath,
   pickNodeSetFile,
   pickSavePath,
@@ -51,6 +54,9 @@ vi.mock('../services/tauriClient', () => ({
   importNodes: vi.fn(),
   exportNodesTable: vi.fn(),
   pickExportPath: vi.fn(),
+  pickCsvFile: vi.fn(),
+  previewCsvNodes: vi.fn(),
+  addCsvNodes: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -91,6 +97,9 @@ const openImportMock = vi.mocked(openImportSource);
 const importMock = vi.mocked(importNodes);
 const exportMock = vi.mocked(exportNodesTable);
 const pickExportMock = vi.mocked(pickExportPath);
+const pickCsvMock = vi.mocked(pickCsvFile);
+const previewCsvMock = vi.mocked(previewCsvNodes);
+const addCsvMock = vi.mocked(addCsvNodes);
 const unlistenClose = vi.fn();
 
 /** App が登録したウィンドウクローズ要求のハンドラ */
@@ -210,6 +219,8 @@ describe('App', () => {
       const statusBar = screen.getByRole('contentinfo');
       expect(within(statusBar).getByTestId('status-text')).toHaveTextContent('Ready');
       expect(within(screen.getByRole('banner')).queryByTestId('status-text')).toBeNull();
+      // 言語の選択もツールバーの幅を使わないよう、ステータスバーに置く
+      expect(within(statusBar).getByRole('combobox', { name: 'Language' })).toBeInTheDocument();
 
       await openFile();
       expect(within(statusBar).getByTestId('status-text')).toHaveTextContent(
@@ -1040,6 +1051,102 @@ describe('App', () => {
       expect(exportMock).toHaveBeenCalledWith([], 'csv', '/out/nodes.csv');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
       expect(screen.queryByRole('dialog', { name: 'Export nodes' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('adding nodes from CSV', () => {
+    const rows = [
+      {
+        line: 2,
+        nodeClass: 'Variable',
+        nodeId: 'ns=1;i=1003',
+        browseName: '1:Unit',
+        parent: 'ns=1;i=1001',
+        problems: [],
+      },
+      {
+        line: 3,
+        nodeClass: 'Method',
+        browseName: '1:Lonely',
+        problems: [{ kind: 'needsParent' as const }],
+      },
+    ];
+
+    it('previews the CSV and adds the nodes it can', async () => {
+      renderInEnglish(<App />);
+      expect(screen.getByRole('button', { name: 'Add from CSV…' })).toBeDisabled();
+      await openFile();
+
+      // 選ぶのをやめたら何も開かない
+      pickCsvMock.mockResolvedValueOnce(null);
+      fireEvent.click(screen.getByRole('button', { name: 'Add from CSV…' }));
+      await waitFor(() => expect(pickCsvMock).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      pickCsvMock.mockResolvedValueOnce('/in/nodes.csv');
+      previewCsvMock.mockResolvedValueOnce(rows);
+      fireEvent.click(screen.getByRole('button', { name: 'Add from CSV…' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Add nodes from CSV' });
+      expect(previewCsvMock).toHaveBeenCalledWith('/in/nodes.csv');
+      expect(dialog).toHaveTextContent('nodes.csv');
+
+      addCsvMock.mockResolvedValueOnce({ ...sampleView, focusNodeId: 'ns=1;i=1003' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add 1 node' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(addCsvMock).toHaveBeenCalledWith('/in/nodes.csv');
+      expect(screen.getByTestId('status-text')).toHaveTextContent('Added 1 node from nodes.csv');
+      expect(screen.getByRole('treeitem', { name: 'Unit' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    });
+
+    it('shows why the CSV file could not be chosen', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      pickCsvMock.mockRejectedValueOnce(new Error('dialog failed'));
+      fireEvent.click(screen.getByRole('button', { name: 'Add from CSV…' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('dialog failed');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('keeps the dialog open to show why reading or adding failed', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      pickCsvMock.mockResolvedValueOnce('/in/broken.csv');
+      previewCsvMock.mockRejectedValueOnce({
+        code: 'csvMissingColumn',
+        column: 'BrowseName',
+        message: 'The CSV file has no BrowseName column',
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Add from CSV…' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Add nodes from CSV' });
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(
+        'The CSV file has no BrowseName column',
+      );
+
+      // 別のファイルを選び直す。やめたら今の表示のまま
+      pickCsvMock.mockResolvedValueOnce(null);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Choose another file…' }));
+      await waitFor(() => expect(pickCsvMock).toHaveBeenCalledTimes(2));
+      expect(within(dialog).getByRole('alert')).toBeInTheDocument();
+
+      pickCsvMock.mockResolvedValueOnce('/in/nodes.csv');
+      previewCsvMock.mockResolvedValueOnce(rows);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Choose another file…' }));
+      expect(await within(dialog).findByRole('table')).toBeInTheDocument();
+      expect(within(dialog).queryByRole('alert')).toBeNull();
+
+      addCsvMock.mockRejectedValueOnce({
+        code: 'noNodesToAdd',
+        message: 'No row of the CSV file can be added',
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add 1 node' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'No row of the CSV file can be added',
+      );
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
   });
 

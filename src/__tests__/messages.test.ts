@@ -20,8 +20,9 @@ describe('messages', () => {
   it('translates every message', () => {
     const keys = Object.keys(messages.en) as (keyof Messages)[];
     expect(Object.keys(messages.ja).sort()).toEqual([...keys].sort());
-    // エラーと検証の問題の文は種類ごとに下のテストで確かめる
-    for (const key of keys.filter((key) => key !== 'commandError' && key !== 'issue')) {
+    // エラー・検証の問題・CSV の問題の文は種類ごとに別のテストで確かめる
+    const byKind: (keyof Messages)[] = ['commandError', 'issue', 'csvProblem'];
+    for (const key of keys.filter((key) => !byKind.includes(key))) {
       const en = render(messages.en[key] as AnyMessage);
       const ja = render(messages.ja[key] as AnyMessage);
       expect(en, key).not.toBe('');
@@ -40,6 +41,11 @@ describe('messages', () => {
       { code: 'writeFailed', ...file, reason: 'permissionDenied', message: '' },
       { code: 'writeFailed', ...file, reason: 'other', message: '' },
       { code: 'noDocument', message: '' },
+      { code: 'noImportSource', message: '' },
+      { code: 'csvEmpty', message: '' },
+      { code: 'noNodesToAdd', message: '' },
+      { code: 'csvMissingColumn', column: 'BrowseName', message: '' },
+      { code: 'csvUnterminatedQuote', line: '4', message: '' },
       { code: 'notSavedYet', message: '' },
       { code: 'emptyContent', message: '' },
       { code: 'nothingToUndo', message: '' },

@@ -13,6 +13,8 @@ export type CommandError = { message: string } & (
       code:
         | 'noDocument'
         | 'noImportSource'
+        | 'csvEmpty'
+        | 'noNodesToAdd'
         | 'notSavedYet'
         | 'emptyContent'
         | 'nothingToUndo'
@@ -61,6 +63,8 @@ export type CommandError = { message: string } & (
     }
   | { code: 'noTopLevelPlacement'; nodeClass: string }
   | { code: 'referenceNotLoaded'; uri: string }
+  | { code: 'csvMissingColumn'; column: string }
+  | { code: 'csvUnterminatedQuote'; line: string }
   | { code: 'invalidValueRank'; valueRank: string }
   | { code: 'unsupportedValue'; dataType: string }
   | { code: 'invalidValue'; typeName: string; value: string }

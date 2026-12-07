@@ -6,7 +6,9 @@ use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 use thiserror::Error;
 
-use crate::domain::{DomainError, EditError, NewNodeSetError, NodeId, OPC_UA_NAMESPACE_URI};
+use crate::domain::{
+    CsvError, DomainError, EditError, NewNodeSetError, NodeId, OPC_UA_NAMESPACE_URI,
+};
 use crate::xml::variant::VariantError;
 use crate::xml::XmlError;
 
@@ -200,6 +202,14 @@ fn edit_details(err: &EditError) -> Details {
             target,
         } => reference("referenceNotFound", node_id, reference_type, target),
         EditError::InvalidNamespaceUri(err) => new_nodeset_details(err),
+        EditError::Csv(CsvError::Empty) => ("csvEmpty", vec![]),
+        EditError::Csv(CsvError::MissingColumn(column)) => {
+            ("csvMissingColumn", vec![("column", column.to_string())])
+        }
+        EditError::Csv(CsvError::UnterminatedQuote(line)) => {
+            ("csvUnterminatedQuote", vec![("line", line.to_string())])
+        }
+        EditError::NoNodesToAdd => ("noNodesToAdd", vec![]),
         EditError::DuplicateNamespaceUri(uri) => {
             ("duplicateNamespaceUri", vec![("uri", uri.clone())])
         }
@@ -316,6 +326,22 @@ mod tests {
         let cases: Vec<(CommandError, &str, Value)> = vec![
             (CommandError::NotSavedYet, "notSavedYet", json!({})),
             (CommandError::NoImportSource, "noImportSource", json!({})),
+            (EditError::NoNodesToAdd.into(), "noNodesToAdd", json!({})),
+            (
+                EditError::Csv(CsvError::Empty).into(),
+                "csvEmpty",
+                json!({}),
+            ),
+            (
+                EditError::Csv(CsvError::MissingColumn("BrowseName")).into(),
+                "csvMissingColumn",
+                json!({ "column": "BrowseName" }),
+            ),
+            (
+                EditError::Csv(CsvError::UnterminatedQuote(4)).into(),
+                "csvUnterminatedQuote",
+                json!({ "line": "4" }),
+            ),
             (
                 CommandError::ReferenceNotLoaded("urn:x".into()),
                 "referenceNotLoaded",

@@ -3,6 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, open, save } from '@tauri-apps/plugin-dialog';
 import type { ConfirmDialog, Language } from '../i18n/messages';
 import type {
+  CsvRow,
   Edit,
   EditorView,
   ExportFormat,
@@ -77,6 +78,16 @@ export async function importNodes(
   return invoke<EditorView>('import_nodes', { nodeIds, parent });
 }
 
+/** CSV の各行から作るノードと、作れない理由を調べる（NodeSet は変えない） */
+export async function previewCsvNodes(path: string): Promise<CsvRow[]> {
+  return invoke<CsvRow[]>('preview_csv_nodes', { path });
+}
+
+/** CSV の問題の無い行のノードを作る */
+export async function addCsvNodes(path: string): Promise<EditorView> {
+  return invoke<EditorView>('add_csv_nodes', { path });
+}
+
 /** `nodeIds` のノードとその子孫（空ならすべて）の一覧を、表として `path` に書き出す */
 export async function exportNodesTable(
   nodeIds: string[],
@@ -96,6 +107,15 @@ const NODESET_FILTERS = [{ name: 'NodeSet2 XML', extensions: ['xml'] }];
 
 export async function pickNodeSetFile(): Promise<string | null> {
   return open({ multiple: false, directory: false, filters: NODESET_FILTERS });
+}
+
+/** CSV ファイルの選択ダイアログを開き、選ばれたパスを返す（キャンセル時は null） */
+export async function pickCsvFile(): Promise<string | null> {
+  return open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: 'CSV', extensions: ['csv'] }],
+  });
 }
 
 /** 保存先選択ダイアログを開き、選ばれたパスを返す（キャンセル時は null） */

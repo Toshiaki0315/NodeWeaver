@@ -23,6 +23,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 }));
 
 import {
+  addCsvNodes,
   applyEdit,
   confirm,
   createNodeSet,
@@ -34,6 +35,8 @@ import {
   onCloseRequested,
   openImportSource,
   openNodeSet,
+  previewCsvNodes,
+  pickCsvFile,
   pickExportPath,
   pickNodeSetFile,
   pickSavePath,
@@ -210,6 +213,25 @@ describe('tauriClient', () => {
     expect(invokeMock).toHaveBeenLastCalledWith('import_nodes', {
       nodeIds: ['ns=1;i=1'],
       parent,
+    });
+  });
+
+  it('previewCsvNodes and addCsvNodes invoke their commands', async () => {
+    invokeMock.mockResolvedValueOnce([]);
+    await expect(previewCsvNodes('/in/nodes.csv')).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenLastCalledWith('preview_csv_nodes', { path: '/in/nodes.csv' });
+    invokeMock.mockResolvedValueOnce(sampleView);
+    await expect(addCsvNodes('/in/nodes.csv')).resolves.toBe(sampleView);
+    expect(invokeMock).toHaveBeenLastCalledWith('add_csv_nodes', { path: '/in/nodes.csv' });
+  });
+
+  it('pickCsvFile opens a single-file CSV dialog', async () => {
+    openDialogMock.mockResolvedValueOnce('/in/nodes.csv');
+    await expect(pickCsvFile()).resolves.toBe('/in/nodes.csv');
+    expect(openDialogMock).toHaveBeenLastCalledWith({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'CSV', extensions: ['csv'] }],
     });
   });
 

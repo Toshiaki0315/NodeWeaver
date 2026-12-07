@@ -1,4 +1,4 @@
-import type { Reference, ValidationIssue } from '../types/nodeset';
+import type { CsvProblem, Reference, ValidationIssue } from '../types/nodeset';
 import type { CommandError } from '../types/errors';
 
 /** UI の表示言語 */
@@ -216,6 +216,14 @@ const en = {
         return `No reference NodeSet defines ${error.uri}`;
       case 'noImportSource':
         return 'Open the NodeSet to import nodes from first';
+      case 'csvEmpty':
+        return 'The CSV file has no header row';
+      case 'csvMissingColumn':
+        return `The CSV file has no ${error.column} column`;
+      case 'csvUnterminatedQuote':
+        return `A quoted value starting on line ${error.line} is not closed`;
+      case 'noNodesToAdd':
+        return 'No row of the CSV file can be added';
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} is not valid`;
       case 'unsupportedValue':
@@ -312,6 +320,46 @@ const en = {
   exportFormat: 'Format',
   exportButton: 'Export…',
   exported: (fileName: string) => `Exported to ${fileName}`,
+  addFromCsv: 'Add from CSV…',
+  csvNodesTitle: 'Add nodes from CSV',
+  csvNodesHelp:
+    'Each row of the CSV makes one node. Use the columns of an exported table: NodeClass and BrowseName are required; NodeId, DisplayName, Parent, ReferenceType, TypeDefinition, DataType and Description are optional.',
+  csvSummary: (adding: number, skipped: number) =>
+    `${adding === 0 ? 'No nodes' : adding === 1 ? '1 node' : `${adding} nodes`} will be added.` +
+    (skipped > 0
+      ? ` ${skipped === 1 ? '1 row has' : `${skipped} rows have`} problems and ${skipped === 1 ? 'is' : 'are'} skipped.`
+      : ''),
+  csvLine: 'Line',
+  csvParent: 'Parent',
+  csvProblems: 'Problems',
+  addCsvNodes: (count: number) => `Add ${count} node${count === 1 ? '' : 's'}`,
+  chooseAnotherFile: 'Choose another file…',
+  csvNodesAdded: (count: number, fileName: string) =>
+    `Added ${count} node${count === 1 ? '' : 's'} from ${fileName}`,
+  csvProblem: (problem: CsvProblem): string => {
+    switch (problem.kind) {
+      case 'unknownNodeClass':
+        return `Unknown NodeClass ${problem.value}`;
+      case 'emptyBrowseName':
+        return 'BrowseName is empty';
+      case 'invalidBrowseName':
+        return `BrowseName ${problem.value} is not valid`;
+      case 'invalidNodeId':
+        return `NodeId ${problem.value} is not valid`;
+      case 'duplicateNodeId':
+        return `NodeId ${problem.nodeId} is already used`;
+      case 'invalidParent':
+        return `Parent ${problem.value} is not a NodeId`;
+      case 'parentNotFound':
+        return `Parent ${problem.nodeId} was not found`;
+      case 'needsParent':
+        return 'A Method needs a parent';
+      case 'parentHasProblems':
+        return `The parent row (line ${problem.line}) has problems`;
+      case 'invalidTypeDefinition':
+        return `TypeDefinition ${problem.value} is not a NodeId`;
+    }
+  },
   notSavedYet: 'Not saved yet',
   importNodes: 'Import nodes…',
   importNodesTitle: 'Import nodes',
@@ -543,6 +591,14 @@ const ja: Messages = {
         return `${error.uri} を定義する参照 NodeSet は読み込まれていません`;
       case 'noImportSource':
         return '先にノードを取り込む NodeSet を開いてください';
+      case 'csvEmpty':
+        return 'CSV ファイルに見出しの行がありません';
+      case 'csvMissingColumn':
+        return `CSV ファイルに ${error.column} の列がありません`;
+      case 'csvUnterminatedQuote':
+        return `${error.line} 行目から始まる引用符が閉じていません`;
+      case 'noNodesToAdd':
+        return 'CSV に追加できる行がありません';
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} は正しくありません`;
       case 'unsupportedValue':
@@ -636,6 +692,43 @@ const ja: Messages = {
   exportFormat: '形式',
   exportButton: '書き出す…',
   exported: (fileName) => `${fileName} に書き出しました`,
+  addFromCsv: 'CSV から追加…',
+  csvNodesTitle: 'CSV からノードを追加',
+  csvNodesHelp:
+    'CSV の 1 行から 1 つのノードを作ります。書き出した表と同じ列を使います（NodeClass と BrowseName は必須、NodeId・DisplayName・Parent・ReferenceType・TypeDefinition・DataType・Description は省略できます）。',
+  csvSummary: (adding, skipped) =>
+    `${adding} 件のノードを追加します。` +
+    (skipped > 0 ? `${skipped} 行は問題があるため追加しません。` : ''),
+  csvLine: '行',
+  csvParent: '親',
+  csvProblems: '問題',
+  addCsvNodes: (count) => `${count} 件追加`,
+  chooseAnotherFile: '別のファイルを選ぶ…',
+  csvNodesAdded: (count, fileName) => `${fileName} から ${count} 件のノードを追加しました`,
+  csvProblem: (problem) => {
+    switch (problem.kind) {
+      case 'unknownNodeClass':
+        return `NodeClass ${problem.value} はありません`;
+      case 'emptyBrowseName':
+        return 'BrowseName がありません';
+      case 'invalidBrowseName':
+        return `BrowseName ${problem.value} は正しくありません`;
+      case 'invalidNodeId':
+        return `NodeId ${problem.value} は正しくありません`;
+      case 'duplicateNodeId':
+        return `NodeId ${problem.nodeId} はすでに使われています`;
+      case 'invalidParent':
+        return `親 ${problem.value} は NodeId ではありません`;
+      case 'parentNotFound':
+        return `親 ${problem.nodeId} が見つかりません`;
+      case 'needsParent':
+        return 'Method には親が必要です';
+      case 'parentHasProblems':
+        return `親の行（${problem.line} 行目）に問題があります`;
+      case 'invalidTypeDefinition':
+        return `TypeDefinition ${problem.value} は NodeId ではありません`;
+    }
+  },
   notSavedYet: '未保存',
   importNodes: '取り込み…',
   importNodesTitle: 'ノードの取り込み',

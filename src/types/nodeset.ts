@@ -311,6 +311,27 @@ export interface ParentLink {
   referenceType: string;
 }
 
+/** CSV の行のノードを作れない理由（Rust 側 `domain::CsvProblem`） */
+export type CsvProblem =
+  | { kind: 'unknownNodeClass' | 'invalidBrowseName' | 'invalidNodeId'; value: string }
+  | { kind: 'invalidParent' | 'invalidTypeDefinition'; value: string }
+  | { kind: 'duplicateNodeId' | 'parentNotFound'; nodeId: string }
+  | { kind: 'emptyBrowseName' | 'needsParent' }
+  | { kind: 'parentHasProblems'; line: number };
+
+/** CSV の 1 行から作るノード（Rust 側 `domain::CsvRow`） */
+export interface CsvRow {
+  /** CSV の行番号（見出しを含めて 1 から） */
+  line: number;
+  nodeClass: string;
+  /** 作るノードの NodeId（問題があって作らない行には無い） */
+  nodeId?: string;
+  browseName: string;
+  /** 親（型なら上位の型） */
+  parent?: string;
+  problems: CsvProblem[];
+}
+
 /** 書き出す表の形式（Rust 側 `domain::ExportFormat`） */
 export type ExportFormat = 'csv' | 'markdown';
 
