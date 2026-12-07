@@ -279,6 +279,20 @@ const en = {
   referenceUnavailable: 'Add this namespace in Model info to use its types',
   removeReferenceNodeSet: (name: string) => `Remove ${name}`,
   loadReferenceNodeSet: 'Load NodeSet…',
+  missingModelsTitle: 'Missing required models',
+  missingModelsHelp:
+    'Load the NodeSets of these models to use their types and to check the model against them.',
+  modelNotLoaded: 'Not loaded',
+  modelOutdated: (loaded: string) => `The loaded NodeSet is older (${loaded})`,
+  missingModelsNotice: (count: number) =>
+    count === 1
+      ? '1 required model NodeSet is missing or outdated'
+      : `${count} required model NodeSets are missing or outdated`,
+  checkReferenceNodeSets: 'Check reference NodeSets',
+  referencesRestored: (count: number) =>
+    `Reloaded ${count} reference NodeSet${count === 1 ? '' : 's'}`,
+  referencesNotRestored: (reasons: string) =>
+    `Could not reload these reference NodeSets, so they will no longer be loaded: ${reasons}`,
   close: 'Close',
   deleteDialog: (label: string): ConfirmDialog => ({
     title: 'Delete node',
@@ -553,6 +567,16 @@ const ja: Messages = {
   referenceUnavailable: 'モデル情報でこの名前空間を追加すると型を使えます',
   removeReferenceNodeSet: (name) => `${name} を外す`,
   loadReferenceNodeSet: 'NodeSet を読み込む…',
+  missingModelsTitle: '足りない RequiredModel',
+  missingModelsHelp:
+    'これらのモデルの NodeSet を読み込むと、その型を使えるようになり、型に照らした検証もできます。',
+  modelNotLoaded: '読み込まれていません',
+  modelOutdated: (loaded) => `読み込んだ NodeSet が古い版です（${loaded}）`,
+  missingModelsNotice: (count) => `RequiredModel の NodeSet が ${count} 件足りません`,
+  checkReferenceNodeSets: '参照 NodeSet を確認',
+  referencesRestored: (count) => `参照用 NodeSet を ${count} 件読み込み直しました`,
+  referencesNotRestored: (reasons) =>
+    `次の参照用 NodeSet を読み込み直せなかったため、今後は読み込みません: ${reasons}`,
   close: '閉じる',
   deleteDialog: (label) => ({
     title: 'ノードの削除',

@@ -35,6 +35,7 @@ import {
   pickSavePath,
   redo,
   removeReferenceNodeSet,
+  restoreReferenceNodeSets,
   saveNodeSet,
   saveNodeSetAs,
   setMenuLanguage,
@@ -190,6 +191,13 @@ describe('tauriClient', () => {
     expect(invokeMock).toHaveBeenLastCalledWith('remove_reference_nodeset', {
       namespaceUri: 'http://opcfoundation.org/UA/DI/',
     });
+  });
+
+  it('restoreReferenceNodeSets invokes restore_reference_nodesets', async () => {
+    const report = { loaded: ['Opc.Ua.Di.NodeSet2.xml'], failed: [] };
+    invokeMock.mockResolvedValue(report);
+    await expect(restoreReferenceNodeSets()).resolves.toBe(report);
+    expect(invokeMock).toHaveBeenLastCalledWith('restore_reference_nodesets');
   });
 
   it('getReferenceGraph invokes get_reference_graph with the node id', async () => {

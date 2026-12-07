@@ -2,7 +2,10 @@ pub mod commands;
 pub mod domain;
 pub mod menu;
 pub mod quit_guard;
+pub mod reference_store;
 pub mod xml;
+
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -12,6 +15,10 @@ pub fn run() {
         .menu(|app| menu::build(app, menu::Language::default()))
         .on_menu_event(menu::handle_event)
         .setup(|app| {
+            if let Ok(dir) = app.path().app_config_dir() {
+                app.state::<commands::AppState>()
+                    .set_reference_store(dir.join("reference-nodesets.json"));
+            }
             quit_guard::install(app.handle());
             Ok(())
         })
@@ -26,6 +33,7 @@ pub fn run() {
             commands::save_nodeset_as,
             commands::set_menu_language,
             commands::get_reference_graph,
+            commands::restore_reference_nodesets,
             commands::load_reference_nodeset,
             commands::remove_reference_nodeset
         ])

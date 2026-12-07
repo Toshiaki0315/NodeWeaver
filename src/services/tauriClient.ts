@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, open, save } from '@tauri-apps/plugin-dialog';
 import type { ConfirmDialog, Language } from '../i18n/messages';
-import type { Edit, EditorView, ReferenceGraph } from '../types/nodeset';
+import type { Edit, EditorView, ReferenceGraph, RestoreReport } from '../types/nodeset';
 
 export async function getAppVersion(): Promise<string> {
   return invoke<string>('get_app_version');
@@ -44,6 +44,11 @@ export async function redo(): Promise<EditorView> {
 /** NodeSet2.xml を参照用に読み込む（編集・保存の対象にはならない） */
 export async function loadReferenceNodeSet(path: string): Promise<EditorView> {
   return invoke<EditorView>('load_reference_nodeset', { path });
+}
+
+/** 前回読み込んでいた参照用 NodeSet を読み込み直す */
+export async function restoreReferenceNodeSets(): Promise<RestoreReport> {
+  return invoke<RestoreReport>('restore_reference_nodesets');
 }
 
 /** `namespaceUri` を定義する参照用 NodeSet を外す */

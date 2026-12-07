@@ -15,6 +15,7 @@ import {
   pickSavePath,
   redo,
   removeReferenceNodeSet,
+  restoreReferenceNodeSets,
   saveNodeSet,
   saveNodeSetAs,
   setMenuLanguage,
@@ -41,6 +42,7 @@ vi.mock('../services/tauriClient', () => ({
   onCloseRequested: vi.fn(),
   loadReferenceNodeSet: vi.fn(),
   removeReferenceNodeSet: vi.fn(),
+  restoreReferenceNodeSets: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -76,6 +78,7 @@ const pickSaveMock = vi.mocked(pickSavePath);
 const onCloseMock = vi.mocked(onCloseRequested);
 const loadReferenceMock = vi.mocked(loadReferenceNodeSet);
 const removeReferenceMock = vi.mocked(removeReferenceNodeSet);
+const restoreMock = vi.mocked(restoreReferenceNodeSets);
 const unlistenClose = vi.fn();
 
 /** App が登録したウィンドウクローズ要求のハンドラ */
@@ -177,6 +180,7 @@ describe('App', () => {
     vi.resetAllMocks();
     onCloseMock.mockResolvedValue(unlistenClose);
     menuLanguageMock.mockResolvedValue(undefined);
+    restoreMock.mockResolvedValue({ loaded: [], failed: [] });
   });
 
   it('renders the title and an empty state', () => {
@@ -372,6 +376,108 @@ describe('App', () => {
 
   describe('reference NodeSets', () => {
     const withReferences: EditorView = { ...sampleView, references: diReferences };
+
+    it('reloads the reference NodeSets of the last run at startup', async () => {
+      restoreMock.mockResolvedValueOnce({ loaded: ['Opc.Ua.Di.NodeSet2.xml'], failed: [] });
+      renderInEnglish(<App />);
+      await waitFor(() =>
+        expect(screen.getByTestId('status-text')).toHaveTextContent('Reloaded 1 reference NodeSet'),
+      );
+      expect(restoreMock).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says which reference NodeSets could not be reloaded', async () => {
+      restoreMock.mockResolvedValueOnce({
+        loaded: ['Opc.Ua.NodeSet2.xml', 'Opc.Ua.Di.NodeSet2.xml'],
+        failed: [
+          {
+            path: '/gone/Opc.Ua.Machinery.NodeSet2.xml',
+            error: {
+              code: 'readFailed',
+              path: '/gone/Opc.Ua.Machinery.NodeSet2.xml',
+              reason: 'notFound',
+              detail: 'No such file',
+              message: 'Failed to read',
+            },
+          },
+          {
+            path: '/locked.xml',
+            error: {
+              code: 'readFailed',
+              path: '/locked.xml',
+              reason: 'permissionDenied',
+              detail: 'Permission denied',
+              message: 'Failed to read',
+            },
+          },
+        ],
+      });
+      renderInJapanese(<App />);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        '次の参照用 NodeSet を読み込み直せなかったため、今後は読み込みません: /gone/Opc.Ua.Machinery.NodeSet2.xml が見つかりません / /locked.xml を読み込む権限がありません',
+      );
+      expect(screen.getByTestId('status-text')).toHaveTextContent(
+        '参照用 NodeSet を 2 件読み込み直しました',
+      );
+    });
+
+    it('keeps working when reference NodeSets cannot be reloaded at all', async () => {
+      restoreMock.mockRejectedValueOnce(new Error('not in Tauri'));
+      renderInEnglish(<App />);
+      await waitFor(() => expect(restoreMock).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByTestId('status-text')).toHaveTextContent('Ready');
+    });
+
+    it('shows the reloaded NodeSets in a file opened before they were reloaded', async () => {
+      let finish: (report: Awaited<ReturnType<typeof restoreReferenceNodeSets>>) => void = () => {};
+      restoreMock.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+      renderInEnglish(<App />);
+      await openFile();
+      finish({ loaded: ['Opc.Ua.Di.NodeSet2.xml'], failed: [], view: withReferences });
+      await waitFor(() =>
+        expect(screen.getByTestId('status-text')).toHaveTextContent('Reloaded 1 reference NodeSet'),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Reference NodeSets…' }));
+      expect(screen.getByRole('cell', { name: 'Opc.Ua.Di.NodeSet2.xml' })).toBeInTheDocument();
+    });
+
+    it('points out required models that are not loaded', async () => {
+      const missing: EditorView = {
+        ...sampleView,
+        references: {
+          ...diReferences,
+          missingModels: [{ modelUri: DI_URI }, { modelUri: 'urn:other' }],
+        },
+      };
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', missing);
+      const notice = screen.getByRole('status');
+      expect(notice).toHaveTextContent('2 required model NodeSets are missing or outdated');
+      fireEvent.click(within(notice).getByRole('button', { name: 'Check reference NodeSets' }));
+      const dialog = screen.getByRole('dialog', { name: 'Reference NodeSets' });
+      expect(
+        within(within(dialog).getByRole('region', { name: 'Missing required models' })).getByText(
+          'urn:other',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('points out a single missing required model in Japanese', async () => {
+      renderInJapanese(<App />);
+      pickMock.mockResolvedValueOnce('/models/model.xml');
+      openMock.mockResolvedValueOnce({
+        ...sampleView,
+        references: { ...diReferences, missingModels: [{ modelUri: DI_URI }] },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'NodeSet を開く…' }));
+      await screen.findByRole('tree');
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'RequiredModel の NodeSet が 1 件足りません',
+      );
+      expect(screen.getByRole('button', { name: '参照 NodeSet を確認' })).toBeInTheDocument();
+    });
 
     function datalistValues(input: HTMLElement): string[] {
       const list = document.getElementById(input.getAttribute('list') ?? '');
@@ -611,7 +717,7 @@ describe('App', () => {
       dirty: true,
       droppedContent: [],
       focusNodeId: 'ns=1;i=1004',
-      references: { nodesets: [], nodes: [] },
+      references: { nodesets: [], nodes: [], missingModels: [] },
     });
     fireEvent.change(screen.getByLabelText('Child BrowseName'), {
       target: { value: '1:Offset' },
