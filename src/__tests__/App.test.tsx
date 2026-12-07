@@ -31,6 +31,7 @@ import {
   saveNodeSet,
   saveNodeSetAs,
   setMenuLanguage,
+  setMenuState,
   undo,
 } from '../services/tauriClient';
 import { messages } from '../i18n/messages';
@@ -38,7 +39,9 @@ import { sampleGraph, sampleOverview, sampleView } from './fixtures';
 import { boilerType, DI_URI, diReferences } from './typeFixtures';
 import type { EditorView, ReferenceGraph, UANode } from '../types/nodeset';
 
-vi.mock('../services/tauriClient', () => ({
+vi.mock('../services/tauriClient', async (importOriginal) => ({
+  MENU_ACTIONS: (await importOriginal<typeof import('../services/tauriClient')>()).MENU_ACTIONS,
+  setMenuState: vi.fn(),
   openNodeSet: vi.fn(),
   createNodeSet: vi.fn(),
   pickNodeSetFile: vi.fn(),
@@ -114,6 +117,7 @@ const compareMock = vi.mocked(compareNodeSet);
 const copyMock = vi.mocked(copyNodes);
 const pasteMock = vi.mocked(pasteNodes);
 const menuActionMock = vi.mocked(onMenuAction);
+const menuStateMock = vi.mocked(setMenuState);
 const openSampleMock = vi.mocked(openSampleNodeSet);
 const unlistenMenu = vi.fn();
 const unlistenClose = vi.fn();
@@ -165,7 +169,7 @@ function viewWithoutReset(extra: Partial<EditorView> = {}): EditorView {
 async function openFile(path = '/models/model.xml', view: EditorView = sampleView) {
   pickMock.mockResolvedValueOnce(path);
   openMock.mockResolvedValueOnce(view);
-  fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+  fireEvent.click(menuItem('Open NodeSet…'));
   await screen.findByRole('tree', { name: 'Nodes' });
 }
 
@@ -186,7 +190,7 @@ const emptyView: EditorView = {
 
 async function createNew(uri = 'urn:example:boiler', view: EditorView = emptyView) {
   createMock.mockResolvedValueOnce(view);
-  fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+  fireEvent.click(menuItem('New…'));
   const dialog = screen.getByRole('dialog', { name: 'New NodeSet' });
   fireEvent.change(within(dialog).getByLabelText('Namespace URI'), {
     target: { value: uri },
@@ -212,22 +216,68 @@ function detailsHeading() {
   return screen.getByRole('heading', { level: 2 });
 }
 
+/** メニューの項目がどのメニューにあるか */
+const MENU_OF: Record<string, string> = {
+  'New…': 'File',
+  'Open NodeSet…': 'File',
+  Save: 'File',
+  'Save As…': 'File',
+  'Import nodes…': 'File',
+  'Export…': 'File',
+  'Add from CSV…': 'File',
+  'Compare…': 'File',
+  Undo: 'Edit',
+  Redo: 'Edit',
+  'Copy Nodes': 'Edit',
+  'Paste Nodes': 'Edit',
+  'Duplicate Nodes': 'Edit',
+  'Delete Nodes': 'Edit',
+  'Find Nodes': 'Edit',
+  'Model info…': 'Model',
+  'Reference NodeSets…': 'Model',
+  'NodeWeaver Help': 'Help',
+  'Open Sample NodeSet': 'Help',
+  '新規作成…': 'ファイル',
+  'NodeSet を開く…': 'ファイル',
+  '保存': 'ファイル',
+  '別名で保存…': 'ファイル',
+  '取り込み…': 'ファイル',
+  '書き出し…': 'ファイル',
+  'CSV から追加…': 'ファイル',
+  '比較…': 'ファイル',
+  '取り消す': '編集',
+  'やり直す': '編集',
+  'モデル情報…': 'モデル',
+  '参照 NodeSet…': 'モデル',
+};
+
+/** ウインドウ内のメニューバーの項目（そのメニューが開いていなければ開く） */
+function menuItem(name: string): HTMLElement {
+  const shown = screen.queryByRole('menuitem', { name });
+  if (shown) {
+    return shown;
+  }
+  fireEvent.click(within(screen.getByRole('menubar')).getByRole('menuitem', { name: MENU_OF[name] }));
+  return screen.getByRole('menuitem', { name });
+}
+
 describe('App', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     onCloseMock.mockResolvedValue(unlistenClose);
     menuActionMock.mockResolvedValue(unlistenMenu);
     menuLanguageMock.mockResolvedValue(undefined);
+    menuStateMock.mockResolvedValue(undefined);
     restoreMock.mockResolvedValue({ loaded: [], failed: [] });
   });
 
-  it('renders the title and an empty state', () => {
+  it('renders the empty state without repeating the app name of the title bar', () => {
     renderInEnglish(<App />);
-    expect(screen.getByRole('heading', { name: 'NodeWeaver' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'NodeWeaver' })).toBeNull();
     expect(screen.getByText('Open a NodeSet2.xml file to get started')).toBeInTheDocument();
     expect(screen.getByTestId('status-text')).toHaveTextContent('Ready');
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Redo' })).toBeDisabled();
+    expect(menuItem('Undo')).toBeDisabled();
+    expect(menuItem('Redo')).toBeDisabled();
   });
 
   describe('status bar', () => {
@@ -249,7 +299,7 @@ describe('App', () => {
     it('says that a new NodeSet has not been saved yet', async () => {
       renderInJapanese(<App />);
       createMock.mockResolvedValueOnce(emptyView);
-      fireEvent.click(screen.getByRole('button', { name: '新規作成…' }));
+      fireEvent.click(menuItem('新規作成…'));
       const dialog = screen.getByRole('dialog');
       fireEvent.change(within(dialog).getByLabelText('名前空間 URI'), {
         target: { value: 'urn:example:boiler' },
@@ -273,7 +323,7 @@ describe('App', () => {
   it('does nothing when the dialog is cancelled', async () => {
     pickMock.mockResolvedValueOnce(null);
     renderInEnglish(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+    fireEvent.click(menuItem('Open NodeSet…'));
 
     await waitFor(() => expect(pickMock).toHaveBeenCalled());
     expect(openMock).not.toHaveBeenCalled();
@@ -284,7 +334,7 @@ describe('App', () => {
     pickMock.mockResolvedValueOnce('/models/bad.xml');
     openMock.mockRejectedValueOnce('Root element must be UANodeSet, found Foo');
     renderInEnglish(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+    fireEvent.click(menuItem('Open NodeSet…'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Failed to open bad.xml: Root element must be UANodeSet, found Foo',
@@ -299,7 +349,7 @@ describe('App', () => {
       message: 'Root element must be UANodeSet, found Foo',
     });
     renderInJapanese(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'NodeSet を開く…' }));
+    fireEvent.click(menuItem('NodeSet を開く…'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'bad.xml を開けませんでした: NodeSet2.xml ではありません（ルート要素が UANodeSet ではなく Foo です）',
@@ -326,7 +376,7 @@ describe('App', () => {
   it('shows the message of an Error thrown by the client', async () => {
     pickMock.mockRejectedValueOnce(new Error('dialog unavailable'));
     renderInEnglish(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+    fireEvent.click(menuItem('Open NodeSet…'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('dialog unavailable');
   });
@@ -387,10 +437,10 @@ describe('App', () => {
   describe('model info', () => {
     it('edits the namespaces and models in a dialog', async () => {
       renderInEnglish(<App />);
-      expect(screen.getByRole('button', { name: 'Model info…' })).toBeDisabled();
+      expect(menuItem('Model info…')).toBeDisabled();
       await openFile();
       applyMock.mockResolvedValueOnce({ ...sampleView, dirty: true, canUndo: true });
-      fireEvent.click(screen.getByRole('button', { name: 'Model info…' }));
+      fireEvent.click(menuItem('Model info…'));
       const dialog = screen.getByRole('dialog', { name: 'Model info' });
       expect(within(dialog).getByLabelText('Namespace 1')).toHaveValue(
         'http://example.com/NodeWeaver/Sample',
@@ -421,7 +471,7 @@ describe('App', () => {
       renderInJapanese(<App />);
       pickMock.mockResolvedValueOnce('/models/model.xml');
       openMock.mockResolvedValueOnce(sampleView);
-      fireEvent.click(screen.getByRole('button', { name: 'NodeSet を開く…' }));
+      fireEvent.click(menuItem('NodeSet を開く…'));
       await screen.findByRole('tree', { name: 'ノード' });
       applyMock.mockRejectedValueOnce({
         code: 'namespaceInUse',
@@ -429,7 +479,7 @@ describe('App', () => {
         uri: 'http://example.com/NodeWeaver/Sample',
         message: 'Namespace 1 is still in use and cannot be removed',
       });
-      fireEvent.click(screen.getByRole('button', { name: 'モデル情報…' }));
+      fireEvent.click(menuItem('モデル情報…'));
       const dialog = screen.getByRole('dialog', { name: 'モデル情報' });
       fireEvent.click(within(dialog).getByRole('button', { name: '名前空間 1 を削除' }));
       fireEvent.click(within(dialog).getByRole('button', { name: '適用' }));
@@ -507,7 +557,7 @@ describe('App', () => {
       await waitFor(() =>
         expect(screen.getByTestId('status-text')).toHaveTextContent('Reloaded 1 reference NodeSet'),
       );
-      fireEvent.click(screen.getByRole('button', { name: 'Reference NodeSets…' }));
+      fireEvent.click(menuItem('Reference NodeSets…'));
       expect(screen.getByRole('cell', { name: 'Opc.Ua.Di.NodeSet2.xml' })).toBeInTheDocument();
     });
 
@@ -539,7 +589,7 @@ describe('App', () => {
         ...sampleView,
         references: { ...diReferences, missingModels: [{ modelUri: DI_URI }] },
       });
-      fireEvent.click(screen.getByRole('button', { name: 'NodeSet を開く…' }));
+      fireEvent.click(menuItem('NodeSet を開く…'));
       await screen.findByRole('tree');
       expect(screen.getByRole('status')).toHaveTextContent(
         'RequiredModel の NodeSet が 1 件足りません',
@@ -554,9 +604,9 @@ describe('App', () => {
 
     it('loads NodeSets for reference and offers their types', async () => {
       renderInEnglish(<App />);
-      expect(screen.getByRole('button', { name: 'Reference NodeSets…' })).toBeDisabled();
+      expect(menuItem('Reference NodeSets…')).toBeDisabled();
       await openFile();
-      fireEvent.click(screen.getByRole('button', { name: 'Reference NodeSets…' }));
+      fireEvent.click(menuItem('Reference NodeSets…'));
       const dialog = screen.getByRole('dialog', { name: 'Reference NodeSets' });
       expect(within(dialog).getByText('No reference NodeSets are loaded')).toBeInTheDocument();
 
@@ -637,7 +687,7 @@ describe('App', () => {
     it('does nothing when no file is chosen', async () => {
       renderInEnglish(<App />);
       await openFile();
-      fireEvent.click(screen.getByRole('button', { name: 'Reference NodeSets…' }));
+      fireEvent.click(menuItem('Reference NodeSets…'));
       pickMock.mockResolvedValueOnce(null);
       fireEvent.click(screen.getByRole('button', { name: 'Load NodeSet…' }));
       await waitFor(() => expect(pickMock).toHaveBeenCalledTimes(2));
@@ -649,9 +699,9 @@ describe('App', () => {
       renderInJapanese(<App />);
       pickMock.mockResolvedValueOnce('/models/model.xml');
       openMock.mockResolvedValueOnce(withReferences);
-      fireEvent.click(screen.getByRole('button', { name: 'NodeSet を開く…' }));
+      fireEvent.click(menuItem('NodeSet を開く…'));
       await screen.findByRole('tree', { name: 'ノード' });
-      fireEvent.click(screen.getByRole('button', { name: '参照 NodeSet…' }));
+      fireEvent.click(menuItem('参照 NodeSet…'));
       const dialog = screen.getByRole('dialog', { name: '参照 NodeSet' });
 
       removeReferenceMock.mockRejectedValueOnce({
@@ -700,7 +750,7 @@ describe('App', () => {
 
     pickMock.mockResolvedValueOnce('C:\\models\\other.xml');
     openMock.mockResolvedValueOnce(sampleView);
-    fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+    fireEvent.click(menuItem('Open NodeSet…'));
 
     expect(await screen.findByText('Loaded 4 nodes from other.xml')).toBeInTheDocument();
     expect(screen.getByText('Select a node to see its attributes')).toBeInTheDocument();
@@ -734,7 +784,7 @@ describe('App', () => {
       displayName: { text: 'Device' },
     });
     expect(screen.getByRole('treeitem', { name: 'Device' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    expect(menuItem('Undo')).toBeEnabled();
   });
 
   it('adds a child and selects it', async () => {
@@ -1021,21 +1071,19 @@ describe('App', () => {
       ...extra,
     });
 
-    it('copies and pastes nodes with the toolbar and the keyboard', async () => {
+    it('copies and pastes nodes with the menu and the keyboard', async () => {
       renderInEnglish(<App />);
       await openFile();
-      const copyButton = screen.getByRole('button', { name: 'Copy' });
-      const pasteButton = screen.getByRole('button', { name: 'Paste' });
-      expect(copyButton).toBeDisabled();
-      expect(pasteButton).toBeDisabled();
+      expect(menuItem('Copy Nodes')).toBeDisabled();
+      expect(menuItem('Paste Nodes')).toBeDisabled();
 
       select('Temperature');
       copyMock.mockResolvedValueOnce(1);
       fireEvent.keyDown(window, { key: 'c', metaKey: true });
       await waitFor(() => expect(status()).toHaveTextContent('Copied 1 node'));
       expect(copyMock).toHaveBeenLastCalledWith(['ns=1;i=1002']);
-      expect(pasteButton).toBeEnabled();
-      expect(pasteButton).toHaveAttribute('title', 'Paste under Temperature (⌘V)');
+      expect(menuItem('Paste Nodes')).toBeEnabled();
+      expect(menuItem('Paste Nodes')).toHaveAttribute('title', 'Paste under Temperature (⌘V)');
 
       pasteMock.mockResolvedValueOnce(edited({ focusNodeId: 'ns=1;i=2000' }));
       fireEvent.keyDown(window, { key: 'v', metaKey: true });
@@ -1046,17 +1094,17 @@ describe('App', () => {
 
       // 何も選んでいなければ最上位に貼り付ける
       addToSelection('Reset');
-      expect(copyButton).toBeDisabled();
-      expect(pasteButton).toHaveAttribute('title', 'Paste at the top level (⌘V)');
+      expect(menuItem('Copy Nodes')).toBeDisabled();
+      expect(menuItem('Paste Nodes')).toHaveAttribute('title', 'Paste at the top level (⌘V)');
       pasteMock.mockResolvedValueOnce(edited());
-      fireEvent.click(pasteButton);
+      fireEvent.click(menuItem('Paste Nodes'));
       await waitFor(() => expect(pasteMock).toHaveBeenLastCalledWith(null));
 
-      // ツールバーのボタンでも複数のノードをコピーできる
+      // メニューでも複数のノードをコピーできる
       select('SampleDevice');
       addToSelection('Reset');
       copyMock.mockResolvedValueOnce(2);
-      fireEvent.click(copyButton);
+      fireEvent.click(menuItem('Copy Nodes'));
       await waitFor(() => expect(status()).toHaveTextContent('Copied 2 nodes'));
       expect(copyMock).toHaveBeenLastCalledWith(['ns=1;i=1001', 'ns=1;i=2000']);
     });
@@ -1087,14 +1135,14 @@ describe('App', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('ns=1;i=2000');
 
       copyMock.mockResolvedValueOnce(1);
-      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      fireEvent.click(menuItem('Copy Nodes'));
       await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
       pasteMock.mockRejectedValueOnce({
         code: 'cannotPasteInto',
         nodeId: 'ns=1;i=2000',
         message: '',
       });
-      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      fireEvent.click(menuItem('Paste Nodes'));
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'Nodes cannot be pasted under ns=1;i=2000',
       );
@@ -1183,6 +1231,81 @@ describe('App', () => {
     });
   });
 
+  describe('macOS menu bar', () => {
+    async function menuHandler() {
+      await waitFor(() => expect(menuActionMock).toHaveBeenCalledTimes(1));
+      return menuActionMock.mock.calls[0][0];
+    }
+    const lastMenuState = () => menuStateMock.mock.lastCall?.[0] ?? {};
+
+    it('tells the menu bar which items can be used now', async () => {
+      renderInEnglish(<App />);
+      await waitFor(() => expect(menuStateMock).toHaveBeenCalled());
+      expect(lastMenuState()).toMatchObject({
+        new: true,
+        open: true,
+        save: false,
+        importNodes: false,
+        undo: false,
+        help: true,
+      });
+      await openFile('/models/model.xml', { ...sampleView, canUndo: true });
+      await waitFor(() => expect(lastMenuState()).toMatchObject({ importNodes: true, undo: true }));
+      // 変わらなければ知らせ直さない
+      const calls = menuStateMock.mock.calls.length;
+      select('Reset');
+      select('Reset');
+      expect(menuStateMock.mock.calls.length).toBeLessThanOrEqual(calls + 1);
+    });
+
+    it('runs the items chosen in the menu bar', async () => {
+      renderInEnglish(<App />);
+      const handler = await menuHandler();
+      // 今は使えない操作は何もしない
+      act(() => handler('modelInfo'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      await openFile();
+      act(() => handler('modelInfo'));
+      expect(screen.getByRole('dialog', { name: 'Model info' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      act(() => handler('search'));
+      expect(screen.getByLabelText('Search nodes')).toHaveFocus();
+    });
+
+    it('undoes the text of the focused field when chosen while typing', async () => {
+      renderInEnglish(<App />);
+      const handler = await menuHandler();
+      await openFile('/models/model.xml', { ...sampleView, canUndo: true, canRedo: true });
+      select('SampleDevice');
+      const execCommand = vi.fn(() => true);
+      Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+      screen.getByLabelText('DisplayName').focus();
+      act(() => handler('undo'));
+      act(() => handler('redo'));
+      expect(execCommand.mock.calls).toEqual([['undo'], ['redo']]);
+      expect(undoMock).not.toHaveBeenCalled();
+
+      screen.getByLabelText('DisplayName').blur();
+      undoMock.mockResolvedValueOnce({ ...sampleView, canUndo: true, canRedo: true });
+      act(() => handler('undo'));
+      await waitFor(() => expect(undoMock).toHaveBeenCalledTimes(1));
+    });
+
+    it('keeps Undo and Redo usable in the menu bar while a text field has focus', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      await waitFor(() => expect(lastMenuState()).toMatchObject({ undo: false, redo: false }));
+      act(() => screen.getByLabelText('Search nodes').focus());
+      await waitFor(() => expect(lastMenuState()).toMatchObject({ undo: true, redo: true }));
+      // ウインドウ内のメニューは、モデルの取り消しができるかどうかのまま
+      fireEvent.click(within(screen.getByRole('menubar')).getByRole('menuitem', { name: 'Edit' }));
+      expect(screen.getByRole('menuitem', { name: /^Undo/ })).toBeDisabled();
+      act(() => screen.getByLabelText('Search nodes').blur());
+      await waitFor(() => expect(lastMenuState()).toMatchObject({ undo: false, redo: false }));
+    });
+  });
+
   describe('help and the sample NodeSet', () => {
     /** App が登録したメニュー項目のハンドラ */
     async function menuHandler() {
@@ -1222,7 +1345,7 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
       await screen.findByLabelText('Unsaved changes');
       pickSaveMock.mockResolvedValueOnce(null);
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(menuItem('Save'));
       await waitFor(() => expect(pickSaveMock).toHaveBeenCalledWith('BoilerPlant.NodeSet2.xml'));
       expect(saveMock).not.toHaveBeenCalled();
     });
@@ -1275,9 +1398,9 @@ describe('App', () => {
 
     async function openImportDialog() {
       renderInEnglish(<App />);
-      expect(screen.getByRole('button', { name: 'Import nodes…' })).toBeDisabled();
+      expect(menuItem('Import nodes…')).toBeDisabled();
       await openFile();
-      fireEvent.click(screen.getByRole('button', { name: 'Import nodes…' }));
+      fireEvent.click(menuItem('Import nodes…'));
       const dialog = screen.getByRole('dialog', { name: 'Import nodes' });
       pickMock.mockResolvedValueOnce('/models/Boilers.NodeSet2.xml');
       openImportMock.mockResolvedValueOnce(source);
@@ -1313,7 +1436,7 @@ describe('App', () => {
       );
 
       // 取り込み元は開き直しても覚えている
-      fireEvent.click(screen.getByRole('button', { name: 'Import nodes…' }));
+      fireEvent.click(menuItem('Import nodes…'));
       expect(
         within(screen.getByRole('dialog', { name: 'Import nodes' })).getByRole('tree'),
       ).toBeInTheDocument();
@@ -1354,10 +1477,10 @@ describe('App', () => {
   describe('exporting nodes', () => {
     it('exports the selected nodes next to the opened file', async () => {
       renderInEnglish(<App />);
-      expect(screen.getByRole('button', { name: 'Export…' })).toBeDisabled();
+      expect(menuItem('Export…')).toBeDisabled();
       await openFile();
       select('Temperature');
-      fireEvent.click(screen.getByRole('button', { name: 'Export…' }));
+      fireEvent.click(menuItem('Export…'));
       const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
       fireEvent.click(within(dialog).getByRole('radio', { name: 'Markdown' }));
 
@@ -1376,7 +1499,7 @@ describe('App', () => {
       renderInEnglish(<App />);
       await createNew();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Export…' }));
+      fireEvent.click(menuItem('Export…'));
       const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
       // 保存先を選ぶのをやめたら何もしない
       pickExportMock.mockResolvedValueOnce(null);
@@ -1422,18 +1545,18 @@ describe('App', () => {
 
     it('previews the CSV and adds the nodes it can', async () => {
       renderInEnglish(<App />);
-      expect(screen.getByRole('button', { name: 'Add from CSV…' })).toBeDisabled();
+      expect(menuItem('Add from CSV…')).toBeDisabled();
       await openFile();
 
       // 選ぶのをやめたら何も開かない
       pickCsvMock.mockResolvedValueOnce(null);
-      fireEvent.click(screen.getByRole('button', { name: 'Add from CSV…' }));
+      fireEvent.click(menuItem('Add from CSV…'));
       await waitFor(() => expect(pickCsvMock).toHaveBeenCalledTimes(1));
       expect(screen.queryByRole('dialog')).toBeNull();
 
       pickCsvMock.mockResolvedValueOnce('/in/nodes.csv');
       previewCsvMock.mockResolvedValueOnce(rows);
-      fireEvent.click(screen.getByRole('button', { name: 'Add from CSV…' }));
+      fireEvent.click(menuItem('Add from CSV…'));
       const dialog = await screen.findByRole('dialog', { name: 'Add nodes from CSV' });
       expect(previewCsvMock).toHaveBeenCalledWith('/in/nodes.csv');
       expect(dialog).toHaveTextContent('nodes.csv');
@@ -1453,7 +1576,7 @@ describe('App', () => {
       renderInEnglish(<App />);
       await openFile();
       pickCsvMock.mockRejectedValueOnce(new Error('dialog failed'));
-      fireEvent.click(screen.getByRole('button', { name: 'Add from CSV…' }));
+      fireEvent.click(menuItem('Add from CSV…'));
       expect(await screen.findByRole('alert')).toHaveTextContent('dialog failed');
       expect(screen.queryByRole('dialog')).toBeNull();
     });
@@ -1467,7 +1590,7 @@ describe('App', () => {
         column: 'BrowseName',
         message: 'The CSV file has no BrowseName column',
       });
-      fireEvent.click(screen.getByRole('button', { name: 'Add from CSV…' }));
+      fireEvent.click(menuItem('Add from CSV…'));
       const dialog = await screen.findByRole('dialog', { name: 'Add nodes from CSV' });
       expect(within(dialog).getByRole('alert')).toHaveTextContent(
         'The CSV file has no BrowseName column',
@@ -1514,18 +1637,18 @@ describe('App', () => {
 
     it('lists the differences and selects a changed node', async () => {
       renderInEnglish(<App />);
-      expect(screen.getByRole('button', { name: 'Compare…' })).toBeDisabled();
+      expect(menuItem('Compare…')).toBeDisabled();
       await openFile();
 
       // 選ぶのをやめたら何もしない
       pickMock.mockResolvedValueOnce(null);
-      fireEvent.click(screen.getByRole('button', { name: 'Compare…' }));
+      fireEvent.click(menuItem('Compare…'));
       await waitFor(() => expect(pickMock).toHaveBeenCalledTimes(2));
       expect(compareMock).not.toHaveBeenCalled();
 
       pickMock.mockResolvedValueOnce('/models/old.xml');
       compareMock.mockResolvedValueOnce(comparison);
-      fireEvent.click(screen.getByRole('button', { name: 'Compare…' }));
+      fireEvent.click(menuItem('Compare…'));
       const pane = await screen.findByRole('region', { name: 'Differences from old.xml' });
       expect(compareMock).toHaveBeenCalledWith('/models/old.xml');
       expect(screen.getByTestId('status-text')).toHaveTextContent(
@@ -1555,7 +1678,7 @@ describe('App', () => {
       renderInEnglish(<App />);
       await openFile();
       pickMock.mockRejectedValueOnce(new Error('dialog failed'));
-      fireEvent.click(screen.getByRole('button', { name: 'Compare…' }));
+      fireEvent.click(menuItem('Compare…'));
       expect(await screen.findByRole('alert')).toHaveTextContent('dialog failed');
 
       pickMock.mockResolvedValueOnce('/models/broken.xml');
@@ -1564,7 +1687,7 @@ describe('App', () => {
         detail: 'bad tag',
         message: 'Malformed XML: bad tag',
       });
-      fireEvent.click(screen.getByRole('button', { name: 'Compare…' }));
+      fireEvent.click(menuItem('Compare…'));
       expect(await screen.findByRole('alert')).toHaveTextContent('bad tag');
       expect(screen.queryByRole('region', { name: /Differences from/ })).toBeNull();
     });
@@ -1574,7 +1697,7 @@ describe('App', () => {
       await openFile();
       pickMock.mockResolvedValueOnce('/models/old.xml');
       compareMock.mockResolvedValueOnce(comparison);
-      fireEvent.click(screen.getByRole('button', { name: 'Compare…' }));
+      fireEvent.click(menuItem('Compare…'));
       await screen.findByRole('region', { name: 'Differences from old.xml' });
 
       await openFile('/models/other.xml');
@@ -1591,13 +1714,13 @@ describe('App', () => {
       expect(screen.getByTestId('file-name')).toHaveTextContent('Untitled');
       expect(screen.getByTestId('status-text')).toHaveTextContent('Created a new NodeSet');
       expect(screen.getByText('No nodes')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Save As…' })).toBeEnabled();
+      expect(menuItem('Save')).toBeDisabled();
+      expect(menuItem('Save As…')).toBeEnabled();
     });
 
     it('closes the dialog without creating when cancelled', async () => {
       renderInEnglish(<App />);
-      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      fireEvent.click(menuItem('New…'));
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
       expect(screen.queryByRole('dialog')).toBeNull();
@@ -1608,7 +1731,7 @@ describe('App', () => {
     it('keeps the dialog open and shows why creation failed', async () => {
       renderInEnglish(<App />);
       createMock.mockRejectedValueOnce('The namespace URI is empty');
-      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      fireEvent.click(menuItem('New…'));
       const dialog = screen.getByRole('dialog', { name: 'New NodeSet' });
       fireEvent.change(within(dialog).getByLabelText('Namespace URI'), {
         target: { value: 'x' },
@@ -1628,7 +1751,7 @@ describe('App', () => {
         uri: 'http://opcfoundation.org/UA/',
         message: 'http://opcfoundation.org/UA/ is the namespace of the OPC UA base model',
       });
-      fireEvent.click(screen.getByRole('button', { name: '新規作成…' }));
+      fireEvent.click(menuItem('新規作成…'));
       const dialog = screen.getByRole('dialog', { name: '新しい NodeSet' });
       fireEvent.change(within(dialog).getByLabelText('名前空間 URI'), {
         target: { value: 'http://opcfoundation.org/UA/' },
@@ -1645,14 +1768,14 @@ describe('App', () => {
       await openAndEdit();
 
       confirmMock.mockResolvedValueOnce(false);
-      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      fireEvent.click(menuItem('New…'));
       await waitFor(() =>
         expect(confirmMock).toHaveBeenCalledWith(messages.en.discardDialog('model.xml')),
       );
       expect(screen.queryByRole('dialog')).toBeNull();
 
       confirmMock.mockResolvedValueOnce(true);
-      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      fireEvent.click(menuItem('New…'));
       expect(await screen.findByRole('dialog', { name: 'New NodeSet' })).toBeInTheDocument();
     });
 
@@ -1661,7 +1784,7 @@ describe('App', () => {
       await openAndEdit();
 
       confirmMock.mockRejectedValueOnce(new Error('dialog unavailable'));
-      fireEvent.click(screen.getByRole('button', { name: 'New…' }));
+      fireEvent.click(menuItem('New…'));
 
       expect(await screen.findByRole('alert')).toHaveTextContent('dialog unavailable');
       expect(screen.queryByRole('dialog')).toBeNull();
@@ -1682,7 +1805,7 @@ describe('App', () => {
 
       pickSaveMock.mockResolvedValueOnce('/models/boiler.xml');
       saveAsMock.mockResolvedValueOnce({ ...sampleView, dirty: false });
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(menuItem('Save'));
 
       await waitFor(() => expect(saveAsMock).toHaveBeenCalledWith('/models/boiler.xml'));
       expect(pickSaveMock).toHaveBeenCalledWith(undefined);
@@ -1943,7 +2066,7 @@ describe('App', () => {
         target: 'ns=1;i=1001',
       }),
     );
-    expect(await screen.findByRole('button', { name: 'Undo' })).toBeEnabled();
+    await waitFor(() => expect(menuItem('Undo')).toBeEnabled());
   });
 
   it('removes a reference of the selected node', async () => {
@@ -1995,22 +2118,20 @@ describe('App', () => {
     expect(detailsHeading()).toHaveTextContent('SampleDevice');
   });
 
-  it('undoes and redoes with the toolbar buttons', async () => {
+  it('undoes and redoes with the menu', async () => {
     renderInEnglish(<App />);
     await openFile('/models/model.xml', { ...sampleView, canUndo: true });
-    const undoButton = screen.getByRole('button', { name: 'Undo' });
-    const redoButton = screen.getByRole('button', { name: 'Redo' });
-    expect(undoButton).toBeEnabled();
-    expect(redoButton).toBeDisabled();
+    expect(menuItem('Undo')).toBeEnabled();
+    expect(menuItem('Redo')).toBeDisabled();
 
     undoMock.mockResolvedValueOnce(viewWithoutReset({ canRedo: true }));
-    fireEvent.click(undoButton);
-    await waitFor(() => expect(redoButton).toBeEnabled());
+    fireEvent.click(menuItem('Undo'));
+    await waitFor(() => expect(menuItem('Redo')).toBeEnabled());
     expect(screen.queryByRole('treeitem', { name: 'Reset' })).toBeNull();
-    expect(undoButton).toBeDisabled();
+    expect(menuItem('Undo')).toBeDisabled();
 
     redoMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
-    fireEvent.click(redoButton);
+    fireEvent.click(menuItem('Redo'));
     expect(await screen.findByRole('treeitem', { name: 'Reset' })).toBeInTheDocument();
   });
 
@@ -2052,7 +2173,7 @@ describe('App', () => {
     fireEvent.keyDown(window, { key: 'z', metaKey: true, shiftKey: true });
     expect(undoMock).not.toHaveBeenCalled();
     expect(redoMock).not.toHaveBeenCalled();
-    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Undo' })).toBeDisabled();
+    expect(menuItem('Undo')).toBeDisabled();
   });
 
   it('shows the reference graph of the selected node in the Graph tab', async () => {
@@ -2161,17 +2282,17 @@ describe('App', () => {
   describe('saving', () => {
     it('enables Save only when there are unsaved changes', async () => {
       renderInEnglish(<App />);
-      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Save As…' })).toBeDisabled();
+      expect(menuItem('Save')).toBeDisabled();
+      expect(menuItem('Save As…')).toBeDisabled();
 
       await openFile();
       expect(screen.getByTestId('file-name')).toHaveTextContent('model.xml');
-      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Save As…' })).toBeEnabled();
+      expect(menuItem('Save')).toBeDisabled();
+      expect(menuItem('Save As…')).toBeEnabled();
       expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
 
       await openAndEdit();
-      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      expect(menuItem('Save')).toBeEnabled();
     });
 
     it('saves to the opened file and clears the unsaved indicator', async () => {
@@ -2179,7 +2300,7 @@ describe('App', () => {
       await openAndEdit();
 
       saveMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(menuItem('Save'));
 
       await waitFor(() =>
         expect(screen.getByTestId('status-text')).toHaveTextContent('Saved model.xml'),
@@ -2187,8 +2308,8 @@ describe('App', () => {
       expect(saveMock).toHaveBeenCalledTimes(1);
       expect(confirmMock).not.toHaveBeenCalled();
       expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
+      expect(menuItem('Save')).toBeDisabled();
+      expect(menuItem('Undo')).toBeEnabled();
     });
 
     it('keeps unapplied form input when saving', async () => {
@@ -2199,7 +2320,7 @@ describe('App', () => {
       });
 
       saveMock.mockResolvedValueOnce(sampleView);
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(menuItem('Save'));
 
       await waitFor(() => expect(screen.getByTestId('status-text')).toHaveTextContent('Saved'));
       expect(screen.getByLabelText('Description')).toHaveValue('draft');
@@ -2211,7 +2332,7 @@ describe('App', () => {
 
       pickSaveMock.mockResolvedValueOnce('/models/copy.xml');
       saveAsMock.mockResolvedValueOnce(sampleView);
-      fireEvent.click(screen.getByRole('button', { name: 'Save As…' }));
+      fireEvent.click(menuItem('Save As…'));
 
       await waitFor(() =>
         expect(screen.getByTestId('status-text')).toHaveTextContent('Saved copy.xml'),
@@ -2221,7 +2342,7 @@ describe('App', () => {
       expect(screen.getByTestId('file-name')).toHaveTextContent('copy.xml');
 
       await openAndEditAgain();
-      fireEvent.click(screen.getByRole('button', { name: 'Save As…' }));
+      fireEvent.click(menuItem('Save As…'));
       await waitFor(() => expect(pickSaveMock).toHaveBeenLastCalledWith('/models/copy.xml'));
     });
 
@@ -2230,7 +2351,7 @@ describe('App', () => {
       await openFile();
 
       pickSaveMock.mockResolvedValueOnce(null);
-      fireEvent.click(screen.getByRole('button', { name: 'Save As…' }));
+      fireEvent.click(menuItem('Save As…'));
 
       await waitFor(() => expect(pickSaveMock).toHaveBeenCalled());
       expect(saveAsMock).not.toHaveBeenCalled();
@@ -2242,7 +2363,7 @@ describe('App', () => {
       await openAndEdit({ ...sampleView, droppedContent: ['Extensions'] });
 
       confirmMock.mockResolvedValueOnce(false);
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(menuItem('Save'));
       await waitFor(() =>
         expect(confirmMock).toHaveBeenCalledWith(messages.en.dataLossDialog(['Extensions'])),
       );
@@ -2251,7 +2372,7 @@ describe('App', () => {
 
       confirmMock.mockResolvedValueOnce(true);
       saveMock.mockResolvedValueOnce(sampleView);
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(menuItem('Save'));
       await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
     });
 
@@ -2260,7 +2381,7 @@ describe('App', () => {
       await openAndEdit();
 
       saveMock.mockRejectedValueOnce('Failed to write /models/model.xml: Permission denied');
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(menuItem('Save'));
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'Failed to write /models/model.xml: Permission denied',
@@ -2293,7 +2414,7 @@ describe('App', () => {
       await openAndEdit();
 
       confirmMock.mockResolvedValueOnce(false);
-      fireEvent.click(screen.getByRole('button', { name: 'Open NodeSet…' }));
+      fireEvent.click(menuItem('Open NodeSet…'));
       await waitFor(() =>
         expect(confirmMock).toHaveBeenCalledWith(messages.en.discardDialog('model.xml')),
       );
@@ -2364,8 +2485,8 @@ describe('App', () => {
 
     it('shows the UI and the menu bar in Japanese by default', async () => {
       renderApp();
-      expect(screen.getByRole('button', { name: 'NodeSet を開く…' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '保存' })).toBeDisabled();
+      expect(menuItem('NodeSet を開く…')).toBeInTheDocument();
+      expect(menuItem('保存')).toBeDisabled();
       expect(screen.getByTestId('status-text')).toHaveTextContent('準備完了');
       expect(screen.getByText('NodeSet2.xml ファイルを開いてください')).toBeInTheDocument();
       expect(screen.getByRole('combobox', { name: '言語' })).toHaveValue('ja');
@@ -2378,7 +2499,7 @@ describe('App', () => {
         target: { value: 'en' },
       });
 
-      expect(screen.getByRole('button', { name: 'Open NodeSet…' })).toBeInTheDocument();
+      expect(menuItem('Open NodeSet…')).toBeInTheDocument();
       expect(screen.getByRole('combobox', { name: 'Language' })).toHaveValue('en');
       expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('en');
       await waitFor(() => expect(menuLanguageMock).toHaveBeenLastCalledWith('en'));
@@ -2414,7 +2535,7 @@ describe('App', () => {
           ],
         },
       });
-      fireEvent.click(screen.getByRole('button', { name: 'NodeSet を開く…' }));
+      fireEvent.click(menuItem('NodeSet を開く…'));
       await screen.findByRole('tree', { name: 'ノード' });
 
       expect(screen.getByTestId('status-text')).toHaveTextContent(

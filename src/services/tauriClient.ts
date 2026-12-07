@@ -16,9 +16,29 @@ import type {
   SampleNodeSet,
 } from '../types/nodeset';
 
-/** Frontend が処理するメニュー項目（Rust 側 `menu::frontend_action`） */
-export type MenuAction = 'help' | 'openSample';
-const MENU_ACTIONS: readonly string[] = ['help', 'openSample'] satisfies MenuAction[];
+/** Frontend が処理するメニュー項目の操作（Rust 側 `menu::ACTIONS`） */
+export const MENU_ACTIONS = [
+  'new',
+  'open',
+  'save',
+  'saveAs',
+  'importNodes',
+  'exportNodes',
+  'addFromCsv',
+  'compare',
+  'undo',
+  'redo',
+  'copyNodes',
+  'pasteNodes',
+  'duplicate',
+  'remove',
+  'search',
+  'modelInfo',
+  'referenceNodeSets',
+  'help',
+  'openSample',
+] as const;
+export type MenuAction = (typeof MENU_ACTIONS)[number];
 
 export async function getAppVersion(): Promise<string> {
   return invoke<string>('get_app_version');
@@ -188,10 +208,15 @@ export async function openSampleNodeSet(): Promise<SampleNodeSet> {
 /** ヘルプなど、Frontend が処理するメニュー項目が選ばれるのを監視する。戻り値は監視を解除する関数 */
 export async function onMenuAction(handler: (action: MenuAction) => void): Promise<() => void> {
   return listen<string>('menu-action', ({ payload }) => {
-    if (MENU_ACTIONS.includes(payload)) {
+    if ((MENU_ACTIONS as readonly string[]).includes(payload)) {
       handler(payload as MenuAction);
     }
   });
+}
+
+/** メニューバーの項目のうち、今使えるものを知らせる */
+export async function setMenuState(enabled: Partial<Record<MenuAction, boolean>>): Promise<void> {
+  await invoke('set_menu_state', { enabled });
 }
 
 /** メニューバーの表示言語を切り替える */

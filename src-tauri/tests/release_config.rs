@@ -21,3 +21,18 @@ fn versions_match_across_the_manifests() {
     assert_eq!(json("tauri.conf.json")["version"], version);
     assert_eq!(json("../package.json")["version"], version);
 }
+
+#[test]
+fn declares_the_languages_for_the_menus_macos_adds() {
+    // macOS が足すメニュー項目（ウインドウメニューの「タイル」など）は、
+    // アプリが対応を宣言した言語でしか表示されない
+    let path = format!("{}/Info.plist", env!("CARGO_MANIFEST_DIR"));
+    let plist = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let compact: String = plist.split_whitespace().collect();
+    assert!(
+        compact.contains(
+            "<key>CFBundleLocalizations</key><array><string>en</string><string>ja</string></array>"
+        ),
+        "{plist}"
+    );
+}

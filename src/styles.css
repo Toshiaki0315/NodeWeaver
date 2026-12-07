@@ -29,20 +29,92 @@ button {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
-  padding: 8px 16px;
+  /* メニュー名の左の余白（ボタン内の余白）と合わせて、左端をツリーとそろえる */
+  padding: 8px 16px 8px 6px;
   border-bottom: 1px solid #d9e2ec;
   background: #ffffff;
-}
-
-.toolbar h1 {
-  margin: 0 8px 0 0;
-  font-size: 16px;
 }
 
 /* ボタンは折り返さずに並べ、入りきらなければ次の行へ送る */
 .toolbar > * {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+/* ウインドウ内のメニューバー（macOS のメニューバーと同じ構成） */
+.menu-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.menu-bar-menu {
+  position: relative;
+}
+
+.menu-bar-title {
+  padding: 3px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #243b53;
+  cursor: default;
+}
+
+.menu-bar-title:hover,
+.menu-bar-title[aria-expanded='true'] {
+  background: #e4ebf3;
+}
+
+.menu-bar-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  padding: 5px;
+  border: 1px solid #c8d3df;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(16, 42, 67, 0.18);
+}
+
+.menu-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #102a43;
+  text-align: left;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.menu-item:hover:not(:disabled),
+.menu-item:focus-visible {
+  outline: none;
+  background: #2f6fdf;
+  color: #ffffff;
+}
+
+.menu-item:disabled {
+  color: #9fb3c8;
+}
+
+.menu-shortcut {
+  color: inherit;
+  opacity: 0.6;
+}
+
+.menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: #d9e2ec;
 }
 
 /* ファイル名は残りの幅を使い、長ければ末尾を省略する（狭すぎれば次の行へ送る） */
@@ -440,9 +512,6 @@ button {
   color: #0e7c3a;
 }
 
-.toolbar button:disabled {
-  opacity: 0.4;
-}
 
 .node-actions {
   display: grid;

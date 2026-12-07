@@ -499,6 +499,15 @@ pub fn set_menu_language(app: AppHandle, language: Language) -> Result<(), Comma
     menu::apply(&app, language).map_err(|err| CommandError::Menu(err.to_string()))
 }
 
+/// メニューの項目のうち、今使えるもの（操作の名前 → 使えるか）を反映する
+#[tauri::command]
+pub fn set_menu_state(
+    app: AppHandle,
+    enabled: std::collections::HashMap<String, bool>,
+) -> Result<(), CommandError> {
+    menu::set_enabled(&app, &enabled).map_err(|err| CommandError::Menu(err.to_string()))
+}
+
 /// 前回読み込んでいた参照用 NodeSet を読み込み直す
 #[tauri::command(async)]
 pub fn restore_reference_nodesets(state: State<'_, AppState>) -> RestoreReport {

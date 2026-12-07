@@ -13,6 +13,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::AppState::default())
+        .manage(menu::MenuState::default())
         .menu(|app| menu::build(app, menu::Language::default()))
         .on_menu_event(menu::handle_event)
         .setup(|app| {
@@ -34,6 +35,7 @@ pub fn run() {
             commands::save_nodeset,
             commands::save_nodeset_as,
             commands::set_menu_language,
+            commands::set_menu_state,
             commands::get_reference_graph,
             commands::restore_reference_nodesets,
             commands::load_reference_nodeset,

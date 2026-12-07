@@ -14,7 +14,10 @@ use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
 use tauri::{App, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 fn app() -> App<MockRuntime> {
-    mock_builder().build(mock_context(noop_assets())).unwrap()
+    mock_builder()
+        .manage(menu::MenuState::default())
+        .build(mock_context(noop_assets()))
+        .unwrap()
 }
 
 fn text(item: &MenuItemKind<MockRuntime>) -> String {
@@ -55,16 +58,65 @@ fn builds_the_standard_menus_in_the_chosen_language() {
     let menu = menu::build(app.handle(), Language::En).unwrap();
     assert_eq!(
         titles(&menu),
-        [name.as_str(), "File", "Edit", "View", "Window", "Help"]
+        [
+            name.as_str(),
+            "File",
+            "Edit",
+            "Model",
+            "View",
+            "Window",
+            "Help"
+        ]
     );
     let menus = submenus(&menu);
-    assert_eq!(menus[4].id(), WINDOW_SUBMENU_ID);
-    assert_eq!(menus[5].id(), HELP_SUBMENU_ID);
+    assert_eq!(menus[5].id(), WINDOW_SUBMENU_ID);
+    assert_eq!(menus[6].id(), HELP_SUBMENU_ID);
+    assert_eq!(
+        texts(&menus[1]),
+        [
+            "New…",
+            "Open NodeSet…",
+            "",
+            "Save",
+            "Save As…",
+            "",
+            "Import nodes…",
+            "Export…",
+            "Add from CSV…",
+            "",
+            "Compare…",
+            "",
+            "Close Window"
+        ]
+    );
+    // 文字の編集は標準の項目のまま残し、その後にノードの操作を並べる
     assert_eq!(
         texts(&menus[2]),
-        ["Undo", "Redo", "", "Cut", "Copy", "Paste", "Select All"]
+        [
+            "Undo",
+            "Redo",
+            "",
+            "Cut",
+            "Copy",
+            "Paste",
+            "Select All",
+            "",
+            "Copy Nodes",
+            "Paste Nodes",
+            "Duplicate Nodes",
+            "Delete Nodes",
+            "",
+            "Find Nodes"
+        ]
     );
-    assert_eq!(texts(&menus[1]), ["Close Window"]);
+    assert!(menus[2].items().unwrap()[4]
+        .as_predefined_menuitem()
+        .is_some());
+    assert_eq!(texts(&menus[3]), ["Model info…", "Reference NodeSets…"]);
+    assert_eq!(
+        texts(&menus[6]),
+        [format!("{name} Help"), "Open Sample NodeSet".to_string()]
+    );
 
     let menu = menu::build(app.handle(), Language::Ja).unwrap();
     assert_eq!(
@@ -73,12 +125,13 @@ fn builds_the_standard_menus_in_the_chosen_language() {
             name.as_str(),
             "ファイル",
             "編集",
+            "モデル",
             "表示",
             "ウインドウ",
             "ヘルプ"
         ]
     );
-    assert_eq!(texts(&submenus(&menu)[3]), ["フルスクリーンにする"]);
+    assert_eq!(texts(&submenus(&menu)[4]), ["フルスクリーンにする"]);
 }
 
 fn quit_is_our_own_item_with_the_standard_shortcut() {
@@ -106,6 +159,40 @@ fn apply_replaces_the_app_menu() {
     assert_eq!(titles(&app.menu().unwrap())[1], "File");
     menu::apply(app.handle(), Language::Ja).unwrap();
     assert_eq!(titles(&app.menu().unwrap())[1], "ファイル");
+}
+
+/// 項目の ID から、そのメニュー項目を探す
+fn find_item(menu: &Menu<MockRuntime>, action: &str) -> tauri::menu::MenuItem<MockRuntime> {
+    let id = menu::action_id(action);
+    submenus(menu)
+        .iter()
+        .flat_map(|submenu| submenu.items().unwrap())
+        .find_map(|item| item.as_menuitem().filter(|i| i.id() == id).cloned())
+        .unwrap_or_else(|| panic!("{action} is not in the menu"))
+}
+
+/// Frontend から知らされた使える操作をメニューに反映し、言語を切り替えても引き継ぐ
+fn greys_out_items_that_cannot_be_used() {
+    let app = app();
+    menu::apply(app.handle(), Language::En).unwrap();
+    let menu = app.menu().unwrap();
+    assert!(find_item(&menu, "save").is_enabled().unwrap());
+    menu::set_enabled(
+        app.handle(),
+        &[("save".to_string(), false), ("undo".to_string(), false)]
+            .into_iter()
+            .collect(),
+    )
+    .unwrap();
+    assert!(!find_item(&menu, "save").is_enabled().unwrap());
+    assert!(!find_item(&menu, "undo").is_enabled().unwrap());
+    assert!(find_item(&menu, "open").is_enabled().unwrap());
+
+    menu::apply(app.handle(), Language::Ja).unwrap();
+    let menu = app.menu().unwrap();
+    assert_eq!(find_item(&menu, "save").text().unwrap(), "保存");
+    assert!(!find_item(&menu, "save").is_enabled().unwrap());
+    assert!(find_item(&menu, "redo").is_enabled().unwrap());
 }
 
 /// 「終了」は各ウィンドウに閉じる要求を送り、最後のウィンドウが閉じるとアプリが終了する
@@ -151,7 +238,7 @@ fn quit_asks_every_window_to_close() {
 }
 
 fn main() {
-    let tests: [(&str, fn()); 4] = [
+    let tests: [(&str, fn()); 5] = [
         (
             "builds_the_standard_menus_in_the_chosen_language",
             builds_the_standard_menus_in_the_chosen_language,
@@ -161,6 +248,10 @@ fn main() {
             quit_is_our_own_item_with_the_standard_shortcut,
         ),
         ("apply_replaces_the_app_menu", apply_replaces_the_app_menu),
+        (
+            "greys_out_items_that_cannot_be_used",
+            greys_out_items_that_cannot_be_used,
+        ),
         (
             "quit_asks_every_window_to_close",
             quit_asks_every_window_to_close,

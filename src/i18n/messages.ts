@@ -1,5 +1,6 @@
 import type { CsvProblem, DiffKind, Reference, ValidationIssue } from '../types/nodeset';
 import type { CommandError } from '../types/errors';
+import type { MenuAction } from '../services/tauriClient';
 
 /** UI の表示言語 */
 export type Language = 'ja' | 'en';
@@ -35,13 +36,6 @@ const untranslatedIssue = (issue: never) => (issue as ValidationIssue).message;
  */
 const en = {
   language: 'Language',
-  openNodeSet: 'Open NodeSet…',
-  save: 'Save',
-  saveAs: 'Save As…',
-  undo: 'Undo',
-  redo: 'Redo',
-  copy: 'Copy',
-  paste: 'Paste',
   copyTitle: 'Copy the selected nodes with their children (⌘C)',
   pasteUnder: (label: string) => `Paste under ${label} (⌘V)`,
   pasteAtTopLevel: 'Paste at the top level (⌘V)',
@@ -126,7 +120,6 @@ const en = {
     'Numbers go up from the first NodeId, parents before their children. Numbers that other nodes use are skipped.',
   renumber: 'Renumber',
   addReference: 'Add reference',
-  newNodeSet: 'New…',
   newNodeSetTitle: 'New NodeSet',
   namespaceUri: 'Namespace URI',
   create: 'Create',
@@ -307,7 +300,6 @@ const en = {
   removeField: (n: number) => `Remove field ${n}`,
   moveFieldUp: (n: number) => `Move field ${n} up`,
   moveFieldDown: (n: number) => `Move field ${n} down`,
-  modelInfo: 'Model info…',
   modelInfoTitle: 'Model info',
   namespaces: 'Namespaces',
   noNamespaces: 'No namespaces',
@@ -323,7 +315,6 @@ const en = {
   noRequiredModels: 'No required models',
   addRequiredModel: 'Add required model',
   removeRequiredModel: (n: number) => `Remove required model ${n}`,
-  referenceNodeSets: 'Reference NodeSets…',
   referenceNodeSetsTitle: 'Reference NodeSets',
   referenceNodeSetsHelp:
     'Types of these NodeSets can be chosen as DataTypes and reference targets. They are not edited or saved.',
@@ -350,7 +341,6 @@ const en = {
     `Reloaded ${count} reference NodeSet${count === 1 ? '' : 's'}`,
   referencesNotRestored: (reasons: string) =>
     `Could not reload these reference NodeSets, so they will no longer be loaded: ${reasons}`,
-  exportNodes: 'Export…',
   exportNodesTitle: 'Export nodes',
   exportNodesHelp: 'Write the nodes as a table to open in a spreadsheet or paste into a document.',
   exportScope: 'Nodes',
@@ -359,7 +349,6 @@ const en = {
   exportFormat: 'Format',
   exportButton: 'Export…',
   exported: (fileName: string) => `Exported to ${fileName}`,
-  addFromCsv: 'Add from CSV…',
   csvNodesTitle: 'Add nodes from CSV',
   csvNodesHelp:
     'Each row of the CSV makes one node. Use the columns of an exported table: NodeClass and BrowseName are required; NodeId, DisplayName, Parent, ReferenceType, TypeDefinition, DataType and Description are optional.',
@@ -375,7 +364,6 @@ const en = {
   chooseAnotherFile: 'Choose another file…',
   csvNodesAdded: (count: number, fileName: string) =>
     `Added ${count} node${count === 1 ? '' : 's'} from ${fileName}`,
-  compareNodeSet: 'Compare…',
   comparisonTitle: (name: string) => `Differences from ${name}`,
   comparisonSummary: (added: number, removed: number, changed: number) =>
     `${added} added, ${removed} removed, ${changed} changed`,
@@ -417,7 +405,6 @@ const en = {
     }
   },
   notSavedYet: 'Not saved yet',
-  importNodes: 'Import nodes…',
   importNodesTitle: 'Import nodes',
   importNodesHelp:
     'Choose nodes of another NodeSet. They are copied with their children and get new NodeIds in this NodeSet.',
@@ -433,6 +420,30 @@ const en = {
   close: 'Close',
   help: 'Help',
   openSample: 'Open sample NodeSet',
+  menuBar: 'Menu bar',
+  menuTitles: { file: 'File', edit: 'Edit', model: 'Model', help: 'Help' },
+  /** メニューの項目（macOS のメニューバーと同じ表記。Rust 側 `menu::action_label`） */
+  menuItems: {
+    new: 'New…',
+    open: 'Open NodeSet…',
+    save: 'Save',
+    saveAs: 'Save As…',
+    importNodes: 'Import nodes…',
+    exportNodes: 'Export…',
+    addFromCsv: 'Add from CSV…',
+    compare: 'Compare…',
+    undo: 'Undo',
+    redo: 'Redo',
+    copyNodes: 'Copy Nodes',
+    pasteNodes: 'Paste Nodes',
+    duplicate: 'Duplicate Nodes',
+    remove: 'Delete Nodes',
+    search: 'Find Nodes',
+    modelInfo: 'Model info…',
+    referenceNodeSets: 'Reference NodeSets…',
+    help: 'NodeWeaver Help',
+    openSample: 'Open Sample NodeSet',
+  } satisfies Record<MenuAction, string>,
   sampleOpened: (fileName: string) => `Opened the sample ${fileName}. Choose where to save it`,
   helpTitle: 'NodeWeaver Help',
   helpIntro:
@@ -441,7 +452,7 @@ const en = {
     {
       heading: 'Getting started',
       items: [
-        'Open a NodeSet2.xml with “Open NodeSet…”, or create an empty NodeSet for a namespace URI with “New…”.',
+        'The menus at the top of the window and in the Mac menu bar hold the same commands. In the File menu, open a NodeSet2.xml with “Open NodeSet…”, or create an empty NodeSet for a namespace URI with “New…”.',
         'Help ▸ Open Sample NodeSet opens a small boiler plant model. Saving it asks where to save it.',
         '“Save” (⌘S) writes your changes back; “Save As…” (⇧⌘S) writes them to another file.',
       ],
@@ -477,11 +488,11 @@ const en = {
     {
       heading: 'Types and other NodeSets',
       items: [
-        '“Reference NodeSets…” loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app.',
-        '“Import nodes…” copies nodes with their children from another NodeSet.',
+        '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app.',
+        'In the File menu, “Import nodes…” copies nodes with their children from another NodeSet.',
         '“Export…” writes a table of the nodes as CSV or Markdown, and “Add from CSV…” creates nodes from the rows of a CSV file.',
         '“Compare…” lists the differences between the open NodeSet and another file.',
-        '“Model info…” edits the namespace URIs and the model table.',
+        '“Model info…” in the Model menu edits the namespace URIs and the model table.',
       ],
     },
     {
@@ -545,13 +556,6 @@ export type Messages = typeof en;
 
 const ja: Messages = {
   language: '言語',
-  openNodeSet: 'NodeSet を開く…',
-  save: '保存',
-  saveAs: '別名で保存…',
-  undo: '取り消す',
-  redo: 'やり直す',
-  copy: 'コピー',
-  paste: '貼り付け',
   copyTitle: '選んだノードを子孫ごとコピー（⌘C）',
   pasteUnder: (label) => `${label} の下に貼り付け（⌘V）`,
   pasteAtTopLevel: '最上位に貼り付け（⌘V）',
@@ -636,7 +640,6 @@ const ja: Messages = {
     '最初の NodeId から、親・子の順に番号を振ります。ほかのノードが使っている番号は飛ばします。',
   renumber: '振り直す',
   addReference: '参照を追加',
-  newNodeSet: '新規作成…',
   newNodeSetTitle: '新しい NodeSet',
   namespaceUri: '名前空間 URI',
   create: '作成',
@@ -816,7 +819,6 @@ const ja: Messages = {
   removeField: (n) => `フィールド ${n} を削除`,
   moveFieldUp: (n) => `フィールド ${n} を上へ移動`,
   moveFieldDown: (n) => `フィールド ${n} を下へ移動`,
-  modelInfo: 'モデル情報…',
   modelInfoTitle: 'モデル情報',
   namespaces: '名前空間',
   noNamespaces: '名前空間はありません',
@@ -832,7 +834,6 @@ const ja: Messages = {
   noRequiredModels: '依存するモデルはありません',
   addRequiredModel: '依存するモデルを追加',
   removeRequiredModel: (n) => `依存するモデル ${n} を削除`,
-  referenceNodeSets: '参照 NodeSet…',
   referenceNodeSetsTitle: '参照 NodeSet',
   referenceNodeSetsHelp:
     'ここで読み込んだ NodeSet の型を DataType や参照先として選べます。読み込んだ NodeSet は編集・保存しません。',
@@ -855,7 +856,6 @@ const ja: Messages = {
   referencesRestored: (count) => `参照用 NodeSet を ${count} 件読み込み直しました`,
   referencesNotRestored: (reasons) =>
     `次の参照用 NodeSet を読み込み直せなかったため、今後は読み込みません: ${reasons}`,
-  exportNodes: '書き出し…',
   exportNodesTitle: 'ノードの書き出し',
   exportNodesHelp:
     'ノードの一覧を表として書き出します。表計算ソフトで開いたり、文書に貼り付けたりできます。',
@@ -865,7 +865,6 @@ const ja: Messages = {
   exportFormat: '形式',
   exportButton: '書き出す…',
   exported: (fileName) => `${fileName} に書き出しました`,
-  addFromCsv: 'CSV から追加…',
   csvNodesTitle: 'CSV からノードを追加',
   csvNodesHelp:
     'CSV の 1 行から 1 つのノードを作ります。書き出した表と同じ列を使います（NodeClass と BrowseName は必須、NodeId・DisplayName・Parent・ReferenceType・TypeDefinition・DataType・Description は省略できます）。',
@@ -878,7 +877,6 @@ const ja: Messages = {
   addCsvNodes: (count) => `${count} 件追加`,
   chooseAnotherFile: '別のファイルを選ぶ…',
   csvNodesAdded: (count, fileName) => `${fileName} から ${count} 件のノードを追加しました`,
-  compareNodeSet: '比較…',
   comparisonTitle: (name) => `${name} との違い`,
   comparisonSummary: (added, removed, changed) => `追加 ${added}・削除 ${removed}・変更 ${changed}`,
   comparisonHelp:
@@ -921,7 +919,6 @@ const ja: Messages = {
     }
   },
   notSavedYet: '未保存',
-  importNodes: '取り込み…',
   importNodesTitle: 'ノードの取り込み',
   importNodesHelp:
     '別の NodeSet のノードを選ぶと、子孫ごと写し、この NodeSet の新しい NodeId を割り当てます。',
@@ -934,6 +931,29 @@ const ja: Messages = {
   close: '閉じる',
   help: 'ヘルプ',
   openSample: 'サンプル NodeSet を開く',
+  menuBar: 'メニューバー',
+  menuTitles: { file: 'ファイル', edit: '編集', model: 'モデル', help: 'ヘルプ' },
+  menuItems: {
+    new: '新規作成…',
+    open: 'NodeSet を開く…',
+    save: '保存',
+    saveAs: '別名で保存…',
+    importNodes: '取り込み…',
+    exportNodes: '書き出し…',
+    addFromCsv: 'CSV から追加…',
+    compare: '比較…',
+    undo: '取り消す',
+    redo: 'やり直す',
+    copyNodes: 'ノードをコピー',
+    pasteNodes: 'ノードを貼り付け',
+    duplicate: 'ノードを複製',
+    remove: 'ノードを削除',
+    search: 'ノードを検索',
+    modelInfo: 'モデル情報…',
+    referenceNodeSets: '参照 NodeSet…',
+    help: 'NodeWeaver ヘルプ',
+    openSample: 'サンプル NodeSet を開く',
+  },
   sampleOpened: (fileName) =>
     `サンプル ${fileName} を開きました。保存するときは保存先を選んでください`,
   helpTitle: 'NodeWeaver ヘルプ',
@@ -943,7 +963,7 @@ const ja: Messages = {
     {
       heading: 'はじめに',
       items: [
-        '「NodeSet を開く…」で NodeSet2.xml を開くか、「新規作成…」で名前空間 URI を決めて空の NodeSet を作ります。',
+        'ウインドウ上部のメニューと Mac のメニューバーには同じ操作があります。「ファイル」メニューの「NodeSet を開く…」で NodeSet2.xml を開くか、「新規作成…」で名前空間 URI を決めて空の NodeSet を作ります。',
         'ヘルプメニューの「サンプル NodeSet を開く」で、小さなボイラープラントのモデルを開けます。保存するときは保存先を選びます。',
         '「保存」（⌘S）で変更を書き戻し、「別名で保存…」（⇧⌘S）で別のファイルに書き出します。',
       ],
@@ -979,11 +999,11 @@ const ja: Messages = {
     {
       heading: '型とほかの NodeSet',
       items: [
-        '「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。',
-        '「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
+        '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。',
+        '「ファイル」メニューの「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
         '「書き出し…」でノードの一覧を CSV・Markdown の表に書き出し、「CSV から追加…」で CSV の行からノードをまとめて作ります。',
         '「比較…」で、開いている NodeSet と別のファイルの違いを一覧します。',
-        '「モデル情報…」で、名前空間 URI とモデル表を編集します。',
+        '「モデル」メニューの「モデル情報…」で、名前空間 URI とモデル表を編集します。',
       ],
     },
     {
