@@ -1,6 +1,6 @@
 [package]
 name = "nodeweaver"
-version = "0.2.0"
+version = "0.3.0"
 description = "OPC UA Information Model Editor"
 authors = ["Toshiaki0315"]
 edition = "2021"

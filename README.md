@@ -18,6 +18,7 @@ NodeWeaver はアドホック証明書で署名しており、Apple の公証を
 ## 使い方
 - 操作ガイドは「ヘルプ」→「NodeWeaver ヘルプ」で開く。各部の使い方とキーボードショートカットの一覧がある。
 - 「ヘルプ」→「サンプル NodeSet を開く」で、ボイラー設備のサンプル（型・列挙型・Structure・インスタンスを含む）を開いて操作を試せる。
+- OPC Foundation のツールと組み合わせて使える: UA Cloud Library の NodeSet の検索・読み込み（「モデル」→「UA Cloud Library で探す…」）、UA-ModelCompiler の ModelDesign XML の読み込み（「ファイル」→「ModelDesign を開く…」）と書き出し、NodeId 一覧 CSV の書き出し・割り当て。
 
 ## 技術スタック
 - **Tauri v2** (Rust + TypeScript / React / Vite)
@@ -76,8 +77,8 @@ PR と main への push では、GitHub Actions（`.github/workflows/ci.yml`）�
 3. main の最新のコミットにタグを付けて push する。
    ```bash
    git switch main && git pull --ff-only
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag v0.3.0
+   git push origin v0.3.0
    ```
 4. Release ワークフローは次のように進む。
    - タグとアプリのバージョンが一致することを確かめる。
