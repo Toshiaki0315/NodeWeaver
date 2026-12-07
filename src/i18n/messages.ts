@@ -248,6 +248,8 @@ const en = {
         return `The XML is malformed: ${error.detail}`;
       case 'unexpectedRoot':
         return `This is not a NodeSet2.xml file (the root element is ${error.element}, not UANodeSet)`;
+      case 'notModelDesign':
+        return `This is not a ModelDesign file (the root element is ${error.element}, not ModelDesign)`;
       case 'missingAttribute':
         return `<${error.element}> is missing the required attribute ${error.attribute}`;
       case 'invalidAttribute':
@@ -433,7 +435,7 @@ const en = {
     `Could not reload these reference NodeSets, so they will no longer be loaded: ${reasons}`,
   exportNodesTitle: 'Export nodes',
   exportNodesHelp:
-    'Write the nodes as a table to open in a spreadsheet or paste into a document. NodeSet2 XML also writes the nodes they depend on (types, supertypes, DataTypes and ReferenceTypes), so the file can be opened on its own. XML Schema and JSON Schema describe the DataTypes (structures, unions, enumerations and OptionSets) of the chosen nodes in the OPC UA XML and JSON encodings.',
+    'Write the nodes as a table to open in a spreadsheet or paste into a document. NodeSet2 XML also writes the nodes they depend on (types, supertypes, DataTypes and ReferenceTypes), so the file can be opened on its own. XML Schema and JSON Schema describe the DataTypes (structures, unions, enumerations and OptionSets) of the chosen nodes in the OPC UA XML and JSON encodings. ModelDesign XML is the input of UA-ModelCompiler.',
   exportScope: 'Nodes',
   exportSelected: (count: number) => `Selected nodes and their descendants (${count})`,
   exportAll: 'All nodes',
@@ -543,6 +545,7 @@ const en = {
     importNodes: 'Import nodes…',
     exportNodes: 'Export…',
     addFromCsv: 'Add from CSV…',
+    openModelDesign: 'Open ModelDesign…',
     compare: 'Compare…',
     undo: 'Undo',
     redo: 'Redo',
@@ -563,6 +566,10 @@ const en = {
   } satisfies Record<MenuAction, string>,
   menuOpenRecent: 'Open Recent',
   sampleOpened: (fileName: string) => `Opened the sample ${fileName}. Choose where to save it`,
+  modelDesignOpened: (fileName: string, source: string, unresolved: string[]) =>
+    unresolved.length === 0
+      ? `Made ${fileName} from ${source}. Choose where to save it`
+      : `Made ${fileName} from ${source}. ${unresolved.length} names could not be resolved: ${unresolved.join(', ')}`,
   helpTitle: 'NodeWeaver Help',
   helpIntro:
     'NodeWeaver designs and edits OPC UA information models (NodeSet2.xml). To try it out, open the sample NodeSet.',
@@ -611,7 +618,8 @@ const en = {
         '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app. “Search UA Cloud Library…” finds NodeSets published by the OPC Foundation and loads them as reference NodeSets or imports nodes from them, using your API key of the UA Cloud Library. “Validation settings…” chooses which checks run and whether their problems are errors or warnings.',
         'The “Type hierarchy” tab above the tree shows the types of the NodeSet under their supertypes. The details of a type list the members it inherits from its supertypes and Interfaces, and which type each comes from.',
         'In the File menu, “Import nodes…” copies nodes with their children from another NodeSet.',
-        '“Export…” writes a table of the nodes as CSV or Markdown, the chosen nodes with the nodes they depend on as a new NodeSet2 XML, or their DataTypes as an XML Schema or a JSON Schema, optionally leaving out Draft or Deprecated nodes, and “Add from CSV…” creates nodes from the rows of a CSV file, including ObjectTypes with their Properties, Variables and Methods.',
+        '“Export…” writes a table of the nodes as CSV or Markdown, the chosen nodes with the nodes they depend on as a new NodeSet2 XML, their DataTypes as an XML Schema or a JSON Schema, or the nodes as a UA-ModelCompiler ModelDesign XML, optionally leaving out Draft or Deprecated nodes, and “Add from CSV…” creates nodes from the rows of a CSV file, including ObjectTypes with their Properties, Variables and Methods.',
+        '“Open ModelDesign…” makes a new NodeSet from a UA-ModelCompiler ModelDesign XML file. Instances get the Mandatory children of their types, and the status bar lists the names that could not be resolved.',
         '“Compare…” lists the differences between the open NodeSet and another file.',
         '“Model info…” in the Model menu edits the namespace URIs and the model table.',
         '“Export NodeId CSV…” writes the numeric NodeIds as a UA-ModelCompiler NodeId CSV file (SymbolicName, Number, NodeClass), and “Assign NodeIds from CSV…” changes NodeIds to match such a file, for example to keep the NodeIds of an earlier release.',
@@ -882,6 +890,8 @@ const ja: Messages = {
         return `XML の形式が正しくありません: ${error.detail}`;
       case 'unexpectedRoot':
         return `NodeSet2.xml ではありません（ルート要素が UANodeSet ではなく ${error.element} です）`;
+      case 'notModelDesign':
+        return `ModelDesign のファイルではありません（ルート要素が ModelDesign ではなく ${error.element} です）`;
       case 'missingAttribute':
         return `<${error.element}> に必須の属性 ${error.attribute} がありません`;
       case 'invalidAttribute':
@@ -1063,7 +1073,7 @@ const ja: Messages = {
     `次の参照用 NodeSet を読み込み直せなかったため、今後は読み込みません: ${reasons}`,
   exportNodesTitle: 'ノードの書き出し',
   exportNodesHelp:
-    'ノードの一覧を表として書き出します。表計算ソフトで開いたり、文書に貼り付けたりできます。NodeSet2 XML では、ノードが依存するノード（型・上位の型・DataType・参照型）も書き出すので、そのファイルだけで開けます。XML Schema・JSON Schema では、選んだノードの DataType（構造体・共用体・列挙型・OptionSet）を、OPC UA の XML・JSON エンコーディングの形で書き出します。',
+    'ノードの一覧を表として書き出します。表計算ソフトで開いたり、文書に貼り付けたりできます。NodeSet2 XML では、ノードが依存するノード（型・上位の型・DataType・参照型）も書き出すので、そのファイルだけで開けます。XML Schema・JSON Schema では、選んだノードの DataType（構造体・共用体・列挙型・OptionSet）を、OPC UA の XML・JSON エンコーディングの形で書き出します。ModelDesign XML は UA-ModelCompiler の入力形式です。',
   exportScope: '書き出すノード',
   exportSelected: (count) => `選んだノードとその子孫（${count} 件）`,
   exportAll: 'すべてのノード',
@@ -1166,6 +1176,7 @@ const ja: Messages = {
     importNodes: '取り込み…',
     exportNodes: '書き出し…',
     addFromCsv: 'CSV から追加…',
+    openModelDesign: 'ModelDesign を開く…',
     compare: '比較…',
     undo: '取り消す',
     redo: 'やり直す',
@@ -1187,6 +1198,10 @@ const ja: Messages = {
   menuOpenRecent: '最近使ったファイルを開く',
   sampleOpened: (fileName) =>
     `サンプル ${fileName} を開きました。保存するときは保存先を選んでください`,
+  modelDesignOpened: (fileName, source, unresolved) =>
+    unresolved.length === 0
+      ? `${source} から ${fileName} を作りました。保存するときは保存先を選んでください`
+      : `${source} から ${fileName} を作りました。解決できなかった名前が ${unresolved.length} 件あります: ${unresolved.join(', ')}`,
   helpTitle: 'NodeWeaver ヘルプ',
   helpIntro:
     'NodeWeaver は OPC UA の情報モデル（NodeSet2.xml）を設計・編集するアプリです。まずはサンプル NodeSet を開いて試してみてください。',
@@ -1235,7 +1250,8 @@ const ja: Messages = {
         '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。「UA Cloud Library で探す…」では、OPC Foundation が公開している NodeSet を、UA Cloud Library の API キーを使って探し、参照用に読み込んだりノードを取り込んだりできます。「検証の設定…」では、実行する検証の項目と、問題をエラー・警告のどちらにするかを選べます。',
         'ツリーの上の「型階層」タブで、NodeSet の型を上位の型の下に並べて表示します。型の詳細には、上位の型や Interface から継承した子ノードと、その継承元を表示します。',
         '「ファイル」メニューの「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
-        '「書き出し…」でノードの一覧を CSV・Markdown の表に、選んだノードと依存するノードを新しい NodeSet2 XML に、その DataType を XML Schema・JSON Schema に書き出し（Draft・Deprecated のノードは除くこともできます）、「CSV から追加…」で CSV の行からノードをまとめて作ります（ObjectType も、その Property・Variable・Method ごと作れます）。',
+        '「書き出し…」でノードの一覧を CSV・Markdown の表に、選んだノードと依存するノードを新しい NodeSet2 XML に、その DataType を XML Schema・JSON Schema に、ノードを UA-ModelCompiler の ModelDesign XML に書き出し（Draft・Deprecated のノードは除くこともできます）、「CSV から追加…」で CSV の行からノードをまとめて作ります（ObjectType も、その Property・Variable・Method ごと作れます）。',
+        '「ModelDesign を開く…」で、UA-ModelCompiler の ModelDesign XML から新しい NodeSet を作ります。インスタンスには型の Mandatory な子を補い、解決できなかった名前はステータスバーに表示します。',
         '「比較…」で、開いている NodeSet と別のファイルの違いを一覧します。',
         '「モデル」メニューの「モデル情報…」で、名前空間 URI とモデル表を編集します。',
         '「NodeId 一覧 CSV を書き出す…」は数値の NodeId を UA-ModelCompiler 形式の CSV（SymbolicName・番号・NodeClass）に書き出し、「NodeId 一覧 CSV に合わせる…」はその CSV に合わせて NodeId を変えます（以前のリリースの NodeId を引き継ぐときなど）。',

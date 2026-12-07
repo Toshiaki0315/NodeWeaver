@@ -100,6 +100,7 @@ describe('MenuBar', () => {
       'Import nodes…',
       'Export…',
       'Add from CSV…',
+      'Open ModelDesign…',
       '-',
       'Compare…',
     ]);

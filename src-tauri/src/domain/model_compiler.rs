@@ -171,7 +171,7 @@ fn class_name(class: super::NodeClass) -> &'static str {
 }
 
 /// 各ノードの、型の継承以外の階層参照の親（ノードの番号）
-fn parents(set: &NodeSet) -> HashMap<usize, usize> {
+pub(super) fn parents(set: &NodeSet) -> HashMap<usize, usize> {
     let index_of: HashMap<&NodeId, usize> = set
         .nodes
         .iter()

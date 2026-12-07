@@ -61,6 +61,7 @@ export type CommandError = { message: string } & (
   | { code: 'cloudNotFound' | 'cloudNoNodeSetXml'; identifier: string }
   | { code: 'cloudStatus'; status: string }
   | { code: 'unexpectedRoot'; element: string }
+  | { code: 'notModelDesign'; element: string }
   | { code: 'missingAttribute'; element: string; attribute: string }
   | {
       code: 'invalidAttribute';

@@ -36,6 +36,7 @@ pub fn run() {
             commands::open_nodeset,
             commands::create_nodeset,
             commands::open_sample_nodeset,
+            commands::open_model_design,
             commands::apply_edit,
             commands::undo,
             commands::redo,

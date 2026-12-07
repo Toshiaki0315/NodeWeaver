@@ -22,6 +22,7 @@ const MENUS: readonly { id: MenuId; items: readonly (MenuAction | typeof RECENT 
       'importNodes',
       'exportNodes',
       'addFromCsv',
+      'openModelDesign',
       null,
       'compare',
     ],

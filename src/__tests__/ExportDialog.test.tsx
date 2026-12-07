@@ -60,6 +60,14 @@ describe('ExportDialog', () => {
     ]);
   });
 
+  it('exports the nodes as a UA-ModelCompiler ModelDesign', () => {
+    const { dialog, onExport } = renderDialog(1);
+    expect(within(dialog).getByText(/ModelDesign XML is the input of UA-ModelCompiler/)).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'ModelDesign XML' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+    expect(onExport).toHaveBeenCalledWith('selected', 'modelDesign', []);
+  });
+
   it('can switch between the selected nodes and all nodes', () => {
     const { dialog, onExport } = renderDialog(1);
     fireEvent.click(within(dialog).getByRole('radio', { name: 'All nodes' }));

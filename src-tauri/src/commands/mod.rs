@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
+use crate::domain::model_design::{from_model_design, nodeset_file_name};
 use crate::domain::{
     build_tree, diff_nodesets, export_node_id_csv, export_nodes, inherited_members, new_nodeset,
     plan_csv_nodes, plan_node_id_assignment, reference_graph, type_hierarchy, unece_units,
@@ -18,6 +19,7 @@ use crate::domain::{
 use crate::menu::{self, Language};
 use crate::reference_store;
 use crate::sample::{SAMPLE_FILE_NAME, SAMPLE_NODESET};
+use crate::xml::model_design::read_model_design;
 use crate::xml::{read_nodeset_with_report, write_nodeset};
 
 pub mod cloud;
@@ -64,6 +66,16 @@ pub struct ImportSource {
     pub name: String,
     pub nodes: Vec<UANode>,
     pub tree: Vec<TreeItem>,
+}
+
+/// ModelDesign から作った NodeSet（保存先はまだ無い）
+#[derive(Debug, Serialize)]
+pub struct ImportedModelDesign {
+    /// 保存するときの既定のファイル名
+    pub name: String,
+    pub view: EditorView,
+    /// 解決できなかった名前
+    pub unresolved: Vec<String>,
 }
 
 /// 開いたサンプルの NodeSet（保存先はまだ無い）
@@ -249,6 +261,23 @@ impl AppState {
         Ok(SampleNodeSet {
             name: SAMPLE_FILE_NAME.to_string(),
             view,
+        })
+    }
+
+    /// ModelDesign XML から NodeSet を作り、保存先の無い新しいドキュメントとして開く。
+    /// 失敗時は現在のドキュメントを維持する
+    pub fn open_model_design(&self, path: String) -> Result<ImportedModelDesign, CommandError> {
+        let xml = read_file(&path)?;
+        let design = read_model_design(&xml)?;
+        let (set, unresolved) = from_model_design(&design);
+        let editor = NodeSetEditor::new(set);
+        let mut document = self.lock();
+        let view = self.view(&editor, None);
+        *document = Some(Document { editor, path: None });
+        Ok(ImportedModelDesign {
+            name: nodeset_file_name(&path),
+            view,
+            unresolved,
         })
     }
 
@@ -592,6 +621,15 @@ pub fn create_nodeset(
     namespace_uri: String,
 ) -> Result<EditorView, CommandError> {
     state.create(namespace_uri)
+}
+
+/// ModelDesign XML から NodeSet を作って開く
+#[tauri::command]
+pub fn open_model_design(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<ImportedModelDesign, CommandError> {
+    state.open_model_design(path)
 }
 
 /// 同梱のサンプルの NodeSet を開く
@@ -1385,6 +1423,62 @@ mod tests {
             .any(|n| n.base().browse_name.to_string() == "1:Pump1"));
         let again = state.paste_nodes(Some(NodeId::numeric(0, 85))).unwrap();
         assert_ne!(again.focus_node_id, view.focus_node_id);
+    }
+
+    #[test]
+    fn opens_a_model_design_as_an_unsaved_nodeset() {
+        let state = opened();
+        let opened = state
+            .open_model_design(fixture("Boiler.ModelDesign.xml"))
+            .unwrap();
+        assert_eq!(opened.name, "Boiler.NodeSet2.xml");
+        assert!(opened.unresolved.is_empty(), "{:?}", opened.unresolved);
+        assert!(!opened.view.dirty && !opened.view.can_undo);
+        let overview = &opened.view.overview;
+        assert!(overview.issues.is_empty(), "{:?}", overview.issues);
+        assert_eq!(overview.namespace_uris, ["http://example.com/Boiler/"]);
+        let names: Vec<String> = overview
+            .nodes
+            .iter()
+            .map(|n| n.base().browse_name.name.clone())
+            .collect();
+        for name in [
+            "BoilerMode",
+            "BoilerType",
+            "Temperature",
+            "Start",
+            "Boiler1",
+        ] {
+            assert!(names.contains(&name.to_string()), "{name} in {names:?}");
+        }
+        // 保存先は無い（別名で保存する）
+        assert!(state.save().is_err());
+
+        // 解決できない名前も返す。ModelDesign でないファイルは開かず、今のドキュメントを残す
+        let path =
+            std::env::temp_dir().join(format!("nodeweaver-design-{}.xml", std::process::id()));
+        std::fs::write(
+            &path,
+            r#"<ModelDesign TargetNamespace="urn:x"><Object SymbolicName="A" TypeDefinition="ua:Nope" xmlns:ua="http://opcfoundation.org/UA/"/></ModelDesign>"#,
+        )
+        .unwrap();
+        let opened = state
+            .open_model_design(path.to_string_lossy().into_owned())
+            .unwrap();
+        assert_eq!(
+            opened.name,
+            "nodeweaver-design-{}.NodeSet2.xml".replace("{}", &std::process::id().to_string())
+        );
+        assert_eq!(opened.unresolved, ["ua:Nope"]);
+        std::fs::remove_file(&path).unwrap();
+        assert!(matches!(
+            state.open_model_design(fixture("minimal_nodeset2.xml")),
+            Err(CommandError::Xml(XmlError::NotModelDesign(_)))
+        ));
+        assert!(state.open_model_design(fixture("missing.xml")).is_err());
+        let current = state.undo().unwrap_err();
+        assert!(matches!(current, CommandError::Edit(_)), "{current:?}");
+        assert!(state.type_hierarchy().is_ok());
     }
 
     #[test]

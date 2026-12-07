@@ -61,6 +61,7 @@ export function ExportDialog({
     { value: 'nodeSet', label: 'NodeSet2 XML' },
     { value: 'xmlSchema', label: 'XML Schema (XSD)' },
     { value: 'jsonSchema', label: 'JSON Schema' },
+    { value: 'modelDesign', label: 'ModelDesign XML' },
   ];
 
   return (

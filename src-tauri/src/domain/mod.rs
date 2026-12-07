@@ -15,6 +15,7 @@ pub mod import;
 pub mod instantiate;
 pub mod method_arguments;
 pub mod model_compiler;
+pub mod model_design;
 pub mod model_info;
 pub mod new_nodeset;
 pub mod node;

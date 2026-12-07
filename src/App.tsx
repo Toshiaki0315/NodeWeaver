@@ -64,6 +64,8 @@ import {
   onMenuAction,
   openNodeSet,
   openSampleNodeSet,
+  openModelDesign,
+  pickModelDesignFile,
   pasteNodes,
   pickNodeSetFile,
   pickSavePath,
@@ -173,6 +175,7 @@ function exportPathFor(path: string | null, format: ExportFormat): string {
     nodeSet: 'subset.xml',
     xmlSchema: 'xsd',
     jsonSchema: 'schema.json',
+    modelDesign: 'ModelDesign.xml',
   }[format];
   return path === null ? `nodes.${extension}` : withExtension(path, extension);
 }
@@ -448,6 +451,31 @@ export function App() {
       setSelectedNodeId(null);
       setComparison(null);
       setStatus((m) => m.sampleOpened(name));
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** UA-ModelCompiler の ModelDesign XML から NodeSet を作り、保存先の無い新しいドキュメントとして開く */
+  const handleOpenModelDesign = async () => {
+    try {
+      if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
+        return;
+      }
+      const path = await pickModelDesignFile();
+      if (path === null) {
+        return;
+      }
+      const { name, view: next, unresolved } = await openModelDesign(path);
+      setFile((previous) => ({
+        path: null,
+        fileName: name,
+        revision: (previous?.revision ?? 0) + 1,
+      }));
+      showView(next);
+      setSelectedNodeId(null);
+      setComparison(null);
+      setStatus((m) => m.modelDesignOpened(name, baseName(path), unresolved));
     } catch (err) {
       showError(err);
     }
@@ -1095,6 +1123,7 @@ export function App() {
     assignNodeIds: view ? () => void handleChooseNodeIdCsv() : null,
     help: () => setHelpOpen(true),
     openSample: () => void handleOpenSample(),
+    openModelDesign: () => void handleOpenModelDesign(),
     clearRecent: recentFiles.length > 0 ? () => void handleClearRecent() : null,
   };
   const actions = useRef(currentActions);
