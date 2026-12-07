@@ -21,6 +21,22 @@ describe('HelpDialog', () => {
     expect(within(rows[1]).getByText('Save')).toBeInTheDocument();
   });
 
+  it('says that ⇧⌘/ opens the Help menu, which macOS handles before the app', () => {
+    renderInEnglish(<HelpDialog onClose={vi.fn()} onOpenSample={vi.fn()} />);
+    const row = screen.getByText('⇧⌘/').closest('tr') as HTMLElement;
+    expect(
+      within(row).getByText('Open the Help menu, then choose NodeWeaver Help'),
+    ).toBeInTheDocument();
+  });
+
+  it('says the same about ⇧⌘/ in Japanese', () => {
+    renderInJapanese(<HelpDialog onClose={vi.fn()} onOpenSample={vi.fn()} />);
+    const row = screen.getByText('⇧⌘/').closest('tr') as HTMLElement;
+    expect(
+      within(row).getByText('ヘルプメニューを開く（「NodeWeaver ヘルプ」を選ぶ）'),
+    ).toBeInTheDocument();
+  });
+
   it('opens the sample NodeSet and closes with the button or Escape', () => {
     const onClose = vi.fn();
     const onOpenSample = vi.fn();
