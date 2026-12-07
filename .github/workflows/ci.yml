@@ -1,0 +1,64 @@
+# PR と main への push ごとに、CLAUDE.md で必須の検証（テスト・カバレッジ 90% 以上・clippy・fmt・型チェック）を実行する
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# 同じブランチで新しい push があれば、古い実行は止める
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Frontend (tsc, Vitest coverage)
+    # jsdom で動かすテストなので OS に依存しない
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # tsc による型チェックと vite build
+      - run: npm run build
+      # vitest.config.ts の thresholds（90%）を下回ると失敗する
+      - run: npm run test:coverage
+
+  rust:
+    name: Rust (fmt, clippy, llvm-cov)
+    # 対象 OS の macOS（Apple Silicon）で動かす。ネイティブメニューのテストも macOS が要る
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # tauri::generate_context! はビルド時に dist/ を読むため、先にフロントエンドをビルドする
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - name: cargo fmt
+        working-directory: src-tauri
+        run: cargo fmt --check
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+      - name: cargo llvm-cov
+        working-directory: src-tauri
+        run: cargo llvm-cov --workspace --fail-under-lines 90

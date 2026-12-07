@@ -46,3 +46,7 @@ npm run test:coverage
 # Rust テスト & カバレッジ (90%以上必須)
 cd src-tauri && cargo llvm-cov --workspace --fail-under-lines 90
 ```
+
+PR と main への push では、GitHub Actions（`.github/workflows/ci.yml`）が同じ検証を実行する。
+- フロントエンド（Ubuntu）: `npm run build`（tsc による型チェック）と `npm run test:coverage`
+- Rust（macOS）: `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo llvm-cov --workspace --fail-under-lines 90`
