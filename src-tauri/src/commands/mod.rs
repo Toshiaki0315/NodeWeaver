@@ -11,10 +11,10 @@ use crate::domain::model_design::{from_model_design, nodeset_file_name};
 use crate::domain::{
     build_tree, diff_nodesets, export_node_id_csv, export_nodes, inherited_members, new_nodeset,
     plan_csv_nodes, plan_node_id_assignment, reference_graph, type_hierarchy, unece_units,
-    CopiedNodes, CsvRow, Edit, EditError, EditorView, EuInformation, ExportFormat, InheritedMember,
-    NodeDiff, NodeId, NodeIdAssignment, NodeSet, NodeSetEditor, ParentLink, ReferenceGraph,
-    ReferenceLibrary, ReferenceNodeSet, ReleaseStatus, TreeItem, TypeTreeItem, UANode,
-    ValidationOptions,
+    with_standard_aliases, CopiedNodes, CsvRow, Edit, EditError, EditorView, EuInformation,
+    ExportFormat, InheritedMember, NodeDiff, NodeId, NodeIdAssignment, NodeSet, NodeSetEditor,
+    ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, ReleaseStatus, TreeItem,
+    TypeTreeItem, UANode, ValidationOptions,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -473,9 +473,10 @@ impl AppState {
         self.with_document(|document| self.write(document, PathBuf::from(path)))
     }
 
-    /// 書き込みに成功したときだけ保存先と保存済み状態を更新する
+    /// 書き込みに成功したときだけ保存先と保存済み状態を更新する。
+    /// 標準の名前で書いた参照型・DataType の Alias を補い、他のツールでも読めるファイルにする
     fn write(&self, document: &mut Document, path: PathBuf) -> Result<EditorView, CommandError> {
-        let xml = write_nodeset(document.editor.set());
+        let xml = write_nodeset(&with_standard_aliases(document.editor.set()));
         write_atomically(&path, &xml).map_err(|err| CommandError::Write {
             path: path.to_string_lossy().into_owned(),
             source: err,
@@ -1850,6 +1851,31 @@ mod tests {
 
         let leftovers: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
         assert_eq!(leftovers.len(), 1, "no temporary file is left behind");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_defines_the_aliases_of_the_standard_names_it_writes() {
+        // フィクスチャには Alias が無く、参照型・DataType を標準の名前で書いている
+        let dir = scratch_dir("aliases");
+        let path = copy_fixture_to(&dir);
+        let state = AppState::default();
+        state.open(path.clone()).unwrap();
+        state.apply(add_object("1:Motor")).unwrap();
+        state.save().unwrap();
+
+        let saved = crate::xml::read_nodeset(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        for name in ["Organizes", "HasTypeDefinition", "HasComponent", "Double"] {
+            assert!(
+                saved.aliases.iter().any(|a| a.alias == name),
+                "{name} has an alias"
+            );
+        }
+        for node in &saved.nodes {
+            for reference in &node.base().references {
+                assert!(saved.resolve_node_id(&reference.reference_type).is_ok());
+            }
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
