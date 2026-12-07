@@ -3,7 +3,7 @@ import { renderInEnglish, renderInJapanese } from './i18n';
 import { describe, it, expect, vi } from 'vitest';
 import { NodeDetails } from '../components/NodeDetails';
 import { sampleOverview } from './fixtures';
-import type { UANode } from '../types/nodeset';
+import type { TypeLayout, UANode, Value, ValueView } from '../types/nodeset';
 import { deviceHealthEnumeration, deviceType } from './typeFixtures';
 
 function field(label: string) {
@@ -55,34 +55,112 @@ describe('NodeDetails', () => {
     expect(field('Value')).toHaveTextContent('<ListOfInt32><Int32>1</Int32></ListOfInt32>');
   });
 
-  it('shows arrays and structures in a short form', () => {
+  it('shows typed values in a short form', () => {
     const node = {
       ...sampleOverview.nodes[1],
       valueRank: 1,
       value: '<ListOfInt32><Int32>1</Int32><Int32>2</Int32></ListOfInt32>',
     } as UANode;
-    const { unmount } = renderInEnglish(
-      <NodeDetails node={node} value={{ kind: 'array', typeName: 'Int32', items: ['1', '2'] }} />,
-    );
-    expect(field('Value')).toHaveTextContent(/^\[1, 2\]$/);
-    unmount();
+    const text = (text: string): Value => ({ kind: 'scalar', text });
+    const int32: TypeLayout = { kind: 'scalar', typeName: 'Int32' };
+    const mode: TypeLayout = {
+      kind: 'enum',
+      name: 'Mode',
+      choices: [
+        { name: 'Manual', value: 0 },
+        { name: 'Auto', value: 1 },
+      ],
+    };
+    const range: TypeLayout = {
+      kind: 'structure',
+      name: 'Range',
+      fields: [
+        { name: 'Low', optional: false, isArray: false, layout: int32 },
+        { name: 'High', optional: true, isArray: false, layout: int32 },
+      ],
+    };
+    const cases: [ValueView, RegExp][] = [
+      [
+        {
+          kind: 'typed',
+          layout: int32,
+          rank: 'array',
+          value: { kind: 'array', items: [text('1'), text('2')] },
+        },
+        /^\[1, 2\]$/,
+      ],
+      [{ kind: 'typed', layout: mode, rank: 'scalar', value: text('1') }, /^Auto$/],
+      [{ kind: 'typed', layout: mode, rank: 'scalar', value: text('7') }, /^7$/],
+      [
+        {
+          kind: 'typed',
+          layout: {
+            kind: 'structure',
+            name: 'Setpoint',
+            fields: [
+              { name: 'Target', optional: false, isArray: false, layout: int32 },
+              { name: 'Note', optional: true, isArray: false, layout: int32 },
+              { name: 'Mode', optional: false, isArray: false, layout: mode },
+              { name: 'Bands', optional: false, isArray: true, layout: range },
+            ],
+          },
+          rank: 'scalar',
+          value: {
+            kind: 'structure',
+            fields: [
+              text('21'),
+              null,
+              text('0'),
+              {
+                kind: 'array',
+                items: [
+                  { kind: 'structure', fields: [text('1'), null] },
+                  { kind: 'structure', fields: [text('2'), text('3')] },
+                ],
+              },
+            ],
+          },
+        },
+        /^Target=21, Mode=Manual, Bands=\[\{Low=1\}, \{Low=2, High=3\}\]$/,
+      ],
+      [
+        {
+          kind: 'typed',
+          layout: int32,
+          rank: 'matrix',
+          value: {
+            kind: 'matrix',
+            dimensions: [2, 3],
+            items: ['1', '2', '3', '4', '5', '6'].map(text),
+          },
+        },
+        /^\[\[1, 2, 3\], \[4, 5, 6\]\]$/,
+      ],
+      [
+        {
+          kind: 'typed',
+          layout: int32,
+          rank: 'matrix',
+          value: { kind: 'matrix', dimensions: [0, 3], items: [] },
+        },
+        /^\[\]$/,
+      ],
+    ];
+    for (const [value, expected] of cases) {
+      const { unmount } = renderInEnglish(<NodeDetails node={node} value={value} />);
+      expect(field('Value')).toHaveTextContent(expected);
+      unmount();
+    }
+  });
+
+  it('shows the raw XML of a typed node without a value', () => {
     renderInEnglish(
       <NodeDetails
-        node={{ ...node, valueRank: -1, value: '<ExtensionObject/>' } as UANode}
-        value={{
-          kind: 'structure',
-          fields: [
-            { name: 'Target', typeName: 'Double', isArray: false },
-            { name: 'Steps', typeName: 'Int32', isArray: true },
-          ],
-          values: [
-            { name: 'Target', text: '21.5' },
-            { name: 'Steps', items: ['1'] },
-          ],
-        }}
+        node={{ ...sampleOverview.nodes[1], value: '<X/>' } as UANode}
+        value={{ kind: 'typed', layout: { kind: 'scalar', typeName: 'Int32' }, rank: 'array' }}
       />,
     );
-    expect(field('Value')).toHaveTextContent(/^Target=21\.5, Steps=\[1\]$/);
+    expect(field('Value')).toHaveTextContent('<X/>');
   });
 
   it('shows the attributes of a variable type', () => {

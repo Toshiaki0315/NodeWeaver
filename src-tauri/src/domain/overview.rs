@@ -50,7 +50,7 @@ impl NodeSetOverview {
         let values = set
             .nodes
             .iter()
-            .map(|node| value_view(&set, node))
+            .map(|node| value_view(&set, library, node))
             .collect();
         let method_arguments = set
             .nodes

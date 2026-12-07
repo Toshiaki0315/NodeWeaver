@@ -62,3 +62,9 @@
 - [x] リリース版の .app / .dmg をアドホック証明書で署名して作成し、署名を検証する（アプリのバージョンは package.json・Cargo.toml・tauri.conf.json で揃える）
 - [x] GitHub Actions で、PR と main への push ごとにテスト・カバレッジ（90% 以上）・clippy・fmt・型チェックを実行する
 - [x] タグ（v*）の push で、アドホック署名した .dmg を GitHub Releases に公開する。README にインストール手順（アドホック署名のため初回起動時に必要な操作）とリリース手順を書く
+
+## Phase 12: 編集できる範囲と使いやすさの拡大
+- [x] Value 編集の対象を広げる（Optional フィールド・入れ子の Structure・参照用 NodeSet の Structure・列挙型・Structure の配列・多次元配列）
+- [ ] 数万ノード規模の NodeSet でも、読み込み・ツリー表示・検索・グラフが重くならないようにする
+- [ ] ツリーでのドラッグ＆ドロップによる移動、コピー＆ペースト（別の NodeSet への貼り付けを含む）、キーボードショートカットを追加する
+- [ ] アプリ内のヘルプ（ヘルプメニューから開く操作ガイド）とサンプルの NodeSet を用意する
