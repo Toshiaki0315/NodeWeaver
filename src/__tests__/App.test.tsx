@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { renderInEnglish, renderInJapanese } from './i18n';
 import { I18nProvider, LANGUAGE_STORAGE_KEY } from '../i18n/I18nProvider';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -15,8 +15,10 @@ import {
   importNodes,
   loadReferenceNodeSet,
   onCloseRequested,
+  onMenuAction,
   openImportSource,
   openNodeSet,
+  openSampleNodeSet,
   pasteNodes,
   previewCsvNodes,
   pickCsvFile,
@@ -63,6 +65,8 @@ vi.mock('../services/tauriClient', () => ({
   compareNodeSet: vi.fn(),
   copyNodes: vi.fn(),
   pasteNodes: vi.fn(),
+  onMenuAction: vi.fn(),
+  openSampleNodeSet: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -109,6 +113,9 @@ const addCsvMock = vi.mocked(addCsvNodes);
 const compareMock = vi.mocked(compareNodeSet);
 const copyMock = vi.mocked(copyNodes);
 const pasteMock = vi.mocked(pasteNodes);
+const menuActionMock = vi.mocked(onMenuAction);
+const openSampleMock = vi.mocked(openSampleNodeSet);
+const unlistenMenu = vi.fn();
 const unlistenClose = vi.fn();
 
 /** App が登録したウィンドウクローズ要求のハンドラ */
@@ -209,6 +216,7 @@ describe('App', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     onCloseMock.mockResolvedValue(unlistenClose);
+    menuActionMock.mockResolvedValue(unlistenMenu);
     menuLanguageMock.mockResolvedValue(undefined);
     restoreMock.mockResolvedValue({ loaded: [], failed: [] });
   });
@@ -1098,6 +1106,89 @@ describe('App', () => {
           parent: 'ns=1;i=1001',
         }),
       );
+    });
+  });
+
+  describe('help and the sample NodeSet', () => {
+    /** App が登録したメニュー項目のハンドラ */
+    async function menuHandler() {
+      await waitFor(() => expect(menuActionMock).toHaveBeenCalledTimes(1));
+      return menuActionMock.mock.calls[0][0];
+    }
+    const sample = { name: 'BoilerPlant.NodeSet2.xml', view: sampleView };
+
+    it('opens the help from the menu and from the empty state', async () => {
+      renderInEnglish(<App />);
+      const handler = await menuHandler();
+      act(() => handler('help'));
+      const dialog = screen.getByRole('dialog', { name: 'NodeWeaver Help' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      const empty = screen.getByRole('main');
+      fireEvent.click(within(empty).getByRole('button', { name: 'Help' }));
+      expect(screen.getByRole('dialog', { name: 'NodeWeaver Help' })).toBeInTheDocument();
+    });
+
+    it('opens the sample NodeSet as an unsaved document', async () => {
+      renderInEnglish(<App />);
+      openSampleMock.mockResolvedValueOnce(sample);
+      fireEvent.click(
+        within(screen.getByRole('main')).getByRole('button', { name: 'Open sample NodeSet' }),
+      );
+      await screen.findByRole('tree', { name: 'Nodes' });
+      expect(screen.getByTestId('file-name')).toHaveTextContent('BoilerPlant.NodeSet2.xml');
+      expect(screen.getByTestId('status-text')).toHaveTextContent(
+        'Opened the sample BoilerPlant.NodeSet2.xml',
+      );
+
+      // 保存先が無いので、上書き保存でもサンプルの名前を既定にして保存先を尋ねる
+      applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true, dirty: true });
+      select('SampleDevice');
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await screen.findByLabelText('Unsaved changes');
+      pickSaveMock.mockResolvedValueOnce(null);
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(pickSaveMock).toHaveBeenCalledWith('BoilerPlant.NodeSet2.xml'));
+      expect(saveMock).not.toHaveBeenCalled();
+    });
+
+    it('asks before replacing unsaved changes with the sample', async () => {
+      renderInEnglish(<App />);
+      const handler = await menuHandler();
+      await openAndEdit();
+
+      confirmMock.mockResolvedValueOnce(false);
+      act(() => handler('openSample'));
+      await waitFor(() =>
+        expect(confirmMock).toHaveBeenCalledWith(messages.en.discardDialog('model.xml')),
+      );
+      expect(openSampleMock).not.toHaveBeenCalled();
+
+      // ヘルプから開いたらヘルプを閉じる
+      act(() => handler('help'));
+      confirmMock.mockResolvedValueOnce(true);
+      openSampleMock.mockResolvedValueOnce(sample);
+      fireEvent.click(screen.getByRole('button', { name: 'Open sample NodeSet' }));
+      await waitFor(() => expect(screen.getByTestId('file-name')).toHaveTextContent('BoilerPlant'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
+    });
+
+    it('shows why the sample could not be opened', async () => {
+      renderInEnglish(<App />);
+      const handler = await menuHandler();
+      openSampleMock.mockRejectedValueOnce({ code: 'malformedXml', detail: 'bad', message: '' });
+      act(() => handler('openSample'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('bad');
+    });
+
+    it('stops listening to the menu when unmounted', async () => {
+      const { unmount } = renderInEnglish(<App />);
+      await menuHandler();
+      await Promise.resolve();
+      unmount();
+      expect(unlistenMenu).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -3,6 +3,7 @@ pub mod domain;
 pub mod menu;
 pub mod quit_guard;
 pub mod reference_store;
+pub mod sample;
 pub mod xml;
 
 use tauri::Manager;
@@ -26,6 +27,7 @@ pub fn run() {
             commands::get_app_version,
             commands::open_nodeset,
             commands::create_nodeset,
+            commands::open_sample_nodeset,
             commands::apply_edit,
             commands::undo,
             commands::redo,

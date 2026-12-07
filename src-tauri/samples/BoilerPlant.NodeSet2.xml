@@ -1,0 +1,288 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NodeWeaver のサンプル NodeSet: ボイラーのある小さなプラント。
+  列挙型・構造体の DataType、インスタンス宣言を持つ ObjectType、引数のある Method、
+  フォルダーとインスタンスを含む。ヘルプメニューの「サンプル NodeSet を開く」で開く
+-->
+<UANodeSet xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd" xmlns:xsd="http://www.w3.org/2001/XMLSchema" LastModified="2026-01-01T00:00:00Z" xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris>
+    <Uri>urn:nodeweaver:samples:boiler-plant</Uri>
+  </NamespaceUris>
+  <Models>
+    <Model ModelUri="urn:nodeweaver:samples:boiler-plant" Version="1.0.0" PublicationDate="2026-01-01T00:00:00Z">
+      <RequiredModel ModelUri="http://opcfoundation.org/UA/" Version="1.05.04" PublicationDate="2025-01-08T00:00:00Z" />
+    </Model>
+  </Models>
+  <Aliases>
+    <Alias Alias="Boolean">i=1</Alias>
+    <Alias Alias="Int32">i=6</Alias>
+    <Alias Alias="Double">i=11</Alias>
+    <Alias Alias="String">i=12</Alias>
+    <Alias Alias="LocalizedText">i=21</Alias>
+    <Alias Alias="Argument">i=296</Alias>
+    <Alias Alias="Organizes">i=35</Alias>
+    <Alias Alias="HasModellingRule">i=37</Alias>
+    <Alias Alias="HasTypeDefinition">i=40</Alias>
+    <Alias Alias="HasSubtype">i=45</Alias>
+    <Alias Alias="HasProperty">i=46</Alias>
+    <Alias Alias="HasComponent">i=47</Alias>
+  </Aliases>
+
+  <!-- 運転モード（列挙型） -->
+  <UADataType NodeId="ns=1;i=3001" BrowseName="1:BoilerMode">
+    <DisplayName>BoilerMode</DisplayName>
+    <Description>The operating mode of a boiler.</Description>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=29</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=3002</Reference>
+    </References>
+    <Definition Name="1:BoilerMode">
+      <Field Name="Off" Value="0" />
+      <Field Name="Heating" Value="1" />
+      <Field Name="Standby" Value="2" />
+    </Definition>
+  </UADataType>
+  <UAVariable NodeId="ns=1;i=3002" BrowseName="EnumStrings" ParentNodeId="ns=1;i=3001" DataType="LocalizedText" ValueRank="1" ArrayDimensions="3">
+    <DisplayName>EnumStrings</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=3001</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+    </References>
+    <Value>
+      <uax:ListOfLocalizedText>
+        <uax:LocalizedText><uax:Text>Off</uax:Text></uax:LocalizedText>
+        <uax:LocalizedText><uax:Text>Heating</uax:Text></uax:LocalizedText>
+        <uax:LocalizedText><uax:Text>Standby</uax:Text></uax:LocalizedText>
+      </uax:ListOfLocalizedText>
+    </Value>
+  </UAVariable>
+
+  <!-- バーナーの設定（構造体） -->
+  <UADataType NodeId="ns=1;i=3010" BrowseName="1:BurnerSettings">
+    <DisplayName>BurnerSettings</DisplayName>
+    <Description>Settings of the burner of a boiler.</Description>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference>
+    </References>
+    <Definition Name="1:BurnerSettings">
+      <Field Name="MaxPower" DataType="Double">
+        <Description>Maximum power in kW.</Description>
+      </Field>
+      <Field Name="Fuel" DataType="String" />
+      <Field Name="Mode" DataType="ns=1;i=3001" />
+    </Definition>
+  </UADataType>
+
+  <!-- ボイラーの型 -->
+  <UAObjectType NodeId="ns=1;i=1001" BrowseName="1:BoilerType">
+    <DisplayName>BoilerType</DisplayName>
+    <Description>A boiler that heats water to a set point.</Description>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=1002</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=1003</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=1004</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=1005</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=1006</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=1007</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=1009</Reference>
+    </References>
+  </UAObjectType>
+  <UAVariable NodeId="ns=1;i=1002" BrowseName="1:Temperature" ParentNodeId="ns=1;i=1001" DataType="Double">
+    <DisplayName>Temperature</DisplayName>
+    <Description>Water temperature in °C.</Description>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+      <Reference ReferenceType="HasModellingRule">i=78</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=1003" BrowseName="1:SetPoint" ParentNodeId="ns=1;i=1001" DataType="Double" AccessLevel="3" UserAccessLevel="3">
+    <DisplayName>SetPoint</DisplayName>
+    <Description>Target water temperature in °C.</Description>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+      <Reference ReferenceType="HasModellingRule">i=78</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=1004" BrowseName="1:Mode" ParentNodeId="ns=1;i=1001" DataType="ns=1;i=3001">
+    <DisplayName>Mode</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+      <Reference ReferenceType="HasModellingRule">i=78</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=1005" BrowseName="1:Burner" ParentNodeId="ns=1;i=1001" DataType="ns=1;i=3010">
+    <DisplayName>Burner</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+      <Reference ReferenceType="HasModellingRule">i=80</Reference>
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=1006" BrowseName="1:SerialNumber" ParentNodeId="ns=1;i=1001" DataType="String">
+    <DisplayName>SerialNumber</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+      <Reference ReferenceType="HasModellingRule">i=78</Reference>
+    </References>
+  </UAVariable>
+  <UAMethod NodeId="ns=1;i=1007" BrowseName="1:Start" ParentNodeId="ns=1;i=1001">
+    <DisplayName>Start</DisplayName>
+    <Description>Starts the boiler in the given mode.</Description>
+    <References>
+      <Reference ReferenceType="HasModellingRule">i=78</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=1008</Reference>
+    </References>
+  </UAMethod>
+  <UAVariable NodeId="ns=1;i=1008" BrowseName="InputArguments" ParentNodeId="ns=1;i=1007" DataType="Argument" ValueRank="1" ArrayDimensions="1">
+    <DisplayName>InputArguments</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+      <Reference ReferenceType="HasModellingRule">i=78</Reference>
+    </References>
+    <Value>
+      <uax:ListOfExtensionObject>
+        <uax:ExtensionObject>
+          <uax:TypeId><uax:Identifier>i=297</uax:Identifier></uax:TypeId>
+          <uax:Body>
+            <uax:Argument>
+              <uax:Name>Mode</uax:Name>
+              <uax:DataType><uax:Identifier>ns=1;i=3001</uax:Identifier></uax:DataType>
+              <uax:ValueRank>-1</uax:ValueRank>
+              <uax:ArrayDimensions />
+              <uax:Description><uax:Text>The mode to start in</uax:Text></uax:Description>
+            </uax:Argument>
+          </uax:Body>
+        </uax:ExtensionObject>
+      </uax:ListOfExtensionObject>
+    </Value>
+  </UAVariable>
+  <UAMethod NodeId="ns=1;i=1009" BrowseName="1:Stop" ParentNodeId="ns=1;i=1001">
+    <DisplayName>Stop</DisplayName>
+    <References>
+      <Reference ReferenceType="HasModellingRule">i=78</Reference>
+    </References>
+  </UAMethod>
+
+  <!-- プラント（フォルダー）と、その中のボイラー -->
+  <UAObject NodeId="ns=1;i=5001" BrowseName="1:Plant">
+    <DisplayName>Plant</DisplayName>
+    <References>
+      <Reference ReferenceType="Organizes" IsForward="false">i=85</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=61</Reference>
+      <Reference ReferenceType="Organizes">ns=1;i=5002</Reference>
+    </References>
+  </UAObject>
+  <UAObject NodeId="ns=1;i=5002" BrowseName="1:Boiler1">
+    <DisplayName>Boiler1</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">ns=1;i=1001</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=5003</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=5004</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=5005</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=5006</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=5007</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=5008</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=5010</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=5011</Reference>
+    </References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=5003" BrowseName="1:Temperature" ParentNodeId="ns=1;i=5002" DataType="Double">
+    <DisplayName>Temperature</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+    </References>
+    <Value>
+      <uax:Double>72.5</uax:Double>
+    </Value>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=5004" BrowseName="1:SetPoint" ParentNodeId="ns=1;i=5002" DataType="Double" AccessLevel="3" UserAccessLevel="3">
+    <DisplayName>SetPoint</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+    </References>
+    <Value>
+      <uax:Double>80</uax:Double>
+    </Value>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=5005" BrowseName="1:Mode" ParentNodeId="ns=1;i=5002" DataType="ns=1;i=3001">
+    <DisplayName>Mode</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+    </References>
+    <Value>
+      <uax:Int32>1</uax:Int32>
+    </Value>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=5006" BrowseName="1:Burner" ParentNodeId="ns=1;i=5002" DataType="ns=1;i=3010">
+    <DisplayName>Burner</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+    </References>
+    <Value>
+      <uax:ExtensionObject>
+        <uax:TypeId><uax:Identifier>ns=1;i=3010</uax:Identifier></uax:TypeId>
+        <uax:Body>
+          <BurnerSettings xmlns="urn:nodeweaver:samples:boiler-plant">
+            <MaxPower>350</MaxPower>
+            <Fuel>Natural gas</Fuel>
+            <Mode>Heating_1</Mode>
+          </BurnerSettings>
+        </uax:Body>
+      </uax:ExtensionObject>
+    </Value>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=5007" BrowseName="1:SerialNumber" ParentNodeId="ns=1;i=5002" DataType="String">
+    <DisplayName>SerialNumber</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+    </References>
+    <Value>
+      <uax:String>BLR-0001</uax:String>
+    </Value>
+  </UAVariable>
+  <UAMethod NodeId="ns=1;i=5008" BrowseName="1:Start" ParentNodeId="ns=1;i=5002" MethodDeclarationId="ns=1;i=1007">
+    <DisplayName>Start</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty">ns=1;i=5009</Reference>
+    </References>
+  </UAMethod>
+  <UAVariable NodeId="ns=1;i=5009" BrowseName="InputArguments" ParentNodeId="ns=1;i=5008" DataType="Argument" ValueRank="1" ArrayDimensions="1">
+    <DisplayName>InputArguments</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+    </References>
+    <Value>
+      <uax:ListOfExtensionObject>
+        <uax:ExtensionObject>
+          <uax:TypeId><uax:Identifier>i=297</uax:Identifier></uax:TypeId>
+          <uax:Body>
+            <uax:Argument>
+              <uax:Name>Mode</uax:Name>
+              <uax:DataType><uax:Identifier>ns=1;i=3001</uax:Identifier></uax:DataType>
+              <uax:ValueRank>-1</uax:ValueRank>
+              <uax:ArrayDimensions />
+              <uax:Description><uax:Text>The mode to start in</uax:Text></uax:Description>
+            </uax:Argument>
+          </uax:Body>
+        </uax:ExtensionObject>
+      </uax:ListOfExtensionObject>
+    </Value>
+  </UAVariable>
+  <UAMethod NodeId="ns=1;i=5010" BrowseName="1:Stop" ParentNodeId="ns=1;i=5002" MethodDeclarationId="ns=1;i=1009">
+    <DisplayName>Stop</DisplayName>
+  </UAMethod>
+  <UAVariable NodeId="ns=1;i=5011" BrowseName="1:RecentTemperatures" ParentNodeId="ns=1;i=5002" DataType="Double" ValueRank="1">
+    <DisplayName>RecentTemperatures</DisplayName>
+    <Description>The last temperatures that were measured, oldest first.</Description>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+    </References>
+    <Value>
+      <uax:ListOfDouble>
+        <uax:Double>70.1</uax:Double>
+        <uax:Double>71.4</uax:Double>
+        <uax:Double>72.5</uax:Double>
+      </uax:ListOfDouble>
+    </Value>
+  </UAVariable>
+</UANodeSet>

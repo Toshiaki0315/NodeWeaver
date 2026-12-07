@@ -15,6 +15,7 @@ use crate::domain::{
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
+use crate::sample::{SAMPLE_FILE_NAME, SAMPLE_NODESET};
 use crate::xml::{read_nodeset_with_report, write_nodeset};
 
 mod error;
@@ -49,6 +50,14 @@ pub struct ImportSource {
     pub name: String,
     pub nodes: Vec<UANode>,
     pub tree: Vec<TreeItem>,
+}
+
+/// 開いたサンプルの NodeSet（保存先はまだ無い）
+#[derive(Debug, Serialize)]
+pub struct SampleNodeSet {
+    /// サンプルのファイル名
+    pub name: String,
+    pub view: EditorView,
 }
 
 /// 開いている NodeSet と別のファイルを比べた結果
@@ -144,6 +153,19 @@ impl AppState {
             path: Some(PathBuf::from(path)),
         });
         Ok(view)
+    }
+
+    /// 同梱のサンプルの NodeSet を、保存先の無い新しいドキュメントとして開く
+    pub fn open_sample(&self) -> Result<SampleNodeSet, CommandError> {
+        let (set, report) = read_nodeset_with_report(SAMPLE_NODESET)?;
+        let editor = NodeSetEditor::new(set).with_dropped_content(report.dropped);
+        let mut document = self.lock();
+        let view = self.view(&editor, None);
+        *document = Some(Document { editor, path: None });
+        Ok(SampleNodeSet {
+            name: SAMPLE_FILE_NAME.to_string(),
+            view,
+        })
     }
 
     /// 名前空間 URI を指定して空の NodeSet を新規作成し、編集対象にする。失敗時は現在のドキュメントを維持する
@@ -435,6 +457,12 @@ pub fn create_nodeset(
     namespace_uri: String,
 ) -> Result<EditorView, CommandError> {
     state.create(namespace_uri)
+}
+
+/// 同梱のサンプルの NodeSet を開く
+#[tauri::command]
+pub fn open_sample_nodeset(state: State<'_, AppState>) -> Result<SampleNodeSet, CommandError> {
+    state.open_sample()
 }
 
 #[tauri::command]
@@ -1022,6 +1050,55 @@ mod tests {
             .any(|n| n.base().browse_name.to_string() == "1:Pump1"));
         let again = state.paste_nodes(Some(NodeId::numeric(0, 85))).unwrap();
         assert_ne!(again.focus_node_id, view.focus_node_id);
+    }
+
+    #[test]
+    fn opens_the_sample_nodeset_as_an_unsaved_document() {
+        let state = opened();
+        let sample = state.open_sample().unwrap();
+        assert_eq!(sample.name, "BoilerPlant.NodeSet2.xml");
+        let overview = &sample.view.overview;
+        assert!(overview.issues.is_empty(), "{:?}", overview.issues);
+        assert!(!sample.view.dirty && !sample.view.can_undo);
+        let names: Vec<String> = overview
+            .nodes
+            .iter()
+            .map(|n| n.base().browse_name.name.clone())
+            .collect();
+        for name in [
+            "BoilerMode",
+            "BurnerSettings",
+            "BoilerType",
+            "Plant",
+            "Boiler1",
+            "Start",
+        ] {
+            assert!(names.iter().any(|n| n == name), "{name} is missing");
+        }
+        assert!(sample.view.dropped_content.is_empty());
+        // 値はどれも編集できる形で読める（列挙型・構造体・配列を含む。
+        // EnumStrings と Method の引数はそれぞれ専用のフォームで編集する）
+        for (node, value) in overview.nodes.iter().zip(&overview.values) {
+            let base = node.base();
+            if let UANode::Variable(variable) = node {
+                let own_form =
+                    ["EnumStrings", "InputArguments"].contains(&base.browse_name.name.as_str());
+                if variable.value.is_some() && !own_form {
+                    assert!(value.is_some(), "{} cannot be edited", base.browse_name);
+                }
+            }
+        }
+        let burner = overview
+            .nodes
+            .iter()
+            .position(|n| n.node_id() == &NodeId::numeric(1, 5006))
+            .unwrap();
+        assert!(matches!(
+            overview.values[burner],
+            Some(crate::domain::ValueView::Typed { value: Some(_), .. })
+        ));
+        // 保存先が無いので、上書き保存では保存先を尋ねる
+        assert!(matches!(state.save(), Err(CommandError::NotSavedYet)));
     }
 
     #[test]

@@ -345,6 +345,13 @@ export interface ReferenceGraph {
 }
 
 /** Rust 側 `commands::RestoreReport`（前回読み込んでいた参照用 NodeSet を読み込み直した結果） */
+/** Rust 側 `commands::SampleNodeSet`（開いた同梱のサンプル NodeSet。保存先はまだ無い） */
+export interface SampleNodeSet {
+  /** サンプルのファイル名 */
+  name: string;
+  view: EditorView;
+}
+
 /** Rust 側 `commands::ImportSource`（ノードを選んで取り込む元の NodeSet） */
 export interface ImportSource {
   /** ファイル名 */
