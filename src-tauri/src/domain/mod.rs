@@ -1,3 +1,4 @@
+pub mod aliases;
 pub mod argument;
 pub mod clipboard;
 pub mod csv_nodes;
@@ -27,6 +28,7 @@ pub mod value;
 
 use thiserror::Error;
 
+pub use aliases::with_standard_aliases;
 pub use argument::Argument;
 pub use clipboard::CopiedNodes;
 pub use csv_nodes::{plan_csv_nodes, CsvError, CsvProblem, CsvRow};

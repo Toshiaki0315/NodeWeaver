@@ -13,7 +13,7 @@ pub const BASE_MODEL_PUBLICATION_DATE: &str = "2026-07-30T00:00:00Z";
 const INITIAL_MODEL_VERSION: &str = "1.0.0";
 
 /// 標準の参照型・データ型の Alias（名前, ns=0 の数値 NodeId）。編集画面が名前で書き込む参照型を含める
-const STANDARD_ALIASES: [(&str, u32); 26] = [
+pub(super) const STANDARD_ALIASES: [(&str, u32); 26] = [
     ("Boolean", 1),
     ("SByte", 2),
     ("Byte", 3),
