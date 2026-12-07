@@ -57,3 +57,8 @@
 - [x] CSV（書き出しと同じ列）からノードを一括作成する（追加前に、追加される内容と問題を一覧で確認できる）
 - [x] 開いている NodeSet と別のファイルを比べ、追加・削除・変更されたノードと属性を一覧で示す
 - [x] 配列・Structure（ExtensionObject）の Value を編集できるようにし、取り込み時に Value 内の NodeId も読み替える
+
+## Phase 11: 配布と継続的な検証
+- [x] リリース版の .app / .dmg をアドホック証明書で署名して作成し、署名を検証する（アプリのバージョンは package.json・Cargo.toml・tauri.conf.json で揃える）
+- [ ] GitHub Actions で、PR と main への push ごとにテスト・カバレッジ（90% 以上）・clippy・fmt・型チェックを実行する
+- [ ] タグ（v*）の push で、アドホック署名した .dmg を GitHub Releases に公開する。README にインストール手順（アドホック署名のため初回起動時に必要な操作）とリリース手順を書く

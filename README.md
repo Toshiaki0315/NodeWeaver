@@ -26,9 +26,14 @@ make app
 # 配布用の .dmg を作る → src-tauri/target/release/bundle/dmg/
 make dmg
 
+# 作った NodeWeaver.app の署名を確かめる（make app / make dmg のあとにも自動で実行する）
+make verify
+
 # src-tauri/icons/icon.svg を編集したあと、アプリアイコン一式を作り直す
 make icon
 ```
+
+リリース版の NodeWeaver.app はアドホック証明書で署名する（`tauri.conf.json` の `bundle.macOS.signingIdentity` が `"-"`）。Developer ID の証明書や Apple の公証は使わないため、ダウンロードしたアプリを初めて開くときは Gatekeeper の確認が必要になる。
 
 ## 開発・テストコマンド
 ```bash
