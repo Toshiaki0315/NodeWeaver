@@ -19,6 +19,7 @@ const rows: CsvRow[] = [
     nodeId: 'ns=1;i=8',
     browseName: '1:Speed',
     parent: 'ns=1;i=100',
+    modellingRule: 'Optional',
     problems: [],
   },
   {
@@ -65,8 +66,13 @@ describe('CsvNodesDialog', () => {
       within(tableRows[1])
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
-    ).toEqual(['2', 'Object', '1:Line', 'ns=1;i=100', 'i=85', '']);
-    expect(within(tableRows[3]).getAllByRole('cell')[5]).toHaveTextContent(
+    ).toEqual(['2', 'Object', '1:Line', 'ns=1;i=100', 'i=85', '', '']);
+    // 型の子には ModellingRule を付ける
+    expect(within(tableRows[0]).getAllByRole('columnheader')[5]).toHaveTextContent(
+      'ModellingRule',
+    );
+    expect(within(tableRows[2]).getAllByRole('cell')[5]).toHaveTextContent('Optional');
+    expect(within(tableRows[3]).getAllByRole('cell')[6]).toHaveTextContent(
       'Unknown NodeClass Gadget / Parent ns=1;i=999 was not found',
     );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add 2 nodes' }));
@@ -102,6 +108,9 @@ describe('CsvNodesDialog', () => {
       { kind: 'needsParent' },
       { kind: 'parentHasProblems', line: 8 },
       { kind: 'invalidTypeDefinition', value: 'ns=1;x=1' },
+      { kind: 'ambiguousParent', value: 'Dup' },
+      { kind: 'invalidModellingRule', value: 'Sometimes' },
+      { kind: 'modellingRuleOnType' },
     ];
     renderInJapanese(
       <CsvNodesDialog
@@ -126,11 +135,14 @@ describe('CsvNodesDialog', () => {
         'BrowseName x:y は正しくありません',
         'NodeId bad は正しくありません',
         'NodeId ns=1;i=7 はすでに使われています',
-        '親 nope は NodeId ではありません',
+        '親 nope は NodeId でも、行の BrowseName でもありません',
         '親 ns=1;i=9 が見つかりません',
         'Method には親が必要です',
         '親の行（8 行目）に問題があります',
         'TypeDefinition ns=1;x=1 は NodeId ではありません',
+        'BrowseName が Dup の行が複数あり、親を決められません',
+        'ModellingRule Sometimes はありません',
+        '型には ModellingRule を付けられません',
       ].join(' / '),
     );
     expect(within(dialog).getByRole('button', { name: '1 件追加' })).toBeEnabled();
@@ -146,6 +158,9 @@ describe('CsvNodesDialog', () => {
       { kind: 'needsParent' },
       { kind: 'parentHasProblems', line: 8 },
       { kind: 'invalidTypeDefinition', value: 'ns=1;x=1' },
+      { kind: 'ambiguousParent', value: 'Dup' },
+      { kind: 'invalidModellingRule', value: 'Sometimes' },
+      { kind: 'modellingRuleOnType' },
     ];
     renderDialog([{ line: 2, nodeClass: 'Object', browseName: '1:A', problems }]);
     expect(screen.getAllByRole('row')[1]).toHaveTextContent(
@@ -154,10 +169,13 @@ describe('CsvNodesDialog', () => {
         'BrowseName x:y is not valid',
         'NodeId bad is not valid',
         'NodeId ns=1;i=7 is already used',
-        'Parent nope is not a NodeId',
+        'Parent nope is neither a NodeId nor the BrowseName of a row',
         'A Method needs a parent',
         'The parent row (line 8) has problems',
         'TypeDefinition ns=1;x=1 is not a NodeId',
+        'More than one row has the BrowseName Dup, so the parent is unclear',
+        'Unknown ModellingRule Sometimes',
+        'Types cannot have a ModellingRule',
       ].join(' / '),
     );
   });

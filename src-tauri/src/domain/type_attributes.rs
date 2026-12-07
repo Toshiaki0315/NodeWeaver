@@ -38,6 +38,13 @@ impl ModellingRule {
         }
     }
 
+    /// 名前（大文字・小文字は問わない）から
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|rule| format!("{rule:?}").eq_ignore_ascii_case(name))
+    }
+
     fn from_node_id(node_id: &NodeId) -> Option<Self> {
         match (node_id.namespace_index, &node_id.identifier) {
             (0, Identifier::Numeric(value)) => {
