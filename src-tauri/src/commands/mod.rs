@@ -9,9 +9,9 @@ use tauri::{AppHandle, State};
 
 use crate::domain::{
     build_tree, diff_nodesets, export_nodes, inherited_members, new_nodeset, plan_csv_nodes,
-    reference_graph, type_hierarchy, CopiedNodes, CsvRow, Edit, EditError, EditorView,
-    ExportFormat, InheritedMember, NodeDiff, NodeId, NodeSet, NodeSetEditor, ParentLink,
-    ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, TreeItem, TypeTreeItem, UANode,
+    reference_graph, type_hierarchy, unece_units, CopiedNodes, CsvRow, Edit, EditError, EditorView,
+    EuInformation, ExportFormat, InheritedMember, NodeDiff, NodeId, NodeSet, NodeSetEditor,
+    ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, TreeItem, TypeTreeItem, UANode,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -627,6 +627,16 @@ pub fn get_inherited_members(
     node_id: NodeId,
 ) -> Result<Vec<InheritedMember>, CommandError> {
     state.inherited_members(node_id)
+}
+
+/// EngineeringUnits に選べる単位（UNECE）
+pub fn units() -> Vec<EuInformation> {
+    unece_units()
+}
+
+#[tauri::command]
+pub fn get_units() -> Vec<EuInformation> {
+    units()
 }
 
 #[tauri::command]
@@ -1590,6 +1600,12 @@ mod tests {
         );
         assert!(!saved.contains("<Note"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn lists_the_units_to_choose_from() {
+        let units = units();
+        assert!(units.iter().any(|unit| unit.display_name.text == "°C"));
     }
 
     #[test]

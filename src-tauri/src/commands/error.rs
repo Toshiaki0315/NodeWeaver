@@ -233,6 +233,14 @@ fn edit_details(err: &EditError) -> Details {
         EditError::NotATypeNode(id) => ("notATypeNode", node(id)),
         EditError::NoModellingRule(id) => ("noModellingRule", node(id)),
         EditError::SymmetricWithInverseName(id) => ("symmetricWithInverseName", node(id)),
+        EditError::LowAboveHigh { name, low, high } => (
+            "lowAboveHigh",
+            vec![
+                ("name", name.clone()),
+                ("low", low.clone()),
+                ("high", high.clone()),
+            ],
+        ),
     }
 }
 
@@ -644,6 +652,16 @@ mod tests {
                 EditError::SymmetricWithInverseName(node()).into(),
                 "symmetricWithInverseName",
                 json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::LowAboveHigh {
+                    name: "EURange".into(),
+                    low: "5".into(),
+                    high: "1".into(),
+                }
+                .into(),
+                "lowAboveHigh",
+                json!({ "name": "EURange", "low": "5", "high": "1" }),
             ),
             (
                 NewNodeSetError::EmptyNamespaceUri.into(),

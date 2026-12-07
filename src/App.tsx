@@ -23,6 +23,7 @@ import { NodeDetails } from './components/NodeDetails';
 import { VariableAttributesForm } from './components/VariableAttributesForm';
 import { ModellingRuleForm, TypeAttributesForm } from './components/TypeAttributesForm';
 import { InheritedMembers } from './components/InheritedMembers';
+import { AnalogPropertiesForm } from './components/AnalogPropertiesForm';
 import { TypeHierarchyView } from './components/TypeHierarchyView';
 import { useLoaded } from './hooks/useLoaded';
 import { NodeTree } from './components/NodeTree';
@@ -39,6 +40,7 @@ import {
   getInheritedMembers,
   getReferenceGraph,
   getTypeHierarchy,
+  getUnits,
   importNodes,
   loadReferenceNodeSet,
   openImportSource,
@@ -70,6 +72,7 @@ import { useI18n } from './i18n/I18nProvider';
 import { describeError, type Localized } from './i18n/describeError';
 import { LANGUAGES, type Language, type Messages } from './i18n/messages';
 import type {
+  AnalogView,
   Argument,
   ArgumentDirection,
   CsvRow,
@@ -670,6 +673,8 @@ export function App() {
     selectedIndex >= 0 ? (view?.overview.definitionKinds[selectedIndex] ?? null) : null;
   const selectedArguments =
     selectedIndex >= 0 ? (view?.overview.methodArguments[selectedIndex] ?? null) : null;
+  const selectedAnalog =
+    selectedIndex >= 0 ? (view?.overview.analogItems[selectedIndex] ?? null) : null;
   const selectedDeclaration =
     selectedIndex >= 0 ? (view?.overview.instanceDeclarations[selectedIndex] ?? null) : null;
   const issues = view?.overview.issues ?? [];
@@ -683,6 +688,12 @@ export function App() {
     inheritedTypeId === null ? null : `${inheritedTypeId}:${viewVersion}`,
     () => getInheritedMembers(inheritedTypeId!),
   );
+  // 単位の一覧は変わらないので、アナログ値を初めて選んだときに一度だけ読む
+  const [unitsWanted, setUnitsWanted] = useState(false);
+  if (selectedAnalog && !multiSelection && detailsTab === 'attributes' && !unitsWanted) {
+    setUnitsWanted(true);
+  }
+  const units = useLoaded(unitsWanted ? 'units' : null, getUnits);
   const hierarchy = useLoaded(
     view && treeTab === 'types' ? String(viewVersion) : null,
     getTypeHierarchy,
@@ -744,6 +755,9 @@ export function App() {
     runEdit(() =>
       applyEdit({ type: 'setModellingRule', nodeId: node.nodeId, ...(rule && { rule }) }),
     );
+
+  const handleUpdateAnalog = (node: UANode, update: AnalogView) =>
+    runEdit(() => applyEdit({ type: 'updateAnalogProperties', nodeId: node.nodeId, ...update }));
 
   const handleUpdateTypeAttributes = (node: UANode, update: TypeAttributesUpdate) =>
     runEdit(() => applyEdit({ type: 'updateTypeAttributes', nodeId: node.nodeId, ...update }));
@@ -1116,6 +1130,14 @@ export function App() {
                       node={selectedNode}
                       onUpdate={(update) => handleUpdateTypeAttributes(selectedNode, update)}
                     />
+                    {selectedAnalog && (
+                      <AnalogPropertiesForm
+                        key={`analog:${selectedNode.nodeId}:${viewVersion}`}
+                        view={selectedAnalog}
+                        units={units && 'value' in units ? units.value : []}
+                        onUpdate={(update) => handleUpdateAnalog(selectedNode, update)}
+                      />
+                    )}
                     {(selectedNode.nodeClass === 'Variable' ||
                       selectedNode.nodeClass === 'VariableType') && (
                       <VariableAttributesForm

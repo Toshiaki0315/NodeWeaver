@@ -13,6 +13,7 @@ import type {
   ParentLink,
   ReferenceGraph,
   InheritedMember,
+  EuInformation,
   TypeTreeItem,
   RestoreReport,
   SampleNodeSet,
@@ -155,6 +156,11 @@ export async function getInheritedMembers(nodeId: string): Promise<InheritedMemb
 /** NodeSet の型と、その上位の型の継承関係 */
 export async function getTypeHierarchy(): Promise<TypeTreeItem[]> {
   return invoke<TypeTreeItem[]>('get_type_hierarchy');
+}
+
+/** EngineeringUnits に選べる単位（UNECE） */
+export async function getUnits(): Promise<EuInformation[]> {
+  return invoke<EuInformation[]>('get_units');
 }
 
 /** ファイル選択ダイアログを開き、選択された NodeSet2.xml のパスを返す（キャンセル時は null） */

@@ -1,6 +1,7 @@
 pub mod argument;
 pub(crate) mod element;
 pub mod enum_values;
+pub mod eu;
 pub mod reader;
 pub mod typed_value;
 pub mod value_ids;

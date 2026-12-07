@@ -195,6 +195,8 @@ const en = {
         return `Only Objects, Variables and Methods have a ModellingRule (${error.nodeId})`;
       case 'symmetricWithInverseName':
         return `Symmetric reference type ${error.nodeId} cannot have an InverseName`;
+      case 'lowAboveHigh':
+        return `${error.name}: Low (${error.low}) is greater than High (${error.high})`;
       case 'abstractType':
         return `${error.nodeId} is an abstract type and cannot be instantiated`;
       case 'notAMethod':
@@ -299,6 +301,10 @@ const en = {
   },
   variableAttributes: (nodeClass: string) => `${nodeClass} attributes`,
   typeAttributes: 'Type attributes',
+  analogProperties: 'Analog item properties',
+  searchUnits: 'Search units',
+  noUnit: 'None',
+  setRange: (name: string) => `Set ${name}`,
   noModellingRule: 'None',
   valueNotEditable: 'Values of this kind cannot be edited here; it is shown as XML',
   setValue: 'Set a value',
@@ -494,6 +500,7 @@ const en = {
       items: [
         'The Attributes tab edits attributes such as the DisplayName, the DataType, ValueRank and Value of Variables, the arguments of Methods and the definition of DataTypes.',
         'Instance declarations under a type have a ModellingRule (Mandatory, Optional or a placeholder). Types have IsAbstract, and reference types also have Symmetric and an InverseName.',
+        'Analog items (AnalogItemType and the like) have EngineeringUnits, chosen from the UNECE units, and an EURange and InstrumentRange.',
         '“Add child” creates a child. Choosing a type creates an instance of it with its instance declarations, including the mandatory members of the Interfaces the type implements (add a HasInterface reference to the type to implement one).',
         'The form under the tree adds top-level nodes, such as types and objects under Objects.',
         '“Add reference” adds a reference, and “Remove” in the reference list removes one.',
@@ -739,6 +746,8 @@ const ja: Messages = {
         return `ModellingRule を持てるのは Object・Variable・Method だけです（${error.nodeId}）`;
       case 'symmetricWithInverseName':
         return `対称な参照型 ${error.nodeId} には InverseName を設定できません`;
+      case 'lowAboveHigh':
+        return `${error.name}: Low（${error.low}）が High（${error.high}）より大きくなっています`;
       case 'abstractType':
         return `${error.nodeId} は抽象型のため、インスタンスを作れません`;
       case 'notAMethod':
@@ -843,6 +852,10 @@ const ja: Messages = {
   },
   variableAttributes: (nodeClass) => `${nodeClass} の属性`,
   typeAttributes: '型の属性',
+  analogProperties: 'アナログ値のプロパティ',
+  searchUnits: '単位を検索',
+  noUnit: 'なし',
+  setRange: (name) => `${name} を設定する`,
   noModellingRule: 'なし',
   valueNotEditable: 'この種類の値はここでは編集できません（XML のまま表示しています）',
   setValue: '値を設定する',
@@ -1030,6 +1043,7 @@ const ja: Messages = {
       items: [
         '「属性」タブで、DisplayName などの属性、Variable の DataType・ValueRank・Value、Method の引数、DataType の定義を編集します。',
         '型の下のインスタンス宣言では ModellingRule（Mandatory・Optional・Placeholder）を選べます。型では IsAbstract を、参照型ではさらに Symmetric と InverseName を編集します。',
+        'アナログ値（AnalogItemType など）では、EngineeringUnits を UNECE の単位から検索して選び、EURange・InstrumentRange を設定できます。',
         '「子ノードを追加」で子を作ります。型を選ぶと、インスタンス宣言ごとその型のインスタンスを作ります。型が実装する Interface の Mandatory な子も作ります（型に Interface を実装させるには、型に HasInterface の参照を加えます）。',
         'ツリーの下のフォームで、型や Objects の下のオブジェクトなど最上位のノードを追加します。',
         '「参照を追加」で参照を加え、参照の一覧の「削除」で取り除きます。',

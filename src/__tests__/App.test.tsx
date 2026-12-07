@@ -14,6 +14,7 @@ import {
   getInheritedMembers,
   getReferenceGraph,
   getTypeHierarchy,
+  getUnits,
   importNodes,
   loadReferenceNodeSet,
   onCloseRequested,
@@ -58,6 +59,7 @@ vi.mock('../services/tauriClient', async (importOriginal) => ({
   getReferenceGraph: vi.fn(),
   getInheritedMembers: vi.fn(),
   getTypeHierarchy: vi.fn(),
+  getUnits: vi.fn(),
   saveNodeSet: vi.fn(),
   saveNodeSetAs: vi.fn(),
   pickSavePath: vi.fn(),
@@ -111,6 +113,7 @@ const menuLanguageMock = vi.mocked(setMenuLanguage);
 const graphMock = vi.mocked(getReferenceGraph);
 const inheritedMock = vi.mocked(getInheritedMembers);
 const hierarchyMock = vi.mocked(getTypeHierarchy);
+const unitsMock = vi.mocked(getUnits);
 const saveMock = vi.mocked(saveNodeSet);
 const saveAsMock = vi.mocked(saveNodeSetAs);
 const pickSaveMock = vi.mocked(pickSavePath);
@@ -201,6 +204,7 @@ const emptyView: EditorView = {
     methodArguments: [],
     definitionKinds: [],
     instanceDeclarations: [],
+    analogItems: [],
   },
 };
 
@@ -300,6 +304,7 @@ describe('App', () => {
     openRecentMock.mockResolvedValue(vi.fn());
     inheritedMock.mockResolvedValue([]);
     hierarchyMock.mockResolvedValue([]);
+    unitsMock.mockResolvedValue([]);
   });
 
   it('renders the empty state without repeating the app name of the title bar', () => {
@@ -2143,6 +2148,47 @@ describe('App', () => {
 
     select('SampleDevice');
     expect(screen.queryByRole('form', { name: 'Type attributes' })).toBeNull();
+  });
+
+  it('edits the engineering units and ranges of analog variables', async () => {
+    const celsius = {
+      namespaceUri: 'http://www.opcfoundation.org/UA/units/un/cefact',
+      unitId: 4408652,
+      displayName: { locale: 'en', text: '°C' },
+      description: { locale: 'en', text: 'degree Celsius' },
+    };
+    unitsMock.mockResolvedValue([celsius]);
+    const analog: EditorView = {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        analogItems: [null, { euRange: { low: 0, high: 100 } }, null, null],
+      },
+    };
+    renderInEnglish(<App />);
+    await openFile('/models/model.xml', analog);
+    select('SampleDevice');
+    expect(screen.queryByRole('form', { name: 'Analog item properties' })).toBeNull();
+    expect(unitsMock).not.toHaveBeenCalled();
+
+    select('Temperature');
+    const form = await screen.findByRole('form', { name: 'Analog item properties' });
+    await waitFor(() =>
+      expect(within(form).getByRole('option', { name: '°C — degree Celsius' })).toBeInTheDocument(),
+    );
+    applyMock.mockResolvedValueOnce({ ...analog, canUndo: true });
+    fireEvent.change(within(form).getByLabelText('EngineeringUnits'), {
+      target: { value: 'http://www.opcfoundation.org/UA/units/un/cefact|4408652' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'updateAnalogProperties',
+        nodeId: 'ns=1;i=1002',
+        engineeringUnits: celsius,
+        euRange: { low: 0, high: 100 },
+      }),
+    );
   });
 
   describe('types', () => {

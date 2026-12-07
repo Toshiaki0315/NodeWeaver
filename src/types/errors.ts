@@ -52,6 +52,7 @@ export type CommandError = { message: string } & (
         | 'symmetricWithInverseName';
       nodeId: string;
     }
+  | { code: 'lowAboveHigh'; name: string; low: string; high: string }
   | { code: 'menuFailed' | 'malformedXml'; detail: string }
   | { code: 'unexpectedRoot'; element: string }
   | { code: 'missingAttribute'; element: string; attribute: string }

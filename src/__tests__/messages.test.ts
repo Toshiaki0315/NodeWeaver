@@ -82,6 +82,7 @@ describe('messages', () => {
       { code: 'notATypeNode', nodeId: 'ns=1;i=1', message: '' },
       { code: 'noModellingRule', nodeId: 'ns=1;i=1', message: '' },
       { code: 'symmetricWithInverseName', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'lowAboveHigh', name: 'EURange', low: '5', high: '1', message: '' },
       { code: 'menuFailed', detail: 'gone', message: '' },
       { code: 'malformedXml', detail: 'bad tag', message: '' },
       { code: 'unexpectedRoot', element: 'Foo', message: '' },

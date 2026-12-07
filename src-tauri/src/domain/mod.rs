@@ -1,3 +1,4 @@
+pub mod analog;
 pub mod argument;
 pub mod clipboard;
 pub mod csv_nodes;
@@ -24,6 +25,7 @@ pub mod renumber;
 pub mod subtree;
 pub mod type_attributes;
 pub mod type_members;
+pub mod units;
 pub mod validation;
 pub mod value;
 
@@ -53,6 +55,7 @@ pub use references::{
     MissingModel, ReferenceLibrary, ReferenceNodeSet, ReferenceSummary, ReferenceView,
 };
 pub use type_members::{inherited_members, type_hierarchy, InheritedMember, TypeTreeItem};
+pub use units::{unece_units, EuInformation, Range};
 pub use validation::{validate, validate_with, ValidationIssue};
 pub use value::{value_view, ValueView};
 
