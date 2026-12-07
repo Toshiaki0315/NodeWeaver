@@ -303,6 +303,80 @@ button {
   text-decoration: underline;
 }
 
+.comparison-pane {
+  max-height: 35vh;
+  overflow: auto;
+  padding: 8px 16px;
+  border-top: 1px solid #d9e2ec;
+  background: #f5f9ff;
+}
+
+.comparison-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+
+.comparison-header h2 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.comparison-help {
+  margin: 4px 0;
+  font-size: 12px;
+  color: #627d98;
+}
+
+.comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.comparison-table th {
+  position: sticky;
+  top: -8px;
+  background: #f0f4f8;
+  text-align: left;
+  font-weight: 600;
+  color: #486581;
+}
+
+.comparison-table th,
+.comparison-table td {
+  padding: 2px 6px;
+  vertical-align: top;
+  border-bottom: 1px solid #e4ebf2;
+}
+
+.comparison-table td:last-child {
+  overflow-wrap: anywhere;
+}
+
+.diff-added td:first-child {
+  color: #0e7c3a;
+}
+
+.diff-removed td:first-child {
+  color: #ab091e;
+}
+
+.diff-changes {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.diff-before {
+  color: #ab091e;
+}
+
+.diff-after {
+  color: #0e7c3a;
+}
+
 .toolbar button:disabled {
   opacity: 0.4;
 }

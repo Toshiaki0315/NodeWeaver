@@ -1,4 +1,4 @@
-import type { CsvProblem, Reference, ValidationIssue } from '../types/nodeset';
+import type { CsvProblem, DiffKind, Reference, ValidationIssue } from '../types/nodeset';
 import type { CommandError } from '../types/errors';
 
 /** UI の表示言語 */
@@ -336,6 +336,23 @@ const en = {
   chooseAnotherFile: 'Choose another file…',
   csvNodesAdded: (count: number, fileName: string) =>
     `Added ${count} node${count === 1 ? '' : 's'} from ${fileName}`,
+  compareNodeSet: 'Compare…',
+  comparisonTitle: (name: string) => `Differences from ${name}`,
+  comparisonSummary: (added: number, removed: number, changed: number) =>
+    `${added} added, ${removed} removed, ${changed} changed`,
+  comparisonHelp:
+    'Changes in the open NodeSet compared with the chosen file: added nodes are only in the open NodeSet, removed nodes only in the chosen file. NodeIds inside Values are compared as written.',
+  noDifferences: 'No differences.',
+  diffFilter: 'Show',
+  diffAll: 'All',
+  diffKinds: { added: 'Added', removed: 'Removed', changed: 'Changed' } as Record<DiffKind, string>,
+  diffKindColumn: 'Change',
+  diffDetailsColumn: 'Differences',
+  compareAgain: 'Compare again',
+  diffAddedValue: (attribute: string) => `${attribute} (added)`,
+  diffRemovedValue: (attribute: string) => `${attribute} (removed)`,
+  compared: (name: string, count: number) =>
+    `Compared with ${name}: ${count === 0 ? 'no differences' : count === 1 ? '1 node differs' : `${count} nodes differ`}`,
   csvProblem: (problem: CsvProblem): string => {
     switch (problem.kind) {
       case 'unknownNodeClass':
@@ -705,6 +722,24 @@ const ja: Messages = {
   addCsvNodes: (count) => `${count} 件追加`,
   chooseAnotherFile: '別のファイルを選ぶ…',
   csvNodesAdded: (count, fileName) => `${fileName} から ${count} 件のノードを追加しました`,
+  compareNodeSet: '比較…',
+  comparisonTitle: (name) => `${name} との違い`,
+  comparisonSummary: (added, removed, changed) => `追加 ${added}・削除 ${removed}・変更 ${changed}`,
+  comparisonHelp:
+    '選んだファイルと比べた、開いている NodeSet の変化です。「追加」は開いている NodeSet にだけ、「削除」は選んだファイルにだけあるノードです。Value の中の NodeId は書かれたとおりに比べます。',
+  noDifferences: '違いはありません。',
+  diffFilter: '表示',
+  diffAll: 'すべて',
+  diffKinds: { added: '追加', removed: '削除', changed: '変更' },
+  diffKindColumn: '種類',
+  diffDetailsColumn: '違い',
+  compareAgain: 'もう一度比べる',
+  diffAddedValue: (attribute) => `${attribute}（追加）`,
+  diffRemovedValue: (attribute) => `${attribute}（削除）`,
+  compared: (name, count) =>
+    count === 0
+      ? `${name} と比べました（違いはありません）`
+      : `${name} と比べました（違いのあるノード ${count} 件）`,
   csvProblem: (problem) => {
     switch (problem.kind) {
       case 'unknownNodeClass':

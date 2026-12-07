@@ -6,6 +6,7 @@ import App from '../App';
 import {
   addCsvNodes,
   applyEdit,
+  compareNodeSet,
   confirm,
   createNodeSet,
   exportNodesTable,
@@ -57,6 +58,7 @@ vi.mock('../services/tauriClient', () => ({
   pickCsvFile: vi.fn(),
   previewCsvNodes: vi.fn(),
   addCsvNodes: vi.fn(),
+  compareNodeSet: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -100,6 +102,7 @@ const pickExportMock = vi.mocked(pickExportPath);
 const pickCsvMock = vi.mocked(pickCsvFile);
 const previewCsvMock = vi.mocked(previewCsvNodes);
 const addCsvMock = vi.mocked(addCsvNodes);
+const compareMock = vi.mocked(compareNodeSet);
 const unlistenClose = vi.fn();
 
 /** App が登録したウィンドウクローズ要求のハンドラ */
@@ -1147,6 +1150,90 @@ describe('App', () => {
       );
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  describe('comparing with another NodeSet', () => {
+    const comparison = {
+      name: 'old.xml',
+      nodes: [
+        {
+          kind: 'changed' as const,
+          nodeId: 'ns=1;i=1003',
+          nodeClass: 'Variable' as const,
+          browseName: '1:Unit',
+          changes: [{ attribute: 'Description', after: 'Engineering unit' }],
+        },
+      ],
+    };
+
+    it('lists the differences and selects a changed node', async () => {
+      renderInEnglish(<App />);
+      expect(screen.getByRole('button', { name: 'Compare…' })).toBeDisabled();
+      await openFile();
+
+      // 選ぶのをやめたら何もしない
+      pickMock.mockResolvedValueOnce(null);
+      fireEvent.click(screen.getByRole('button', { name: 'Compare…' }));
+      await waitFor(() => expect(pickMock).toHaveBeenCalledTimes(2));
+      expect(compareMock).not.toHaveBeenCalled();
+
+      pickMock.mockResolvedValueOnce('/models/old.xml');
+      compareMock.mockResolvedValueOnce(comparison);
+      fireEvent.click(screen.getByRole('button', { name: 'Compare…' }));
+      const pane = await screen.findByRole('region', { name: 'Differences from old.xml' });
+      expect(compareMock).toHaveBeenCalledWith('/models/old.xml');
+      expect(screen.getByTestId('status-text')).toHaveTextContent(
+        'Compared with old.xml: 1 node differs',
+      );
+
+      fireEvent.click(within(pane).getByRole('button', { name: 'ns=1;i=1003' }));
+      expect(screen.getByRole('treeitem', { name: 'Unit' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+
+      // 編集した後に、同じファイルともう一度比べる
+      compareMock.mockResolvedValueOnce({ name: 'old.xml', nodes: [] });
+      fireEvent.click(within(pane).getByRole('button', { name: 'Compare again' }));
+      expect(await within(pane).findByText('No differences.')).toBeInTheDocument();
+      expect(compareMock).toHaveBeenLastCalledWith('/models/old.xml');
+      expect(screen.getByTestId('status-text')).toHaveTextContent(
+        'Compared with old.xml: no differences',
+      );
+
+      fireEvent.click(within(pane).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('region', { name: 'Differences from old.xml' })).toBeNull();
+    });
+
+    it('shows why the comparison failed', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      pickMock.mockRejectedValueOnce(new Error('dialog failed'));
+      fireEvent.click(screen.getByRole('button', { name: 'Compare…' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('dialog failed');
+
+      pickMock.mockResolvedValueOnce('/models/broken.xml');
+      compareMock.mockRejectedValueOnce({
+        code: 'malformedXml',
+        detail: 'bad tag',
+        message: 'Malformed XML: bad tag',
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Compare…' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('bad tag');
+      expect(screen.queryByRole('region', { name: /Differences from/ })).toBeNull();
+    });
+
+    it('drops the comparison when another NodeSet is opened', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      pickMock.mockResolvedValueOnce('/models/old.xml');
+      compareMock.mockResolvedValueOnce(comparison);
+      fireEvent.click(screen.getByRole('button', { name: 'Compare…' }));
+      await screen.findByRole('region', { name: 'Differences from old.xml' });
+
+      await openFile('/models/other.xml');
+      expect(screen.queryByRole('region', { name: 'Differences from old.xml' })).toBeNull();
     });
   });
 

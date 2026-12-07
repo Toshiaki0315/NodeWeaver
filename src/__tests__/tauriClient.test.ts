@@ -24,6 +24,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 
 import {
   addCsvNodes,
+  compareNodeSet,
   applyEdit,
   confirm,
   createNodeSet,
@@ -223,6 +224,13 @@ describe('tauriClient', () => {
     invokeMock.mockResolvedValueOnce(sampleView);
     await expect(addCsvNodes('/in/nodes.csv')).resolves.toBe(sampleView);
     expect(invokeMock).toHaveBeenLastCalledWith('add_csv_nodes', { path: '/in/nodes.csv' });
+  });
+
+  it('compareNodeSet invokes compare_nodeset with the path', async () => {
+    const comparison = { name: 'old.xml', nodes: [] };
+    invokeMock.mockResolvedValueOnce(comparison);
+    await expect(compareNodeSet('/in/old.xml')).resolves.toBe(comparison);
+    expect(invokeMock).toHaveBeenLastCalledWith('compare_nodeset', { path: '/in/old.xml' });
   });
 
   it('pickCsvFile opens a single-file CSV dialog', async () => {
