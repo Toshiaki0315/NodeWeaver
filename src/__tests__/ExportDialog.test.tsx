@@ -47,6 +47,19 @@ describe('ExportDialog', () => {
     expect(onExport).toHaveBeenCalledWith('selected', 'nodeSet', []);
   });
 
+  it('exports the DataTypes as an XML Schema or a JSON Schema', () => {
+    const { dialog, onExport } = renderDialog(1);
+    expect(within(dialog).getByText(/XML Schema and JSON Schema describe the DataTypes/)).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'XML Schema (XSD)' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'JSON Schema' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+    expect(onExport.mock.calls).toEqual([
+      ['selected', 'xmlSchema', []],
+      ['selected', 'jsonSchema', []],
+    ]);
+  });
+
   it('can switch between the selected nodes and all nodes', () => {
     const { dialog, onExport } = renderDialog(1);
     fireEvent.click(within(dialog).getByRole('radio', { name: 'All nodes' }));

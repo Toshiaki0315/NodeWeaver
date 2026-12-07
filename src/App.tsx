@@ -167,7 +167,13 @@ function baseName(path: string): string {
 /** 開いているファイルの隣に、拡張子を書き出す形式のものに替えて置くパス（未保存なら nodes） */
 function exportPathFor(path: string | null, format: ExportFormat): string {
   // NodeSet2.xml は開いているファイルを上書きしないよう、別の名前にする
-  const extension = { csv: 'csv', markdown: 'md', nodeSet: 'subset.xml' }[format];
+  const extension = {
+    csv: 'csv',
+    markdown: 'md',
+    nodeSet: 'subset.xml',
+    xmlSchema: 'xsd',
+    jsonSchema: 'schema.json',
+  }[format];
   return path === null ? `nodes.${extension}` : withExtension(path, extension);
 }
 
