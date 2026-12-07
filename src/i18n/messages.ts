@@ -266,6 +266,22 @@ const en = {
         return 'Open the NodeSet to import nodes from first';
       case 'nothingCopied':
         return 'Copy nodes first';
+      case 'cloudNoApiKey':
+        return 'Set the API key of the UA Cloud Library first';
+      case 'cloudUnauthorized':
+        return 'The UA Cloud Library did not accept the API key';
+      case 'cloudNotFound':
+        return `The UA Cloud Library has no NodeSet ${error.identifier}`;
+      case 'cloudNoNodeSetXml':
+        return `The UA Cloud Library sent no NodeSet XML for ${error.identifier}`;
+      case 'cloudStatus':
+        return `The UA Cloud Library answered with HTTP status ${error.status}`;
+      case 'cloudConnection':
+        return `Could not connect to the UA Cloud Library: ${error.detail}`;
+      case 'cloudInvalidResponse':
+        return `The UA Cloud Library sent an answer that could not be read: ${error.detail}`;
+      case 'cloudKeyStore':
+        return `Could not use the Keychain for the API key: ${error.detail}`;
       case 'csvEmpty':
         return 'The CSV file has no header row';
       case 'csvMissingColumn':
@@ -349,6 +365,25 @@ const en = {
   noRequiredModels: 'No required models',
   addRequiredModel: 'Add required model',
   removeRequiredModel: (n: number) => `Remove required model ${n}`,
+  cloudLibraryTitle: 'UA Cloud Library',
+  cloudLibraryHelp:
+    'Search the NodeSets published in the UA Cloud Library of the OPC Foundation, and load one as a reference NodeSet or import nodes from it. An API key of the UA Cloud Library is needed; it is kept in the Keychain of this Mac.',
+  apiKey: 'API key',
+  apiKeySet: 'An API key is set.',
+  apiKeyMissing: 'No API key is set.',
+  saveApiKey: 'Save API key',
+  deleteApiKey: 'Delete API key',
+  cloudKeywords: 'Keywords',
+  search: 'Search',
+  cloudBusy: 'Contacting the UA Cloud Library…',
+  cloudNoResults: 'No NodeSets were found.',
+  cloudTitleColumn: 'Title',
+  useAsReference: 'Load as reference',
+  useAsReferenceOf: (title: string) => `Load ${title} as a reference`,
+  importFromCloud: 'Import nodes…',
+  importFromCloudOf: (title: string) => `Import nodes from ${title}`,
+  showMore: 'Show more',
+  cloudReferenceLoaded: (title: string) => `Loaded ${title} from the UA Cloud Library as a reference`,
   validationOptionsTitle: 'Validation settings',
   validationOptionsHelp:
     'Choose which checks run and whether their problems are errors or warnings. The settings are kept for the next time you start the app.',
@@ -501,6 +536,7 @@ const en = {
     search: 'Find Nodes',
     modelInfo: 'Model info…',
     referenceNodeSets: 'Reference NodeSets…',
+    cloudLibrary: 'Search UA Cloud Library…',
     validationOptions: 'Validation settings…',
     help: 'NodeWeaver Help',
     openSample: 'Open Sample NodeSet',
@@ -553,7 +589,7 @@ const en = {
     {
       heading: 'Types and other NodeSets',
       items: [
-        '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app. “Validation settings…” chooses which checks run and whether their problems are errors or warnings.',
+        '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app. “Search UA Cloud Library…” finds NodeSets published by the OPC Foundation and loads them as reference NodeSets or imports nodes from them, using your API key of the UA Cloud Library. “Validation settings…” chooses which checks run and whether their problems are errors or warnings.',
         'The “Type hierarchy” tab above the tree shows the types of the NodeSet under their supertypes. The details of a type list the members it inherits from its supertypes and Interfaces, and which type each comes from.',
         'In the File menu, “Import nodes…” copies nodes with their children from another NodeSet.',
         '“Export…” writes a table of the nodes as CSV or Markdown, or the chosen nodes with the nodes they depend on as a new NodeSet2 XML, and “Add from CSV…” creates nodes from the rows of a CSV file, including ObjectTypes with their Properties, Variables and Methods.',
@@ -844,6 +880,22 @@ const ja: Messages = {
         return '先にノードを取り込む NodeSet を開いてください';
       case 'nothingCopied':
         return '先にノードをコピーしてください';
+      case 'cloudNoApiKey':
+        return '先に UA Cloud Library の API キーを設定してください';
+      case 'cloudUnauthorized':
+        return 'UA Cloud Library が API キーを受け付けませんでした';
+      case 'cloudNotFound':
+        return `UA Cloud Library に NodeSet ${error.identifier} はありません`;
+      case 'cloudNoNodeSetXml':
+        return `UA Cloud Library から ${error.identifier} の NodeSet XML が届きませんでした`;
+      case 'cloudStatus':
+        return `UA Cloud Library が HTTP ステータス ${error.status} を返しました`;
+      case 'cloudConnection':
+        return `UA Cloud Library に接続できませんでした: ${error.detail}`;
+      case 'cloudInvalidResponse':
+        return `UA Cloud Library の応答を読めませんでした: ${error.detail}`;
+      case 'cloudKeyStore':
+        return `API キーのためにキーチェーンを使えませんでした: ${error.detail}`;
       case 'csvEmpty':
         return 'CSV ファイルに見出しの行がありません';
       case 'csvMissingColumn':
@@ -927,6 +979,25 @@ const ja: Messages = {
   noRequiredModels: '依存するモデルはありません',
   addRequiredModel: '依存するモデルを追加',
   removeRequiredModel: (n) => `依存するモデル ${n} を削除`,
+  cloudLibraryTitle: 'UA Cloud Library で探す',
+  cloudLibraryHelp:
+    'OPC Foundation の UA Cloud Library で公開されている NodeSet を探し、参照用 NodeSet として読み込んだり、ノードを取り込んだりします。UA Cloud Library の API キーが必要です（この Mac のキーチェーンに保管します）。',
+  apiKey: 'API キー',
+  apiKeySet: 'API キーは設定済みです。',
+  apiKeyMissing: 'API キーが設定されていません。',
+  saveApiKey: 'API キーを保存',
+  deleteApiKey: 'API キーを削除',
+  cloudKeywords: 'キーワード',
+  search: '検索',
+  cloudBusy: 'UA Cloud Library と通信しています…',
+  cloudNoResults: 'NodeSet は見つかりませんでした。',
+  cloudTitleColumn: 'タイトル',
+  useAsReference: '参照用に読み込む',
+  useAsReferenceOf: (title) => `${title} を参照用に読み込む`,
+  importFromCloud: 'ノードを取り込む…',
+  importFromCloudOf: (title) => `${title} からノードを取り込む`,
+  showMore: 'さらに表示',
+  cloudReferenceLoaded: (title) => `UA Cloud Library の ${title} を参照用に読み込みました`,
   validationOptionsTitle: '検証の設定',
   validationOptionsHelp:
     '実行する検証の項目と、見つかった問題をエラーにするか警告にするかを選びます。設定は次の起動時にも使います。',
@@ -1069,6 +1140,7 @@ const ja: Messages = {
     search: 'ノードを検索',
     modelInfo: 'モデル情報…',
     referenceNodeSets: '参照 NodeSet…',
+    cloudLibrary: 'UA Cloud Library で探す…',
     validationOptions: '検証の設定…',
     help: 'NodeWeaver ヘルプ',
     openSample: 'サンプル NodeSet を開く',
@@ -1122,7 +1194,7 @@ const ja: Messages = {
     {
       heading: '型とほかの NodeSet',
       items: [
-        '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。「検証の設定…」では、実行する検証の項目と、問題をエラー・警告のどちらにするかを選べます。',
+        '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。「UA Cloud Library で探す…」では、OPC Foundation が公開している NodeSet を、UA Cloud Library の API キーを使って探し、参照用に読み込んだりノードを取り込んだりできます。「検証の設定…」では、実行する検証の項目と、問題をエラー・警告のどちらにするかを選べます。',
         'ツリーの上の「型階層」タブで、NodeSet の型を上位の型の下に並べて表示します。型の詳細には、上位の型や Interface から継承した子ノードと、その継承元を表示します。',
         '「ファイル」メニューの「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
         '「書き出し…」でノードの一覧を CSV・Markdown の表に、または選んだノードと依存するノードを新しい NodeSet2 XML に書き出し、「CSV から追加…」で CSV の行からノードをまとめて作ります（ObjectType も、その Property・Variable・Method ごと作れます）。',

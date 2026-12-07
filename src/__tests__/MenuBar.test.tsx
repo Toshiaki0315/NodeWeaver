@@ -117,6 +117,7 @@ describe('MenuBar', () => {
     expect(itemsOf(open('Model'))).toEqual([
       'Model info…',
       'Reference NodeSets…',
+      'Search UA Cloud Library…',
       'Validation settings…',
     ]);
     expect(itemsOf(open('Help'))).toEqual(['NodeWeaver Help⇧⌘/', 'Open Sample NodeSet']);

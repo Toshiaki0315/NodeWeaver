@@ -41,6 +41,10 @@ import {
   onOpenRecent,
   getValidationOptions,
   setValidationOptions,
+  hasCloudApiKey,
+  setCloudApiKey,
+  searchCloudLibrary,
+  downloadCloudNodeSet,
 } from '../services/tauriClient';
 import { messages } from '../i18n/messages';
 import { sampleGraph, sampleOverview, sampleView } from './fixtures';
@@ -86,6 +90,10 @@ vi.mock('../services/tauriClient', async (importOriginal) => ({
   onOpenRecent: vi.fn(),
   getValidationOptions: vi.fn(),
   setValidationOptions: vi.fn(),
+  hasCloudApiKey: vi.fn(),
+  setCloudApiKey: vi.fn(),
+  searchCloudLibrary: vi.fn(),
+  downloadCloudNodeSet: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -143,6 +151,10 @@ const clearRecentMock = vi.mocked(clearRecentFiles);
 const openRecentMock = vi.mocked(onOpenRecent);
 const getValidationMock = vi.mocked(getValidationOptions);
 const setValidationMock = vi.mocked(setValidationOptions);
+const hasCloudKeyMock = vi.mocked(hasCloudApiKey);
+const setCloudKeyMock = vi.mocked(setCloudApiKey);
+const searchCloudMock = vi.mocked(searchCloudLibrary);
+const downloadCloudMock = vi.mocked(downloadCloudNodeSet);
 const unlistenMenu = vi.fn();
 const unlistenClose = vi.fn();
 
@@ -262,6 +274,7 @@ const MENU_OF: Record<string, string> = {
   'Model info…': 'Model',
   'Reference NodeSets…': 'Model',
   'Validation settings…': 'Model',
+  'Search UA Cloud Library…': 'Model',
   'NodeWeaver Help': 'Help',
   'Open Sample NodeSet': 'Help',
   '新規作成…': 'ファイル',
@@ -1571,6 +1584,116 @@ describe('App', () => {
       await Promise.resolve();
       unmount();
       expect(unlistenMenu).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('UA Cloud Library', () => {
+    const devices = {
+      identifier: 7,
+      title: 'Devices',
+      namespaceUri: 'http://opcfoundation.org/UA/DI/',
+    };
+    const page = (count: number, start = 0) =>
+      Array.from({ length: count }, (_, i) => ({
+        identifier: start + i + 100,
+        title: `Model ${start + i}`,
+        namespaceUri: `urn:model:${start + i}`,
+      }));
+
+    async function openCloudDialog(hasKey = true) {
+      renderInEnglish(<App />);
+      expect(menuItem('Search UA Cloud Library…')).toBeDisabled();
+      await openFile();
+      hasCloudKeyMock.mockResolvedValueOnce(hasKey);
+      fireEvent.click(menuItem('Search UA Cloud Library…'));
+      return screen.findByRole('dialog', { name: 'UA Cloud Library' });
+    }
+
+    it('saves the API key and searches page by page', async () => {
+      const dialog = await openCloudDialog(false);
+      expect(dialog).toHaveTextContent('No API key is set');
+      setCloudKeyMock.mockResolvedValueOnce(undefined);
+      hasCloudKeyMock.mockResolvedValueOnce(true);
+      fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'CL-1' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save API key' }));
+      expect(await within(dialog).findByText('An API key is set.')).toBeInTheDocument();
+      expect(setCloudKeyMock).toHaveBeenCalledWith('CL-1');
+
+      searchCloudMock.mockResolvedValueOnce(page(50));
+      fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Keywords' }), {
+        target: { value: 'model' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Search' }));
+      await waitFor(() => expect(within(dialog).getAllByRole('row')).toHaveLength(51));
+      expect(searchCloudMock).toHaveBeenCalledWith('model', 0);
+
+      // 50 件ずつ続きを読む。足りなければ終わり
+      searchCloudMock.mockResolvedValueOnce(page(3, 50));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Show more' }));
+      await waitFor(() => expect(within(dialog).getAllByRole('row')).toHaveLength(54));
+      expect(searchCloudMock).toHaveBeenLastCalledWith('model', 50);
+      expect(within(dialog).queryByRole('button', { name: 'Show more' })).toBeNull();
+
+      // 失敗したら理由を出す
+      searchCloudMock.mockRejectedValueOnce({ code: 'cloudUnauthorized', message: '' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Search' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'The UA Cloud Library did not accept the API key',
+      );
+      setCloudKeyMock.mockRejectedValueOnce({ code: 'cloudKeyStore', detail: 'locked', message: '' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete API key' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Keychain');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog', { name: 'UA Cloud Library' })).toBeNull();
+    });
+
+    it('loads a found NodeSet as a reference', async () => {
+      const dialog = await openCloudDialog();
+      searchCloudMock.mockResolvedValueOnce([devices]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Search' }));
+      await within(dialog).findByRole('table');
+      downloadCloudMock.mockResolvedValueOnce('/data/cloud-library/Devices.7.NodeSet2.xml');
+      loadReferenceMock.mockResolvedValueOnce({ ...sampleView, references: diReferences });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Load Devices as a reference' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('status-text')).toHaveTextContent(
+          'Loaded Devices from the UA Cloud Library as a reference',
+        ),
+      );
+      expect(downloadCloudMock).toHaveBeenCalledWith(7);
+      expect(loadReferenceMock).toHaveBeenCalledWith('/data/cloud-library/Devices.7.NodeSet2.xml');
+      expect(screen.getByRole('dialog', { name: 'UA Cloud Library' })).toBeInTheDocument();
+
+      downloadCloudMock.mockRejectedValueOnce({ code: 'cloudNotFound', identifier: '7', message: '' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Load Devices as a reference' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('has no NodeSet 7');
+    });
+
+    it('imports nodes from a found NodeSet', async () => {
+      const dialog = await openCloudDialog();
+      searchCloudMock.mockResolvedValueOnce([devices]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Search' }));
+      await within(dialog).findByRole('table');
+      downloadCloudMock.mockResolvedValueOnce('/data/cloud-library/Devices.7.NodeSet2.xml');
+      openImportMock.mockResolvedValueOnce({
+        name: 'Devices.7.NodeSet2.xml',
+        nodes: sampleOverview.nodes,
+        tree: sampleOverview.tree,
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Import nodes from Devices' }));
+      const importDialog = await screen.findByRole('dialog', { name: 'Import nodes' });
+      expect(importDialog).toHaveTextContent('Devices.7.NodeSet2.xml');
+      expect(openImportMock).toHaveBeenCalledWith('/data/cloud-library/Devices.7.NodeSet2.xml');
+      expect(screen.queryByRole('dialog', { name: 'UA Cloud Library' })).toBeNull();
+    });
+
+    it('reports when the key store cannot be read', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      hasCloudKeyMock.mockRejectedValueOnce({ code: 'cloudKeyStore', detail: 'locked', message: '' });
+      fireEvent.click(menuItem('Search UA Cloud Library…'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Keychain');
+      expect(screen.queryByRole('dialog', { name: 'UA Cloud Library' })).toBeNull();
     });
   });
 

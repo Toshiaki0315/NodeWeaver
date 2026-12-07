@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::domain::{
     build_tree, diff_nodesets, export_nodes, inherited_members, new_nodeset, plan_csv_nodes,
@@ -19,7 +19,10 @@ use crate::reference_store;
 use crate::sample::{SAMPLE_FILE_NAME, SAMPLE_NODESET};
 use crate::xml::{read_nodeset_with_report, write_nodeset};
 
+pub mod cloud;
 mod error;
+use crate::domain::cloud_library::{CloudLibraryError, CloudNodeSet};
+use cloud::CloudState;
 pub use error::CommandError;
 
 /// 最近使ったファイルとして覚えておく数
@@ -674,6 +677,47 @@ pub fn get_inherited_members(
 /// EngineeringUnits に選べる単位（UNECE）
 pub fn units() -> Vec<EuInformation> {
     unece_units()
+}
+
+/// UA Cloud Library の API キーを設定してあるか
+#[tauri::command]
+pub fn has_cloud_api_key(cloud: State<'_, CloudState>) -> Result<bool, CommandError> {
+    cloud.has_api_key()
+}
+
+/// UA Cloud Library の API キーをキーチェーンに覚える（空なら忘れる）
+#[tauri::command]
+pub fn set_cloud_api_key(cloud: State<'_, CloudState>, key: String) -> Result<(), CommandError> {
+    cloud.set_api_key(&key)
+}
+
+/// UA Cloud Library で NodeSet を探す
+#[tauri::command]
+pub async fn search_cloud_library(
+    app: AppHandle,
+    query: String,
+    offset: u32,
+) -> Result<Vec<CloudNodeSet>, CommandError> {
+    in_background(app, move |cloud| cloud.search(&query, offset)).await
+}
+
+/// UA Cloud Library から NodeSet をダウンロードし、置いたファイルのパスを返す
+#[tauri::command]
+pub async fn download_cloud_nodeset(
+    app: AppHandle,
+    identifier: i64,
+) -> Result<String, CommandError> {
+    in_background(app, move |cloud| cloud.download(identifier)).await
+}
+
+/// 通信を、画面を止めないよう別のスレッドで行う
+async fn in_background<T: Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(&CloudState) -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || work(&app.state::<CloudState>()))
+        .await
+        .map_err(|err| CloudLibraryError::Connection(err.to_string()))?
 }
 
 #[tauri::command]

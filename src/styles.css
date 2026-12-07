@@ -1317,3 +1317,32 @@ button {
 .analog-properties .range-bound input {
   width: 96px;
 }
+
+/* UA Cloud Library */
+.cloud-library-dialog {
+  width: min(900px, 92vw);
+}
+
+.cloud-row,
+.dialog form.cloud-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.cloud-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.cloud-api-key p {
+  margin: 0 0 6px;
+}
+
+.cloud-actions {
+  white-space: nowrap;
+}
+
+.cloud-actions button + button {
+  margin-left: 4px;
+}

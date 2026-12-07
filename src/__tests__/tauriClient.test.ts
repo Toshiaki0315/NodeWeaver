@@ -41,6 +41,10 @@ import {
   getUnits,
   getValidationOptions,
   setValidationOptions,
+  hasCloudApiKey,
+  setCloudApiKey,
+  searchCloudLibrary,
+  downloadCloudNodeSet,
   importNodes,
   copyNodes,
   pasteNodes,
@@ -374,6 +378,21 @@ describe('tauriClient', () => {
     expect(invokeMock).toHaveBeenCalledWith('get_type_hierarchy');
     await expect(getUnits()).resolves.toEqual([]);
     expect(invokeMock).toHaveBeenCalledWith('get_units');
+  });
+
+  it('uses the UA Cloud Library', async () => {
+    invokeMock.mockResolvedValueOnce(true);
+    await expect(hasCloudApiKey()).resolves.toBe(true);
+    expect(invokeMock).toHaveBeenLastCalledWith('has_cloud_api_key');
+    invokeMock.mockResolvedValueOnce(undefined);
+    await setCloudApiKey('CL-1');
+    expect(invokeMock).toHaveBeenLastCalledWith('set_cloud_api_key', { key: 'CL-1' });
+    invokeMock.mockResolvedValueOnce([]);
+    await expect(searchCloudLibrary('DI', 50)).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenLastCalledWith('search_cloud_library', { query: 'DI', offset: 50 });
+    invokeMock.mockResolvedValueOnce('/data/DI.7.NodeSet2.xml');
+    await expect(downloadCloudNodeSet(7)).resolves.toBe('/data/DI.7.NodeSet2.xml');
+    expect(invokeMock).toHaveBeenLastCalledWith('download_cloud_nodeset', { identifier: 7 });
   });
 
   it('reads and changes the validation options', async () => {

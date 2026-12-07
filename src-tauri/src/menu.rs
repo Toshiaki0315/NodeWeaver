@@ -309,6 +309,7 @@ pub const NODE_ITEMS: &[Option<ActionItem>] = &[
 pub const MODEL_ITEMS: &[Option<ActionItem>] = &[
     item("modelInfo", None),
     item("referenceNodeSets", None),
+    item("cloudLibrary", None),
     item("validationOptions", None),
 ];
 /// 「最近使ったファイルを開く」の、ファイルの一覧の後の項目
@@ -338,6 +339,7 @@ pub const ACTIONS: &[&str] = &[
     "search",
     "modelInfo",
     "referenceNodeSets",
+    "cloudLibrary",
     "validationOptions",
     "help",
     "openSample",
@@ -369,6 +371,7 @@ pub fn action_label(language: Language, app_name: &str, action: &str) -> String 
         "search" => ("ノードを検索", "Find Nodes"),
         "modelInfo" => ("モデル情報…", "Model info…"),
         "referenceNodeSets" => ("参照 NodeSet…", "Reference NodeSets…"),
+        "cloudLibrary" => ("UA Cloud Library で探す…", "Search UA Cloud Library…"),
         "validationOptions" => ("検証の設定…", "Validation settings…"),
         "help" => {
             return match language {
@@ -606,7 +609,12 @@ mod tests {
         );
         assert_eq!(
             describe(MODEL_ITEMS),
-            ["modelInfo", "referenceNodeSets", "validationOptions"]
+            [
+                "modelInfo",
+                "referenceNodeSets",
+                "cloudLibrary",
+                "validationOptions"
+            ]
         );
         // 「最近使ったファイルを開く」の、ファイルの一覧の後の項目
         assert_eq!(describe(RECENT_ITEMS), ["clearRecent"]);

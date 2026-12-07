@@ -121,6 +121,21 @@ export interface TreeItem {
   children: TreeItem[];
 }
 
+/** UA Cloud Library の 1 回の検索で受け取る件数（Rust 側 `domain::cloud_library::PAGE_SIZE`） */
+export const CLOUD_PAGE_SIZE = 50;
+
+/** UA Cloud Library で見つかった NodeSet（Rust 側 `domain::cloud_library::CloudNodeSet`） */
+export interface CloudNodeSet {
+  /** ダウンロードに使う番号 */
+  identifier: number;
+  title: string;
+  namespaceUri: string;
+  version?: string;
+  /** 公開日（YYYY-MM-DD） */
+  publicationDate?: string;
+  description?: string;
+}
+
 /** 検証の項目（Rust 側 `domain::ValidationRule`。設定画面に並べる順） */
 export const VALIDATION_RULES = [
   'duplicateNodeId',

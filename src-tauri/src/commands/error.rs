@@ -6,6 +6,7 @@ use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 use thiserror::Error;
 
+use crate::domain::cloud_library::CloudLibraryError;
 use crate::domain::{
     CsvError, DomainError, EditError, NewNodeSetError, NodeId, OPC_UA_NAMESPACE_URI,
 };
@@ -44,6 +45,8 @@ pub enum CommandError {
     NoImportSource,
     #[error("Copy nodes first")]
     NothingCopied,
+    #[error(transparent)]
+    CloudLibrary(#[from] CloudLibraryError),
 }
 
 /// エラーの種類と、文に埋め込む値（名前と文字列）
@@ -77,6 +80,7 @@ impl CommandError {
             Self::ReferenceNotLoaded(uri) => ("referenceNotLoaded", vec![("uri", uri.clone())]),
             Self::NoImportSource => ("noImportSource", vec![]),
             Self::NothingCopied => ("nothingCopied", vec![]),
+            Self::CloudLibrary(err) => cloud_details(err),
         }
     }
 }
@@ -254,6 +258,21 @@ fn new_nodeset_details(err: &NewNodeSetError) -> Details {
     }
 }
 
+fn cloud_details(err: &CloudLibraryError) -> Details {
+    let detail = |text: &String| vec![("detail", text.clone())];
+    let identifier = |id: &i64| vec![("identifier", id.to_string())];
+    match err {
+        CloudLibraryError::NoApiKey => ("cloudNoApiKey", vec![]),
+        CloudLibraryError::Unauthorized => ("cloudUnauthorized", vec![]),
+        CloudLibraryError::NotFound(id) => ("cloudNotFound", identifier(id)),
+        CloudLibraryError::Status(status) => ("cloudStatus", vec![("status", status.to_string())]),
+        CloudLibraryError::Connection(text) => ("cloudConnection", detail(text)),
+        CloudLibraryError::InvalidResponse(text) => ("cloudInvalidResponse", detail(text)),
+        CloudLibraryError::NoNodeSetXml(id) => ("cloudNoNodeSetXml", identifier(id)),
+        CloudLibraryError::KeyStore(text) => ("cloudKeyStore", detail(text)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,6 +364,46 @@ mod tests {
             (CommandError::NotSavedYet, "notSavedYet", json!({})),
             (CommandError::NoImportSource, "noImportSource", json!({})),
             (CommandError::NothingCopied, "nothingCopied", json!({})),
+            (
+                CloudLibraryError::NoApiKey.into(),
+                "cloudNoApiKey",
+                json!({}),
+            ),
+            (
+                CloudLibraryError::Unauthorized.into(),
+                "cloudUnauthorized",
+                json!({}),
+            ),
+            (
+                CloudLibraryError::NotFound(7).into(),
+                "cloudNotFound",
+                json!({ "identifier": "7" }),
+            ),
+            (
+                CloudLibraryError::Status(500).into(),
+                "cloudStatus",
+                json!({ "status": "500" }),
+            ),
+            (
+                CloudLibraryError::Connection("offline".into()).into(),
+                "cloudConnection",
+                json!({ "detail": "offline" }),
+            ),
+            (
+                CloudLibraryError::InvalidResponse("eof".into()).into(),
+                "cloudInvalidResponse",
+                json!({ "detail": "eof" }),
+            ),
+            (
+                CloudLibraryError::NoNodeSetXml(7).into(),
+                "cloudNoNodeSetXml",
+                json!({ "identifier": "7" }),
+            ),
+            (
+                CloudLibraryError::KeyStore("locked".into()).into(),
+                "cloudKeyStore",
+                json!({ "detail": "locked" }),
+            ),
             (EditError::NoNodesToAdd.into(), "noNodesToAdd", json!({})),
             (
                 EditError::Csv(CsvError::Empty).into(),
