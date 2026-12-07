@@ -230,6 +230,9 @@ fn edit_details(err: &EditError) -> Details {
         EditError::NodeIdOutsideModel(id) => ("nodeIdOutsideModel", node(id)),
         EditError::NotNumericNodeId(id) => ("notNumericNodeId", node(id)),
         EditError::NoFreeNumbers(id) => ("noFreeNumbers", node(id)),
+        EditError::NotATypeNode(id) => ("notATypeNode", node(id)),
+        EditError::NoModellingRule(id) => ("noModellingRule", node(id)),
+        EditError::SymmetricWithInverseName(id) => ("symmetricWithInverseName", node(id)),
     }
 }
 
@@ -625,6 +628,21 @@ mod tests {
             (
                 EditError::NoFreeNumbers(node()).into(),
                 "noFreeNumbers",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NotATypeNode(node()).into(),
+                "notATypeNode",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NoModellingRule(node()).into(),
+                "noModellingRule",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::SymmetricWithInverseName(node()).into(),
+                "symmetricWithInverseName",
                 json!({ "nodeId": "ns=1;i=7" }),
             ),
             (

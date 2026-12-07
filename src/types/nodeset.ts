@@ -153,6 +153,27 @@ export interface NodeSetOverview {
   methodArguments: (MethodArguments | null)[];
   /** `nodes` と同じ並びで、定義を持てる DataType ならその種類 */
   definitionKinds: (DefinitionKind | null)[];
+  /** `nodes` と同じ並びで、インスタンス宣言（型の下の Object・Variable・Method）ならその ModellingRule */
+  instanceDeclarations: (InstanceDeclaration | null)[];
+}
+
+/** Rust 側 `domain::type_attributes::ModellingRule`（インスタンス宣言の標準の ModellingRule） */
+export type ModellingRule =
+  | 'Mandatory'
+  | 'Optional'
+  | 'MandatoryPlaceholder'
+  | 'OptionalPlaceholder';
+
+/** Rust 側 `domain::type_attributes::InstanceDeclaration` */
+export interface InstanceDeclaration {
+  modellingRule?: ModellingRule;
+}
+
+/** 型の属性の変更（Symmetric・InverseName は ReferenceType だけが持つ） */
+export interface TypeAttributesUpdate {
+  isAbstract: boolean;
+  symmetric?: boolean;
+  inverseName?: LocalizedText;
 }
 
 /** Rust 側 `domain::Argument`（Method の引数） */
@@ -300,6 +321,8 @@ export type Edit =
     }
   | { type: 'addTopLevelNode'; nodeClass: NodeClass; browseName: string }
   | ({ type: 'updateVariable'; nodeId: string } & VariableUpdate)
+  | { type: 'setModellingRule'; nodeId: string; rule?: ModellingRule }
+  | ({ type: 'updateTypeAttributes'; nodeId: string } & TypeAttributesUpdate)
   | {
       type: 'instantiate';
       typeId: string;

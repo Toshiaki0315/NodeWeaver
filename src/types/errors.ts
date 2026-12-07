@@ -46,7 +46,10 @@ export type CommandError = { message: string } & (
         | 'cannotPasteInto'
         | 'nodeIdOutsideModel'
         | 'notNumericNodeId'
-        | 'noFreeNumbers';
+        | 'noFreeNumbers'
+        | 'notATypeNode'
+        | 'noModellingRule'
+        | 'symmetricWithInverseName';
       nodeId: string;
     }
   | { code: 'menuFailed' | 'malformedXml'; detail: string }
