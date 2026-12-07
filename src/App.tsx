@@ -27,6 +27,7 @@ import {
   applyEdit,
   compareNodeSet,
   confirm,
+  copyNodes,
   createNodeSet,
   exportNodesTable,
   getReferenceGraph,
@@ -38,6 +39,7 @@ import {
   pickExportPath,
   onCloseRequested,
   openNodeSet,
+  pasteNodes,
   pickNodeSetFile,
   pickSavePath,
   redo,
@@ -84,6 +86,10 @@ interface GraphResult {
   error?: Localized;
 }
 
+function nodeIds(nodes: UANode[]): string[] {
+  return nodes.map((node) => node.nodeId);
+}
+
 function baseName(path: string): string {
   return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 }
@@ -106,6 +112,43 @@ function isTextInput(target: EventTarget | null): boolean {
     target instanceof HTMLElement &&
     target.closest('input, textarea, select, [contenteditable="true"]') !== null
   );
+}
+
+type ShortcutAction =
+  'save' | 'saveAs' | 'undo' | 'redo' | 'copy' | 'paste' | 'duplicate' | 'remove';
+
+/**
+ * キー入力に割り当てた操作（割り当てが無ければ null）。
+ * テキスト入力欄の中の取り消し・コピー・貼り付け・削除と、画面の文字を選んでいるときのコピーは
+ * ブラウザ標準に任せる
+ */
+function shortcutAction(event: KeyboardEvent): ShortcutAction | 'search' | null {
+  const inText = isTextInput(event.target);
+  if (!(event.metaKey || event.ctrlKey)) {
+    return !inText && (event.key === 'Delete' || event.key === 'Backspace') ? 'remove' : null;
+  }
+  const key = event.key.toLowerCase();
+  if (key === 's') {
+    return event.shiftKey ? 'saveAs' : 'save';
+  }
+  if (key === 'f') {
+    return 'search';
+  }
+  if (inText) {
+    return null;
+  }
+  switch (key) {
+    case 'z':
+      return event.shiftKey ? 'redo' : 'undo';
+    case 'c':
+      return window.getSelection()?.isCollapsed === false ? null : 'copy';
+    case 'v':
+      return 'paste';
+    case 'd':
+      return 'duplicate';
+    default:
+      return null;
+  }
 }
 
 export function App() {
@@ -154,6 +197,8 @@ export function App() {
     path: string;
     result: NodeSetComparison;
   } | null>(null);
+  /** コピーしたノードの数（コピーしていなければ 0）。別の NodeSet を開いても貼り付けられる */
+  const [copiedCount, setCopiedCount] = useState(0);
   /** ノードを取り込む元の NodeSet（ダイアログを閉じても覚えておく） */
   const [importSource, setImportSource] = useState<ImportSource | null>(null);
   /** ファイル名（未保存の新規 NodeSet は「無題」） */
@@ -473,40 +518,6 @@ export function App() {
     };
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey)) {
-        return;
-      }
-      const key = event.key.toLowerCase();
-      if (key === 's') {
-        event.preventDefault();
-        if (event.shiftKey) {
-          if (canSaveAs) {
-            void handleSave(true);
-          }
-        } else if (canSave) {
-          void handleSave(false);
-        }
-        return;
-      }
-      // テキスト入力中の取り消しはブラウザ標準に任せる
-      if (key !== 'z' || isTextInput(event.target)) {
-        return;
-      }
-      event.preventDefault();
-      if (event.shiftKey) {
-        if (canRedo) {
-          void handleRedo();
-        }
-      } else if (canUndo) {
-        void handleUndo();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canUndo, canRedo, canSave, canSaveAs, handleUndo, handleRedo, handleSave]);
-
   const nodes = useMemo(() => view?.overview.nodes ?? [], [view]);
   /** NodeSet のノードと、参照用 NodeSet から使える型（選択肢と表示名に使う） */
   const knownNodes = useMemo(
@@ -625,8 +636,6 @@ export function App() {
       }),
     );
 
-  const nodeIds = (selection: UANode[]) => selection.map((node) => node.nodeId);
-
   const handleDuplicateNodes = (selection: UANode[]) =>
     runEdit(() => applyEdit({ type: 'duplicateNodes', nodeIds: nodeIds(selection) }), true);
 
@@ -660,6 +669,83 @@ export function App() {
         : null,
     );
 
+  const selection = multiSelection ?? (selectedNode ? [selectedNode] : []);
+  const pasteParent = multiSelection ? null : selectedNode;
+
+  /** 選んだノードを子孫ごとコピーする */
+  const handleCopy = async (nodesToCopy: UANode[]) => {
+    try {
+      const count = await copyNodes(nodeIds(nodesToCopy));
+      setCopiedCount(count);
+      setError(null);
+      setStatus((m) => m.nodesCopied(count));
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** コピーしたノードを `parent` の下（null なら最上位）に貼り付ける */
+  const handlePaste = (parent: UANode | null) =>
+    runEdit(async () => {
+      const next = await pasteNodes(parent?.nodeId ?? null);
+      setStatus((m) => m.nodesPasted(copiedCount));
+      return next;
+    });
+
+  /** ツリーでドラッグしたノードを、落とした先のノードの下へ移す */
+  const handleDropNodes = (indexes: number[], parentIndex: number) =>
+    runEdit(
+      () =>
+        applyEdit({
+          type: 'moveNodesInto',
+          nodeIds: indexes.map((index) => nodes[index].nodeId),
+          parent: nodes[parentIndex].nodeId,
+        }),
+      true,
+    );
+
+  /**
+   * キーボードショートカットで実行する操作（今はできないものは null）。
+   * キー入力のハンドラは一度だけ登録し、最新の選択と状態の操作をここから読む
+   */
+  const shortcuts = useRef<Record<ShortcutAction, (() => void) | null> | null>(null);
+  shortcuts.current = {
+    save: canSave ? () => void handleSave(false) : null,
+    saveAs: canSaveAs ? () => void handleSave(true) : null,
+    undo: canUndo ? () => void handleUndo() : null,
+    redo: canRedo ? () => void handleRedo() : null,
+    copy: selection.length > 0 ? () => void handleCopy(selection) : null,
+    paste: copiedCount > 0 && view ? () => void handlePaste(pasteParent) : null,
+    duplicate: multiSelection
+      ? () => void handleDuplicateNodes(multiSelection)
+      : selectedNode && (() => void handleDuplicate(selectedNode)),
+    remove: multiSelection
+      ? () => void handleDeleteNodes(multiSelection)
+      : selectedNode && (() => void handleDelete(selectedNode)),
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = shortcutAction(event);
+      if (action === null) {
+        return;
+      }
+      if (action === 'search') {
+        event.preventDefault();
+        document.querySelector<HTMLInputElement>('.node-search input')?.focus();
+        return;
+      }
+      const run = shortcuts.current?.[action];
+      // 保存・取り消し・やり直し・複製はできなくてもブラウザ標準の動作をさせない
+      if (run || ['save', 'saveAs', 'undo', 'redo', 'duplicate'].includes(action)) {
+        event.preventDefault();
+      }
+      run?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <div className="app">
       <header className="toolbar">
@@ -681,6 +767,24 @@ export function App() {
         </button>
         <button type="button" onClick={handleRedo} disabled={!canRedo}>
           {t.redo}
+        </button>
+        <button
+          type="button"
+          title={t.copyTitle}
+          aria-keyshortcuts="Meta+C"
+          onClick={() => handleCopy(selection)}
+          disabled={selection.length === 0}
+        >
+          {t.copy}
+        </button>
+        <button
+          type="button"
+          title={pasteParent ? t.pasteUnder(nodeLabel(pasteParent)) : t.pasteAtTopLevel}
+          aria-keyshortcuts="Meta+V"
+          onClick={() => handlePaste(pasteParent)}
+          disabled={copiedCount === 0 || !view}
+        >
+          {t.paste}
         </button>
         <button type="button" onClick={() => setModelDialog({})} disabled={!view}>
           {t.modelInfo}
@@ -749,6 +853,7 @@ export function App() {
               onSelectMany={(indexes) =>
                 setSelectedNodeIds(indexes.map((index) => nodes[index].nodeId))
               }
+              onDropNodes={handleDropNodes}
             />
             <AddTopLevelNodeForm
               key={`top:${viewVersion}`}

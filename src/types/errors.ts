@@ -13,6 +13,7 @@ export type CommandError = { message: string } & (
       code:
         | 'noDocument'
         | 'noImportSource'
+        | 'nothingCopied'
         | 'csvEmpty'
         | 'noNodesToAdd'
         | 'notSavedYet'
@@ -41,7 +42,8 @@ export type CommandError = { message: string } & (
         | 'noDefinition'
         | 'targetNotFound'
         | 'cannotMove'
-        | 'moveIntoOwnSubtree';
+        | 'moveIntoOwnSubtree'
+        | 'cannotPasteInto';
       nodeId: string;
     }
   | { code: 'menuFailed' | 'malformedXml'; detail: string }

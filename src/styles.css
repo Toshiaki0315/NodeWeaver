@@ -202,6 +202,22 @@ button {
   padding: 0;
 }
 
+/* クリックで受け取るフォーカス（キー操作用）。選択行の色で位置は分かるので枠は出さない */
+.node-tree:focus {
+  outline: none;
+}
+
+/* ドラッグ中は文字を選ばず、つかんでいるカーソルにする */
+.node-tree {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.node-tree.dragging,
+.node-tree.dragging .tree-label {
+  cursor: grabbing;
+}
+
 .tree-row {
   display: flex;
   align-items: center;
@@ -239,6 +255,13 @@ button {
 [role='treeitem'][aria-selected='true'] > .tree-row > .tree-label {
   background: #2f6fbf;
   color: #ffffff;
+}
+
+/* ドラッグしているノードを落とせば、その下へ移る行 */
+.tree-row.drop-target > .tree-label {
+  outline: 2px dashed #2f6fbf;
+  outline-offset: -2px;
+  background: #e4ecf7;
 }
 
 /* 選択行の青い背景の上でも一致部分が読めるようにする */

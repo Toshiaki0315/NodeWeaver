@@ -8,6 +8,9 @@ use super::hierarchy::is_hierarchical_reference_type;
 use super::{Identifier, NodeId, NodeSet, QualifiedName, Reference, UANode};
 
 const HAS_SUBTYPE: &str = "HasSubtype";
+const FOLDER_TYPE: u32 = 61;
+const PROPERTY_TYPE: u32 = 68;
+const OBJECTS_FOLDER: u32 = 85;
 
 /// `node_id` のノードを子孫ごと複製し、同じ親の下に置く。複製したノードの NodeId を返す。
 ///
@@ -210,6 +213,77 @@ pub(super) fn move_nodes(
         move_node(set, &node_id, parent.clone())?;
     }
     Ok(())
+}
+
+/// 選んだノードをそれぞれ子孫ごと `parent` の下へ移す（ツリーへのドラッグ＆ドロップ）。
+/// 参照型は今の親とのつながりと同じものを使い、つながりが無ければ親と子から決める
+pub(super) fn move_nodes_into(
+    set: &mut NodeSet,
+    node_ids: &[NodeId],
+    parent: &NodeId,
+) -> Result<(), EditError> {
+    if node_ids.is_empty() {
+        return Err(EditError::EmptySelection);
+    }
+    for node_id in topmost(set, node_ids) {
+        let node = set
+            .find_node(&node_id)
+            .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+        let reference_type = parent_reference_type(set, &node_id)
+            .unwrap_or_else(|| child_reference_type(set, parent, node));
+        move_node(
+            set,
+            &node_id,
+            ParentLink {
+                node_id: parent.clone(),
+                reference_type,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// `node_id` のノードと今の親をつなぐ（サブタイプ以外の）階層参照の型
+pub(super) fn parent_reference_type(set: &NodeSet, node_id: &NodeId) -> Option<String> {
+    set.find_node(node_id)?
+        .base()
+        .references
+        .iter()
+        .filter(|r| !r.is_forward)
+        .chain(
+            set.nodes
+                .iter()
+                .flat_map(|other| other.base().references.iter())
+                .filter(|r| r.is_forward && &r.target == node_id),
+        )
+        .find(|r| is_child_reference(set, &r.reference_type))
+        .map(|r| r.reference_type.clone())
+}
+
+/// 親とのつながりが分からないノードを `parent` の下に置くときの参照型。
+/// Objects フォルダーやフォルダー（FolderType）の下は Organizes、プロパティ（PropertyType）は HasProperty、
+/// それ以外は HasComponent
+pub(super) fn child_reference_type(set: &NodeSet, parent: &NodeId, node: &UANode) -> String {
+    let type_definition = |node: &UANode| {
+        node.base()
+            .references
+            .iter()
+            .find(|r| {
+                r.is_forward && same_reference_type(set, &r.reference_type, "HasTypeDefinition")
+            })
+            .map(|r| r.target.clone())
+    };
+    let parent_is_folder = *parent == NodeId::numeric(0, OBJECTS_FOLDER)
+        || set.find_node(parent).and_then(type_definition) == Some(NodeId::numeric(0, FOLDER_TYPE));
+    if parent_is_folder {
+        "Organizes".into()
+    } else if matches!(node, UANode::Variable(_))
+        && type_definition(node) == Some(NodeId::numeric(0, PROPERTY_TYPE))
+    {
+        "HasProperty".into()
+    } else {
+        "HasComponent".into()
+    }
 }
 
 pub(super) fn is_child_reference(set: &NodeSet, reference_type: &str) -> bool {
@@ -656,6 +730,93 @@ mod tests {
             move_nodes(&mut set, &[], link(id(3), "HasComponent")),
             Err(EditError::EmptySelection)
         );
+    }
+
+    #[test]
+    fn moves_nodes_into_a_parent_keeping_how_they_were_attached() {
+        let mut set = plant();
+        // Pump は Plant に HasComponent でつながっていたので、Boiler の下でも HasComponent
+        move_nodes_into(&mut set, &[id(4)], &id(2)).unwrap();
+        assert_eq!(children_names(&set, &id(2)), ["1:Temperature", "1:Pump"]);
+        assert!(refs(&set, &id(4)).contains(&r("HasComponent", false, "ns=1;i=2")));
+        assert_eq!(parent_node_id(&set, &id(4)), Some(id(2)));
+        assert_eq!(
+            move_nodes_into(&mut set, &[id(1)], &id(4)),
+            Err(EditError::MoveIntoOwnSubtree(id(1)))
+        );
+
+        let mut set = plant();
+        set.nodes.push(set.find_node(&id(4)).unwrap().clone());
+        let index = set.nodes.len() - 1;
+        let orphan = set.nodes[index].base_mut();
+        orphan.node_id = id(20);
+        orphan.browse_name = QualifiedName::new(1, "Orphan");
+        orphan
+            .references
+            .retain(|r| r.reference_type == "HasTypeDefinition");
+        move_nodes_into(&mut set, &[id(20)], &id(4)).unwrap();
+        // 親とのつながりが無かったノードは親から決める
+        assert!(refs(&set, &id(20)).contains(&r("HasComponent", false, "ns=1;i=4")));
+        assert_eq!(
+            move_nodes_into(&mut set, &[], &id(4)),
+            Err(EditError::EmptySelection)
+        );
+    }
+
+    #[test]
+    fn chooses_the_reference_to_a_new_parent_from_the_parent_and_the_child() {
+        let mut set = plant();
+        let pump = set.find_node(&id(4)).unwrap().clone();
+        let temperature = set.find_node(&id(3)).unwrap().clone();
+        assert_eq!(
+            child_reference_type(&set, &NodeId::numeric(0, 85), &pump),
+            "Organizes"
+        );
+        assert_eq!(child_reference_type(&set, &id(1), &pump), "HasComponent");
+        assert_eq!(
+            child_reference_type(&set, &id(99), &temperature),
+            "HasComponent"
+        );
+
+        let mut property = temperature.clone();
+        property.base_mut().references = vec![Reference {
+            reference_type: "HasTypeDefinition".into(),
+            is_forward: true,
+            target: NodeId::numeric(0, 68),
+        }];
+        assert_eq!(child_reference_type(&set, &id(1), &property), "HasProperty");
+
+        // フォルダー（FolderType のインスタンス）の下は Organizes
+        for reference in &mut set.nodes[0].base_mut().references {
+            if reference.reference_type == "HasTypeDefinition" {
+                reference.target = NodeId::numeric(0, 61);
+            }
+        }
+        assert_eq!(child_reference_type(&set, &id(1), &pump), "Organizes");
+    }
+
+    #[test]
+    fn finds_how_a_node_hangs_from_its_parent_past_other_inverse_references() {
+        let mut set = plant();
+        assert_eq!(
+            parent_reference_type(&set, &id(4)).as_deref(),
+            Some("HasComponent")
+        );
+        // 階層でない逆向き参照が先にあっても、その後ろの階層参照を見つける
+        set.nodes[3].base_mut().references.insert(
+            0,
+            Reference {
+                reference_type: "GeneratesEvent".into(),
+                is_forward: false,
+                target: id(1),
+            },
+        );
+        assert_eq!(
+            parent_reference_type(&set, &id(4)).as_deref(),
+            Some("HasComponent")
+        );
+        assert_eq!(parent_reference_type(&set, &id(12)), None);
+        assert_eq!(parent_reference_type(&set, &id(99)), None);
     }
 
     #[test]

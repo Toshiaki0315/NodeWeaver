@@ -42,6 +42,8 @@ pub enum CommandError {
     ReferenceNotLoaded(String),
     #[error("Open the NodeSet to import nodes from first")]
     NoImportSource,
+    #[error("Copy nodes first")]
+    NothingCopied,
 }
 
 /// エラーの種類と、文に埋め込む値（名前と文字列）
@@ -74,6 +76,7 @@ impl CommandError {
             Self::NotSavedYet => ("notSavedYet", vec![]),
             Self::ReferenceNotLoaded(uri) => ("referenceNotLoaded", vec![("uri", uri.clone())]),
             Self::NoImportSource => ("noImportSource", vec![]),
+            Self::NothingCopied => ("nothingCopied", vec![]),
         }
     }
 }
@@ -191,6 +194,7 @@ fn edit_details(err: &EditError) -> Details {
         EditError::EmptySelection => ("emptySelection", vec![]),
         EditError::CannotMove(id) => ("cannotMove", node(id)),
         EditError::MoveIntoOwnSubtree(id) => ("moveIntoOwnSubtree", node(id)),
+        EditError::CannotPasteInto(id) => ("cannotPasteInto", node(id)),
         EditError::DuplicateReference {
             node_id,
             reference_type,
@@ -326,6 +330,7 @@ mod tests {
         let cases: Vec<(CommandError, &str, Value)> = vec![
             (CommandError::NotSavedYet, "notSavedYet", json!({})),
             (CommandError::NoImportSource, "noImportSource", json!({})),
+            (CommandError::NothingCopied, "nothingCopied", json!({})),
             (EditError::NoNodesToAdd.into(), "noNodesToAdd", json!({})),
             (
                 EditError::Csv(CsvError::Empty).into(),
@@ -547,6 +552,11 @@ mod tests {
             (
                 EditError::MoveIntoOwnSubtree(node()).into(),
                 "moveIntoOwnSubtree",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::CannotPasteInto(node()).into(),
+                "cannotPasteInto",
                 json!({ "nodeId": "ns=1;i=7" }),
             ),
             (

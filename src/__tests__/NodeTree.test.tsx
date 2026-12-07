@@ -1,6 +1,7 @@
 import { act, screen, fireEvent, within } from '@testing-library/react';
 import { renderInEnglish, renderInJapanese } from './i18n';
 import { afterEach, describe, it, expect, vi } from 'vitest';
+import { useState } from 'react';
 import { NodeTree } from '../components/NodeTree';
 import { sampleOverview } from './fixtures';
 import type { UANode } from '../types/nodeset';
@@ -142,6 +143,157 @@ describe('NodeTree', () => {
       fireEvent.click(label('Temperature'), { shiftKey: true });
       expect(onSelect.mock.calls).toEqual([[3], [1]]);
       expect(screen.getByRole('tree')).not.toHaveAttribute('aria-multiselectable');
+    });
+  });
+
+  describe('keyboard', () => {
+    function KeyboardTree() {
+      const [selected, setSelected] = useState<number | null>(null);
+      return (
+        <NodeTree
+          nodes={sampleOverview.nodes}
+          tree={sampleOverview.tree}
+          selectedIndex={selected}
+          onSelect={setSelected}
+        />
+      );
+    }
+    const selectedName = () =>
+      screen
+        .getAllByRole('treeitem')
+        .filter((item) => item.getAttribute('aria-selected') === 'true')
+        .map((item) => item.getAttribute('aria-label'));
+    const press = (key: string) => fireEvent.keyDown(screen.getByRole('tree'), { key });
+
+    it('moves the selection with the arrow keys and focus follows it', () => {
+      renderInEnglish(<KeyboardTree />);
+      // WebKit はクリックしたボタンにフォーカスを移さないため、ツリー自体がフォーカスを受け取る
+      expect(screen.getByRole('tree')).toHaveAttribute('tabindex', '-1');
+      expect(press('ArrowDown')).toBe(false);
+      expect(selectedName()).toEqual(['SampleDevice']);
+      expect(screen.getByRole('button', { name: 'Select SampleDevice' })).toHaveFocus();
+
+      press('ArrowUp');
+      expect(selectedName()).toEqual(['SampleDevice']);
+      press('ArrowDown');
+      expect(selectedName()).toEqual(['Temperature']);
+      expect(screen.getByRole('button', { name: 'Select Temperature' })).toHaveFocus();
+
+      // → は閉じた子を開き、開いていれば最初の子へ。← は開いた子を閉じ、閉じていれば親へ
+      press('ArrowRight');
+      expect(screen.getByRole('treeitem', { name: 'Unit' })).toBeInTheDocument();
+      expect(selectedName()).toEqual(['Temperature']);
+      press('ArrowRight');
+      expect(selectedName()).toEqual(['Unit']);
+      press('ArrowRight');
+      expect(selectedName()).toEqual(['Unit']);
+      press('ArrowLeft');
+      expect(selectedName()).toEqual(['Temperature']);
+      press('ArrowLeft');
+      expect(screen.queryByRole('treeitem', { name: 'Unit' })).toBeNull();
+      press('ArrowLeft');
+      expect(selectedName()).toEqual(['SampleDevice']);
+
+      press('End');
+      expect(selectedName()).toEqual(['Reset']);
+      press('ArrowDown');
+      expect(selectedName()).toEqual(['Reset']);
+      press('Home');
+      expect(selectedName()).toEqual(['SampleDevice']);
+      press('ArrowLeft');
+      expect(screen.queryByRole('treeitem', { name: 'Temperature' })).toBeNull();
+      press('ArrowLeft');
+      expect(selectedName()).toEqual(['SampleDevice']);
+      expect(press('a')).toBe(true);
+    });
+
+    it('selects the last row with ArrowUp when nothing is selected', () => {
+      renderInEnglish(<KeyboardTree />);
+      press('ArrowUp');
+      expect(selectedName()).toEqual(['Reset']);
+    });
+  });
+
+  describe('drag and drop', () => {
+    function renderDraggable(selectedIndex: number | null, selectedIndexes?: number[]) {
+      const onDropNodes = vi.fn();
+      renderInEnglish(
+        <NodeTree
+          nodes={sampleOverview.nodes}
+          tree={sampleOverview.tree}
+          selectedIndex={selectedIndex}
+          selectedIndexes={selectedIndexes}
+          onSelect={vi.fn()}
+          onSelectMany={vi.fn()}
+          onDropNodes={onDropNodes}
+        />,
+      );
+      return onDropNodes;
+    }
+    const row = (name: string) =>
+      within(screen.getByRole('treeitem', { name })).getByRole('button', {
+        name: `Select ${name}`,
+      }).parentElement as HTMLElement;
+    /** `from` の行を押して `to` の行まで動かし、`drop` なら離す */
+    const drag = (from: string, to: string) => {
+      fireEvent.mouseDown(row(from), { button: 0, clientX: 10, clientY: 10 });
+      fireEvent.mouseMove(row(to), { clientX: 10, clientY: 40 });
+    };
+
+    it('drops the selected nodes onto another node', () => {
+      const onDropNodes = renderDraggable(3, [1, 3]);
+      expect(screen.getByRole('tree')).not.toHaveClass('dragging');
+      drag('Reset', 'Temperature');
+      expect(screen.getByRole('tree')).toHaveClass('dragging');
+      // 動かすノード自身とその子孫の上には落とせない
+      expect(row('Temperature')).not.toHaveClass('drop-target');
+      fireEvent.click(screen.getByRole('button', { name: 'Expand Temperature' }));
+      fireEvent.mouseMove(row('Unit'), { clientX: 10, clientY: 60 });
+      expect(row('Unit')).not.toHaveClass('drop-target');
+
+      fireEvent.mouseMove(row('SampleDevice'), { clientX: 10, clientY: 0 });
+      expect(row('SampleDevice')).toHaveClass('drop-target');
+      fireEvent.mouseUp(row('SampleDevice'));
+      expect(onDropNodes).toHaveBeenCalledWith([1, 3], 0);
+      expect(row('SampleDevice')).not.toHaveClass('drop-target');
+      expect(screen.getByRole('tree')).not.toHaveClass('dragging');
+    });
+
+    it('drags an unselected node by itself and can be cancelled', () => {
+      const onDropNodes = renderDraggable(3, [3]);
+      drag('Temperature', 'Reset');
+      expect(row('Reset')).toHaveClass('drop-target');
+      fireEvent.mouseLeave(row('Reset'));
+      expect(row('Reset')).not.toHaveClass('drop-target');
+      fireEvent.mouseMove(row('Reset'), { clientX: 10, clientY: 40 });
+      fireEvent.mouseUp(row('Reset'));
+      expect(onDropNodes).toHaveBeenCalledWith([1], 3);
+
+      onDropNodes.mockClear();
+      // 少し動かしただけ・修飾キーを押しながら・右ボタンではドラッグにならない
+      fireEvent.mouseDown(row('Reset'), { button: 0, clientX: 10, clientY: 10 });
+      fireEvent.mouseMove(row('SampleDevice'), { clientX: 11, clientY: 12 });
+      expect(row('SampleDevice')).not.toHaveClass('drop-target');
+      fireEvent.mouseUp(row('SampleDevice'));
+      fireEvent.mouseDown(row('Reset'), { button: 0, metaKey: true, clientX: 10, clientY: 10 });
+      fireEvent.mouseMove(row('SampleDevice'), { clientX: 10, clientY: 40 });
+      fireEvent.mouseUp(row('SampleDevice'));
+      fireEvent.mouseDown(row('Reset'), { button: 2, clientX: 10, clientY: 10 });
+      fireEvent.mouseMove(row('SampleDevice'), { clientX: 10, clientY: 40 });
+      fireEvent.mouseUp(row('SampleDevice'));
+      // ツリーの外で離せばやめる
+      drag('Reset', 'SampleDevice');
+      fireEvent.mouseUp(window);
+      expect(row('SampleDevice')).not.toHaveClass('drop-target');
+      fireEvent.mouseUp(row('SampleDevice'));
+      expect(onDropNodes).not.toHaveBeenCalled();
+    });
+
+    it('rows cannot be dragged without a drop handler', () => {
+      renderTree();
+      fireEvent.mouseDown(row('Reset'), { button: 0, clientX: 10, clientY: 10 });
+      fireEvent.mouseMove(row('SampleDevice'), { clientX: 10, clientY: 40 });
+      expect(row('SampleDevice')).not.toHaveClass('drop-target');
     });
   });
 

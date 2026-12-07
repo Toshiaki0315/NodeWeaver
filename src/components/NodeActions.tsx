@@ -198,10 +198,16 @@ export function NodeActions({
       )}
 
       <div className="node-buttons">
-        <button type="button" onClick={onDuplicate}>
+        <button type="button" title="⌘D" aria-keyshortcuts="Meta+D" onClick={onDuplicate}>
           {t.duplicateNode}
         </button>
-        <button type="button" className="danger" onClick={onDelete}>
+        <button
+          type="button"
+          className="danger"
+          title="⌫"
+          aria-keyshortcuts="Delete"
+          onClick={onDelete}
+        >
           {t.deleteNode}
         </button>
       </div>

@@ -13,7 +13,7 @@ use super::instantiate::instantiate;
 use super::method_arguments::{update_method_arguments, ArgumentDirection};
 use super::model_info::update_model_info;
 use super::references::{ReferenceLibrary, ReferenceView};
-use super::subtree::{duplicate_node, duplicate_nodes, move_node, move_nodes};
+use super::subtree::{duplicate_node, duplicate_nodes, move_node, move_nodes, move_nodes_into};
 use super::value::type_layout;
 use super::{
     defaults, Argument, DataTypeField, Identifier, LocalizedText, ModelTableEntry, NewNodeSetError,
@@ -149,6 +149,12 @@ pub enum Edit {
         node_ids: Vec<NodeId>,
         parent: ParentLink,
     },
+    /// 複数のノードをそれぞれ子孫ごと `parent` の下へ移す（ドラッグ＆ドロップ）。
+    /// 参照型は今の親とのつながりを引き継ぎ、分からなければ親と子から選ぶ
+    MoveNodesInto {
+        node_ids: Vec<NodeId>,
+        parent: NodeId,
+    },
     /// `node_id` のノードに参照を記録する
     AddReference {
         node_id: NodeId,
@@ -233,6 +239,8 @@ pub enum EditError {
     CannotMove(NodeId),
     #[error("{0} cannot be moved under itself or one of its children")]
     MoveIntoOwnSubtree(NodeId),
+    #[error("Nodes cannot be pasted under {0}")]
+    CannotPasteInto(NodeId),
     #[error("{node_id} already has a {reference_type} reference to {target}")]
     DuplicateReference {
         node_id: NodeId,
@@ -345,6 +353,18 @@ impl NodeSetEditor {
         self.change(|set| {
             super::import::import_nodes(set, source, node_ids, parent)
                 .map(|roots| roots.into_iter().next())
+        })
+    }
+
+    /// コピーしたノードを子孫ごと `parent` の下（無ければ最上位）に貼り付ける。
+    /// 1 回の編集として元に戻せる。最初に貼り付けたノードの NodeId を返す
+    pub fn paste_nodes(
+        &mut self,
+        copied: &super::CopiedNodes,
+        parent: Option<&NodeId>,
+    ) -> Result<Option<NodeId>, EditError> {
+        self.change(|set| {
+            super::clipboard::paste_nodes(set, copied, parent).map(|roots| roots.into_iter().next())
         })
     }
 
@@ -500,6 +520,10 @@ fn apply_edit(
         }
         Edit::MoveNodes { node_ids, parent } => {
             move_nodes(set, &node_ids, parent)?;
+            Ok(node_ids.into_iter().next())
+        }
+        Edit::MoveNodesInto { node_ids, parent } => {
+            move_nodes_into(set, &node_ids, &parent)?;
             Ok(node_ids.into_iter().next())
         }
         Edit::AddReference {
@@ -1388,6 +1412,29 @@ mod tests {
         assert_eq!(
             EditError::EmptySelection.to_string(),
             "No nodes are selected"
+        );
+    }
+
+    #[test]
+    fn moves_nodes_into_a_parent_choosing_the_reference() {
+        let mut editor = editor();
+        let objects = NodeId::numeric(0, 85);
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "moveNodesInto", "nodeIds": ["ns=1;i=1002"], "parent": "i=85"
+        }))
+        .unwrap();
+        assert_eq!(editor.apply(edit), Ok(Some(temperature())));
+        assert!(find(&editor, &temperature())
+            .base()
+            .references
+            .iter()
+            .any(|r| r.target == objects && !r.is_forward));
+        assert_eq!(
+            editor.apply(Edit::MoveNodesInto {
+                node_ids: vec![],
+                parent: objects
+            }),
+            Err(EditError::EmptySelection)
         );
     }
 
