@@ -29,6 +29,9 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 
 import {
   addCsvNodes,
+  assignNodeIds,
+  exportNodeIdCsv,
+  previewNodeIdAssignment,
   compareNodeSet,
   applyEdit,
   confirm,
@@ -36,11 +39,22 @@ import {
   exportNodesTable,
   getAppVersion,
   getReferenceGraph,
+  getInheritedMembers,
+  getTypeHierarchy,
+  getUnits,
+  getValidationOptions,
+  setValidationOptions,
+  hasCloudApiKey,
+  setCloudApiKey,
+  searchCloudLibrary,
+  downloadCloudNodeSet,
   importNodes,
   copyNodes,
   pasteNodes,
   onMenuAction,
   openSampleNodeSet,
+  openModelDesign,
+  pickModelDesignFile,
   loadReferenceNodeSet,
   onCloseRequested,
   openImportSource,
@@ -58,6 +72,9 @@ import {
   setMenuLanguage,
   setMenuState,
   undo,
+  getRecentFiles,
+  clearRecentFiles,
+  onOpenRecent,
 } from '../services/tauriClient';
 import { sampleGraph, sampleView } from './fixtures';
 
@@ -109,6 +126,24 @@ describe('tauriClient', () => {
     expect(saveDialogMock).toHaveBeenCalledWith({
       defaultPath: '/tmp/model.xml',
       filters: [{ name: 'NodeSet2 XML', extensions: ['xml'] }],
+    });
+    saveDialogMock.mockResolvedValueOnce(null);
+    await pickExportPath('xmlSchema', '/out/model.xsd');
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: '/out/model.xsd',
+      filters: [{ name: 'XML Schema', extensions: ['xsd'] }],
+    });
+    saveDialogMock.mockResolvedValueOnce(null);
+    await pickExportPath('jsonSchema', '/out/model.schema.json');
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: '/out/model.schema.json',
+      filters: [{ name: 'JSON Schema', extensions: ['json'] }],
+    });
+    saveDialogMock.mockResolvedValueOnce(null);
+    await pickExportPath('modelDesign', '/out/model.ModelDesign.xml');
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: '/out/model.ModelDesign.xml',
+      filters: [{ name: 'ModelDesign XML', extensions: ['xml'] }],
     });
   });
 
@@ -227,6 +262,25 @@ describe('tauriClient', () => {
     });
   });
 
+  it('openModelDesign invokes its command with the path', async () => {
+    const opened = { name: 'Boiler.NodeSet2.xml', view: sampleView, unresolved: [] };
+    invokeMock.mockResolvedValueOnce(opened);
+    await expect(openModelDesign('/a/Boiler.ModelDesign.xml')).resolves.toBe(opened);
+    expect(invokeMock).toHaveBeenLastCalledWith('open_model_design', {
+      path: '/a/Boiler.ModelDesign.xml',
+    });
+  });
+
+  it('pickModelDesignFile opens an XML file dialog', async () => {
+    openDialogMock.mockResolvedValueOnce('/a/Boiler.ModelDesign.xml');
+    await expect(pickModelDesignFile()).resolves.toBe('/a/Boiler.ModelDesign.xml');
+    expect(openDialogMock).toHaveBeenLastCalledWith({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'ModelDesign XML', extensions: ['xml'] }],
+    });
+  });
+
   it('openSampleNodeSet invokes its command', async () => {
     const sample = { name: 'BoilerPlant.NodeSet2.xml', view: sampleView };
     invokeMock.mockResolvedValueOnce(sample);
@@ -247,6 +301,29 @@ describe('tauriClient', () => {
     listener({ payload: 'copyNodes' });
     listener({ payload: 'somethingElse' });
     expect(handler.mock.calls).toEqual([['help'], ['openSample'], ['save'], ['copyNodes']]);
+  });
+
+  it('reads and clears the recent files', async () => {
+    invokeMock.mockResolvedValueOnce(['/models/a.xml']);
+    await expect(getRecentFiles()).resolves.toEqual(['/models/a.xml']);
+    expect(invokeMock).toHaveBeenLastCalledWith('get_recent_files');
+    invokeMock.mockResolvedValueOnce(undefined);
+    await clearRecentFiles();
+    expect(invokeMock).toHaveBeenLastCalledWith('clear_recent_files');
+  });
+
+  it('onOpenRecent passes the file chosen in Open Recent', async () => {
+    const unlisten = vi.fn();
+    listenMock.mockResolvedValueOnce(unlisten);
+    const handler = vi.fn();
+    await expect(onOpenRecent(handler)).resolves.toBe(unlisten);
+    const [event, listener] = listenMock.mock.lastCall as [
+      string,
+      (event: { payload: string }) => void,
+    ];
+    expect(event).toBe('menu-open-recent');
+    listener({ payload: '/models/a.xml' });
+    expect(handler).toHaveBeenCalledWith('/models/a.xml');
   });
 
   it('setMenuState tells the menu bar which items can be used', async () => {
@@ -280,6 +357,23 @@ describe('tauriClient', () => {
     expect(invokeMock).toHaveBeenLastCalledWith('add_csv_nodes', { path: '/in/nodes.csv' });
   });
 
+  it('exports, previews and assigns ModelCompiler NodeIds', async () => {
+    invokeMock.mockResolvedValueOnce(undefined);
+    await exportNodeIdCsv('/out/Model.NodeIds.csv');
+    expect(invokeMock).toHaveBeenLastCalledWith('export_node_id_csv_file', {
+      path: '/out/Model.NodeIds.csv',
+    });
+    const plan = { assigned: [], unmatched: [], conflicts: [], invalidLines: [] };
+    invokeMock.mockResolvedValueOnce(plan);
+    await expect(previewNodeIdAssignment('/in/ids.csv')).resolves.toBe(plan);
+    expect(invokeMock).toHaveBeenLastCalledWith('preview_node_id_assignment', {
+      path: '/in/ids.csv',
+    });
+    invokeMock.mockResolvedValueOnce(sampleView);
+    await expect(assignNodeIds('/in/ids.csv')).resolves.toBe(sampleView);
+    expect(invokeMock).toHaveBeenLastCalledWith('assign_node_ids', { path: '/in/ids.csv' });
+  });
+
   it('compareNodeSet invokes compare_nodeset with the path', async () => {
     const comparison = { name: 'old.xml', nodes: [] };
     invokeMock.mockResolvedValueOnce(comparison);
@@ -299,10 +393,11 @@ describe('tauriClient', () => {
 
   it('exportNodesTable invokes export_nodes_table', async () => {
     invokeMock.mockResolvedValueOnce(undefined);
-    await exportNodesTable(['ns=1;i=1'], 'markdown', '/out/nodes.md');
+    await exportNodesTable(['ns=1;i=1'], 'markdown', ['Draft'], '/out/nodes.md');
     expect(invokeMock).toHaveBeenLastCalledWith('export_nodes_table', {
       nodeIds: ['ns=1;i=1'],
       format: 'markdown',
+      excluded: ['Draft'],
       path: '/out/nodes.md',
     });
   });
@@ -320,6 +415,12 @@ describe('tauriClient', () => {
       defaultPath: undefined,
       filters: [{ name: 'Markdown', extensions: ['md'] }],
     });
+    saveDialogMock.mockResolvedValueOnce(null);
+    await expect(pickExportPath('nodeSet', '/out/model.subset.xml')).resolves.toBeNull();
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: '/out/model.subset.xml',
+      filters: [{ name: 'NodeSet2 XML', extensions: ['xml'] }],
+    });
   });
 
   it('restoreReferenceNodeSets invokes restore_reference_nodesets', async () => {
@@ -327,6 +428,41 @@ describe('tauriClient', () => {
     invokeMock.mockResolvedValue(report);
     await expect(restoreReferenceNodeSets()).resolves.toBe(report);
     expect(invokeMock).toHaveBeenLastCalledWith('restore_reference_nodesets');
+  });
+
+  it('getInheritedMembers and getTypeHierarchy invoke their commands', async () => {
+    invokeMock.mockResolvedValue([]);
+    await expect(getInheritedMembers('ns=1;i=1001')).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenCalledWith('get_inherited_members', { nodeId: 'ns=1;i=1001' });
+    await expect(getTypeHierarchy()).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenCalledWith('get_type_hierarchy');
+    await expect(getUnits()).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenCalledWith('get_units');
+  });
+
+  it('uses the UA Cloud Library', async () => {
+    invokeMock.mockResolvedValueOnce(true);
+    await expect(hasCloudApiKey()).resolves.toBe(true);
+    expect(invokeMock).toHaveBeenLastCalledWith('has_cloud_api_key');
+    invokeMock.mockResolvedValueOnce(undefined);
+    await setCloudApiKey('CL-1');
+    expect(invokeMock).toHaveBeenLastCalledWith('set_cloud_api_key', { key: 'CL-1' });
+    invokeMock.mockResolvedValueOnce([]);
+    await expect(searchCloudLibrary('DI', 50)).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenLastCalledWith('search_cloud_library', { query: 'DI', offset: 50 });
+    invokeMock.mockResolvedValueOnce('/data/DI.7.NodeSet2.xml');
+    await expect(downloadCloudNodeSet(7)).resolves.toBe('/data/DI.7.NodeSet2.xml');
+    expect(invokeMock).toHaveBeenLastCalledWith('download_cloud_nodeset', { identifier: 7 });
+  });
+
+  it('reads and changes the validation options', async () => {
+    const options = { rules: [{ rule: 'duplicateNodeId', enabled: false, severity: 'error' }] };
+    invokeMock.mockResolvedValueOnce(options);
+    await expect(getValidationOptions()).resolves.toBe(options);
+    expect(invokeMock).toHaveBeenLastCalledWith('get_validation_options');
+    invokeMock.mockResolvedValueOnce(null);
+    await expect(setValidationOptions(options as never)).resolves.toBeNull();
+    expect(invokeMock).toHaveBeenLastCalledWith('set_validation_options', { options });
   });
 
   it('getReferenceGraph invokes get_reference_graph with the node id', async () => {

@@ -19,6 +19,12 @@ pub const HELP_ID: &str = "nodeweaver-action:help";
 pub const OPEN_SAMPLE_ID: &str = "nodeweaver-action:openSample";
 /// Frontend に処理を任せるメニュー項目が選ばれたことを知らせるイベントの名前（値は操作の名前）
 pub const MENU_ACTION_EVENT: &str = "menu-action";
+/// 「最近使ったファイルを開く」サブメニューの ID
+pub const RECENT_SUBMENU_ID: &str = "nodeweaver-recent";
+/// 最近使ったファイルのメニュー項目の ID の接頭辞（後ろに一覧での番号が続く）
+const RECENT_ID_PREFIX: &str = "nodeweaver-recent:";
+/// 最近使ったファイルが選ばれたことを知らせるイベントの名前（値はファイルのパス）
+pub const OPEN_RECENT_EVENT: &str = "menu-open-recent";
 
 /// 指定した言語のメニュー。
 /// 「終了」(Cmd+Q) は標準の項目ではなく、ウィンドウを閉じる要求を送る独自の項目にする。
@@ -74,7 +80,33 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Resul
         }
     };
 
-    let mut file_items = actions(FILE_ITEMS)?;
+    // 「NodeSet を開く」の後に「最近使ったファイルを開く」を置く
+    let mut recent_items = Vec::new();
+    let recent_files = state.as_ref().map(|s| s.recent_files()).unwrap_or_default();
+    for (index, path) in recent_files.iter().enumerate() {
+        let name = std::path::Path::new(path)
+            .file_name()
+            .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+        recent_items.push(MenuItemKind::MenuItem(MenuItem::with_id(
+            app,
+            recent_item_id(index),
+            name,
+            true,
+            None::<&str>,
+        )?));
+    }
+    if !recent_items.is_empty() {
+        recent_items.push(MenuItemKind::Predefined(separator()?));
+    }
+    recent_items.extend(actions(RECENT_ITEMS)?);
+    let (opening, rest) = FILE_ITEMS.split_at(2);
+    let mut file_items = actions(opening)?;
+    file_items.push(MenuItemKind::Submenu(submenu(
+        Some(RECENT_SUBMENU_ID),
+        &labels.open_recent,
+        recent_items,
+    )?));
+    file_items.extend(actions(rest)?);
     file_items.push(MenuItemKind::Predefined(separator()?));
     file_items.push(MenuItemKind::Predefined(PredefinedMenuItem::close_window(
         app,
@@ -137,8 +169,30 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Resul
 
 /// アプリのメニューを指定した言語のものに差し替える
 pub fn apply<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Result<()> {
+    if let Some(state) = app.try_state::<MenuState>() {
+        state.set_language(language);
+    }
     app.set_menu(build(app, language)?)?;
     Ok(())
+}
+
+/// 「最近使ったファイルを開く」の一覧を差し替える（新しい順のパス）
+pub fn set_recent_files<R: Runtime>(app: &AppHandle<R>, paths: Vec<String>) -> tauri::Result<()> {
+    let Some(state) = app.try_state::<MenuState>() else {
+        return Ok(());
+    };
+    state.set_recent_files(paths);
+    apply(app, state.language())
+}
+
+/// 一覧での番号 `index` の、最近使ったファイルのメニュー項目の ID
+pub fn recent_item_id(index: usize) -> String {
+    format!("{RECENT_ID_PREFIX}{index}")
+}
+
+/// 最近使ったファイルのメニュー項目の、一覧での番号
+pub fn recent_index(id: &str) -> Option<usize> {
+    id.strip_prefix(RECENT_ID_PREFIX)?.parse().ok()
 }
 
 /// Frontend から知らされた、使える操作と使えない操作をメニューに反映する
@@ -191,6 +245,13 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         crate::quit_guard::request_close_all_windows(app);
     } else if let Some(action) = frontend_action(id) {
         let _ = app.emit(MENU_ACTION_EVENT, action);
+    } else if let Some(index) = recent_index(id) {
+        let path = app
+            .try_state::<MenuState>()
+            .and_then(|state| state.recent_file(index));
+        if let Some(path) = path {
+            let _ = app.emit(OPEN_RECENT_EVENT, path);
+        }
     }
 }
 
@@ -226,6 +287,7 @@ pub const FILE_ITEMS: &[Option<ActionItem>] = &[
     item("importNodes", None),
     item("exportNodes", None),
     item("addFromCsv", None),
+    item("openModelDesign", None),
     None,
     item("compare", None),
 ];
@@ -245,8 +307,17 @@ pub const NODE_ITEMS: &[Option<ActionItem>] = &[
     item("search", Some("CmdOrCtrl+F")),
 ];
 /// 「モデル」メニューの項目
-pub const MODEL_ITEMS: &[Option<ActionItem>] =
-    &[item("modelInfo", None), item("referenceNodeSets", None)];
+pub const MODEL_ITEMS: &[Option<ActionItem>] = &[
+    item("modelInfo", None),
+    item("referenceNodeSets", None),
+    item("cloudLibrary", None),
+    item("validationOptions", None),
+    None,
+    item("exportNodeIds", None),
+    item("assignNodeIds", None),
+];
+/// 「最近使ったファイルを開く」の、ファイルの一覧の後の項目
+pub const RECENT_ITEMS: &[Option<ActionItem>] = &[item("clearRecent", None)];
 /// 「ヘルプ」メニューの項目
 pub const HELP_ITEMS: &[Option<ActionItem>] = &[
     item("help", Some("CmdOrCtrl+Shift+Slash")),
@@ -262,6 +333,7 @@ pub const ACTIONS: &[&str] = &[
     "importNodes",
     "exportNodes",
     "addFromCsv",
+    "openModelDesign",
     "compare",
     "undo",
     "redo",
@@ -272,8 +344,13 @@ pub const ACTIONS: &[&str] = &[
     "search",
     "modelInfo",
     "referenceNodeSets",
+    "cloudLibrary",
+    "validationOptions",
+    "exportNodeIds",
+    "assignNodeIds",
     "help",
     "openSample",
+    "clearRecent",
 ];
 
 /// 操作のメニュー項目の ID
@@ -291,6 +368,7 @@ pub fn action_label(language: Language, app_name: &str, action: &str) -> String 
         "importNodes" => ("取り込み…", "Import nodes…"),
         "exportNodes" => ("書き出し…", "Export…"),
         "addFromCsv" => ("CSV から追加…", "Add from CSV…"),
+        "openModelDesign" => ("ModelDesign を開く…", "Open ModelDesign…"),
         "compare" => ("比較…", "Compare…"),
         "undo" => ("取り消す", "Undo"),
         "redo" => ("やり直す", "Redo"),
@@ -301,6 +379,10 @@ pub fn action_label(language: Language, app_name: &str, action: &str) -> String 
         "search" => ("ノードを検索", "Find Nodes"),
         "modelInfo" => ("モデル情報…", "Model info…"),
         "referenceNodeSets" => ("参照 NodeSet…", "Reference NodeSets…"),
+        "cloudLibrary" => ("UA Cloud Library で探す…", "Search UA Cloud Library…"),
+        "validationOptions" => ("検証の設定…", "Validation settings…"),
+        "exportNodeIds" => ("NodeId 一覧 CSV を書き出す…", "Export NodeId CSV…"),
+        "assignNodeIds" => ("NodeId 一覧 CSV に合わせる…", "Assign NodeIds from CSV…"),
         "help" => {
             return match language {
                 Language::Ja => format!("{app_name} ヘルプ"),
@@ -308,6 +390,7 @@ pub fn action_label(language: Language, app_name: &str, action: &str) -> String 
             }
         }
         "openSample" => ("サンプル NodeSet を開く", "Open Sample NodeSet"),
+        "clearRecent" => ("メニューを消去", "Clear Menu"),
         _ => ("", ""),
     };
     match language {
@@ -316,26 +399,51 @@ pub fn action_label(language: Language, app_name: &str, action: &str) -> String 
     }
 }
 
-/// 使える操作と使えない操作（言語を切り替えてメニューを作り直しても引き継ぐ）
+/// メニューを作り直しても引き継ぐ状態（使える操作と使えない操作、最近使ったファイル、表示言語）
 #[derive(Debug, Default)]
-pub struct MenuState(Mutex<HashMap<String, bool>>);
+pub struct MenuState {
+    enabled: Mutex<HashMap<String, bool>>,
+    recent_files: Mutex<Vec<String>>,
+    language: Mutex<Language>,
+}
 
 impl MenuState {
     /// 知らされていない操作は使えるものとする
     pub fn is_enabled(&self, action: &str) -> bool {
-        self.lock().get(action).copied().unwrap_or(true)
+        lock(&self.enabled).get(action).copied().unwrap_or(true)
     }
 
     pub fn update(&self, enabled: &HashMap<String, bool>) {
-        self.lock()
-            .extend(enabled.iter().map(|(action, on)| (action.clone(), *on)));
+        lock(&self.enabled).extend(enabled.iter().map(|(action, on)| (action.clone(), *on)));
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, bool>> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// 最近使ったファイル（新しい順のパス）
+    pub fn recent_files(&self) -> Vec<String> {
+        lock(&self.recent_files).clone()
     }
+
+    /// 一覧での番号 `index` の、最近使ったファイル
+    pub fn recent_file(&self, index: usize) -> Option<String> {
+        lock(&self.recent_files).get(index).cloned()
+    }
+
+    pub fn set_recent_files(&self, paths: Vec<String>) {
+        *lock(&self.recent_files) = paths;
+    }
+
+    pub fn language(&self) -> Language {
+        *lock(&self.language)
+    }
+
+    pub fn set_language(&self, language: Language) {
+        *lock(&self.language) = language;
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// UI の表示言語
@@ -356,6 +464,7 @@ pub struct MenuLabels {
     pub hide_others: String,
     pub quit: String,
     pub file: String,
+    pub open_recent: String,
     pub close_window: String,
     pub edit: String,
     pub model: String,
@@ -391,6 +500,7 @@ pub fn menu_labels(language: Language, app_name: &str) -> MenuLabels {
         hide_others: text("ほかを隠す", "Hide Others"),
         quit: text(&format!("{app_name} を終了"), &format!("Quit {app_name}")),
         file: text("ファイル", "File"),
+        open_recent: text("最近使ったファイルを開く", "Open Recent"),
         close_window: text("ウインドウを閉じる", "Close Window"),
         edit: text("編集", "Edit"),
         model: text("モデル", "Model"),
@@ -487,6 +597,7 @@ mod tests {
                 "importNodes",
                 "exportNodes",
                 "addFromCsv",
+                "openModelDesign",
                 "-",
                 "compare",
             ]
@@ -507,7 +618,20 @@ mod tests {
                 "search (CmdOrCtrl+F)",
             ]
         );
-        assert_eq!(describe(MODEL_ITEMS), ["modelInfo", "referenceNodeSets"]);
+        assert_eq!(
+            describe(MODEL_ITEMS),
+            [
+                "modelInfo",
+                "referenceNodeSets",
+                "cloudLibrary",
+                "validationOptions",
+                "-",
+                "exportNodeIds",
+                "assignNodeIds"
+            ]
+        );
+        // 「最近使ったファイルを開く」の、ファイルの一覧の後の項目
+        assert_eq!(describe(RECENT_ITEMS), ["clearRecent"]);
         assert_eq!(
             describe(HELP_ITEMS),
             ["help (CmdOrCtrl+Shift+Slash)", "openSample"]
@@ -534,6 +658,7 @@ mod tests {
             NODE_ITEMS,
             MODEL_ITEMS,
             HELP_ITEMS,
+            RECENT_ITEMS,
         ]
         .iter()
         .flat_map(|items| items.iter().flatten().map(|item| item.action))
@@ -566,6 +691,14 @@ mod tests {
             action_label(Language::Ja, "NodeWeaver", "help"),
             "NodeWeaver ヘルプ"
         );
+        assert_eq!(
+            action_label(Language::Ja, "NodeWeaver", "validationOptions"),
+            "検証の設定…"
+        );
+        assert_eq!(
+            action_label(Language::Ja, "NodeWeaver", "assignNodeIds"),
+            "NodeId 一覧 CSV に合わせる…"
+        );
         let mut seen = std::collections::HashSet::new();
         for action in ACTIONS {
             let ja = action_label(Language::Ja, "NodeWeaver", action);
@@ -594,6 +727,30 @@ mod tests {
     }
 
     #[test]
+    fn recent_file_items_are_numbered() {
+        assert_eq!(recent_item_id(2), "nodeweaver-recent:2");
+        assert_eq!(recent_index(&recent_item_id(0)), Some(0));
+        assert_eq!(recent_index(&recent_item_id(9)), Some(9));
+        assert_eq!(recent_index("nodeweaver-recent:x"), None);
+        assert_eq!(recent_index(QUIT_ID), None);
+        assert_eq!(recent_index(&action_id("clearRecent")), None);
+    }
+
+    #[test]
+    fn remembers_the_recent_files_and_the_language() {
+        let state = MenuState::default();
+        assert!(state.recent_files().is_empty());
+        assert_eq!(state.language(), Language::Ja);
+        state.set_recent_files(vec!["/a/one.xml".into(), "/b/two.xml".into()]);
+        state.set_language(Language::En);
+        assert_eq!(state.recent_files(), ["/a/one.xml", "/b/two.xml"]);
+        assert_eq!(state.language(), Language::En);
+        // 一覧に無い番号のファイルは無い
+        assert_eq!(state.recent_file(1).as_deref(), Some("/b/two.xml"));
+        assert_eq!(state.recent_file(2), None);
+    }
+
+    #[test]
     fn every_label_is_translated() {
         let ja = menu_labels(Language::Ja, "NodeWeaver");
         let en = menu_labels(Language::En, "NodeWeaver");
@@ -605,6 +762,7 @@ mod tests {
                 l.hide_others.clone(),
                 l.quit.clone(),
                 l.file.clone(),
+                l.open_recent.clone(),
                 l.close_window.clone(),
                 l.edit.clone(),
                 l.model.clone(),

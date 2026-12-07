@@ -45,6 +45,7 @@ describe('messages', () => {
       { code: 'nothingCopied', message: '' },
       { code: 'csvEmpty', message: '' },
       { code: 'noNodesToAdd', message: '' },
+      { code: 'noNodeIdsToAssign', message: '' },
       { code: 'csvMissingColumn', column: 'BrowseName', message: '' },
       { code: 'csvUnterminatedQuote', line: '4', message: '' },
       { code: 'notSavedYet', message: '' },
@@ -79,9 +80,14 @@ describe('messages', () => {
       { code: 'nodeIdOutsideModel', nodeId: 'ns=1;i=1', message: '' },
       { code: 'notNumericNodeId', nodeId: 'ns=1;i=1', message: '' },
       { code: 'noFreeNumbers', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'notATypeNode', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'noModellingRule', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'symmetricWithInverseName', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'lowAboveHigh', name: 'EURange', low: '5', high: '1', message: '' },
       { code: 'menuFailed', detail: 'gone', message: '' },
       { code: 'malformedXml', detail: 'bad tag', message: '' },
       { code: 'unexpectedRoot', element: 'Foo', message: '' },
+      { code: 'notModelDesign', element: 'UANodeSet', message: '' },
       { code: 'missingAttribute', element: 'UAObject', attribute: 'NodeId', message: '' },
       {
         code: 'invalidAttribute',
@@ -108,6 +114,14 @@ describe('messages', () => {
       { code: 'invalidPublicationDate', value: 'soon', message: '' },
       { code: 'referenceNotLoaded', uri: 'urn:a', message: '' },
       { code: 'namespaceNotInModel', uri: 'urn:vendor', message: '' },
+      { code: 'cloudNoApiKey', message: '' },
+      { code: 'cloudUnauthorized', message: '' },
+      { code: 'cloudNotFound', identifier: '7', message: '' },
+      { code: 'cloudNoNodeSetXml', identifier: '7', message: '' },
+      { code: 'cloudStatus', status: '500', message: '' },
+      { code: 'cloudConnection', detail: 'offline', message: '' },
+      { code: 'cloudInvalidResponse', detail: 'eof', message: '' },
+      { code: 'cloudKeyStore', detail: 'locked', message: '' },
     ];
     const seen = new Set<string>();
     for (const error of errors) {
@@ -153,6 +167,7 @@ describe('messages', () => {
       nodeId: 'ns=1;i=1001',
       count: 2,
       message: '',
+      severity: 'error',
     } as const;
     const unresolved = {
       kind: 'unresolvedReference',
@@ -160,6 +175,7 @@ describe('messages', () => {
       referenceType: 'HasComponent',
       target: 'ns=1;i=9',
       message: '',
+      severity: 'error',
     } as const;
 
     expect(messages.en.issue(duplicate)).toBe('NodeId ns=1;i=1001 is defined 2 times');
@@ -173,7 +189,7 @@ describe('messages', () => {
   });
 
   it('describes model issues in each language', () => {
-    const base = { nodeId: 'ns=1;i=5', message: '' };
+    const base = { nodeId: 'ns=1;i=5', message: '', severity: 'warning' } as const;
     const issues = [
       { ...base, kind: 'missingTypeDefinition' },
       { ...base, kind: 'invalidTypeDefinition', typeDefinition: 'ns=1;i=2' },

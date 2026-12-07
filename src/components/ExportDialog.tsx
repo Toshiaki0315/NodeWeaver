@@ -1,26 +1,44 @@
 import { useId, useState, type FormEvent, type KeyboardEvent } from 'react';
-import type { ExportFormat } from '../types/nodeset';
+import type { ExportFormat, ReleaseStatus } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
 
 /** 書き出すノード（選んだノードとその子孫か、すべて） */
 export type ExportScope = 'selected' | 'all';
 
+/** 書き出しから除ける ReleaseStatus */
+const OPTIONAL_STATUSES = ['Draft', 'Deprecated'] as const;
+type OptionalStatus = (typeof OPTIONAL_STATUSES)[number];
+
 interface ExportDialogProps {
   /** 選んでいるノードの数 */
   selectedCount: number;
+  /** ReleaseStatus が Draft・Deprecated のノードの数 */
+  releaseCounts?: Record<OptionalStatus, number>;
   /** 前回の書き出しに失敗した理由 */
   error?: string;
   /** 書き出し先を選んで書き出す */
-  onExport: (scope: ExportScope, format: ExportFormat) => void;
+  onExport: (scope: ExportScope, format: ExportFormat, excluded: ReleaseStatus[]) => void;
   onClose: () => void;
 }
 
-/** ノードの一覧を CSV・Markdown の表として書き出すダイアログ */
-export function ExportDialog({ selectedCount, error, onExport, onClose }: ExportDialogProps) {
+/** ノードの一覧を CSV・Markdown の表として、NodeSet2.xml として、または DataType を XML Schema・JSON Schema として書き出すダイアログ */
+export function ExportDialog({
+  selectedCount,
+  releaseCounts = { Draft: 0, Deprecated: 0 },
+  error,
+  onExport,
+  onClose,
+}: ExportDialogProps) {
   const id = useId();
   const { t } = useI18n();
   const [scope, setScope] = useState<ExportScope>(selectedCount > 0 ? 'selected' : 'all');
   const [format, setFormat] = useState<ExportFormat>('csv');
+  const [excluded, setExcluded] = useState<ReleaseStatus[]>([]);
+
+  const toggleStatus = (status: OptionalStatus) =>
+    setExcluded((current) =>
+      current.includes(status) ? current.filter((s) => s !== status) : [...current, status],
+    );
 
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
@@ -30,7 +48,7 @@ export function ExportDialog({ selectedCount, error, onExport, onClose }: Export
 
   const handleExport = (event: FormEvent) => {
     event.preventDefault();
-    onExport(scope, format);
+    onExport(scope, format, excluded);
   };
 
   const scopes: { value: ExportScope; label: string; disabled?: boolean }[] = [
@@ -40,6 +58,10 @@ export function ExportDialog({ selectedCount, error, onExport, onClose }: Export
   const formats: { value: ExportFormat; label: string }[] = [
     { value: 'csv', label: 'CSV' },
     { value: 'markdown', label: 'Markdown' },
+    { value: 'nodeSet', label: 'NodeSet2 XML' },
+    { value: 'xmlSchema', label: 'XML Schema (XSD)' },
+    { value: 'jsonSchema', label: 'JSON Schema' },
+    { value: 'modelDesign', label: 'ModelDesign XML' },
   ];
 
   return (
@@ -82,6 +104,20 @@ export function ExportDialog({ selectedCount, error, onExport, onClose }: Export
                   onChange={() => setFormat(option.value)}
                 />
                 {option.label}
+              </label>
+            ))}
+          </fieldset>
+          <fieldset>
+            <legend>{t.exportReleaseStatus}</legend>
+            <p className="dialog-help">{t.exportReleaseStatusHelp}</p>
+            {OPTIONAL_STATUSES.map((status) => (
+              <label key={status} className="radio-option">
+                <input
+                  type="checkbox"
+                  checked={!excluded.includes(status)}
+                  onChange={() => toggleStatus(status)}
+                />
+                {t.includeReleaseStatus(status, releaseCounts[status])}
               </label>
             ))}
           </fieldset>

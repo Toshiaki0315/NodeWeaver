@@ -69,6 +69,13 @@ fn builds_the_standard_menus_in_the_chosen_language() {
         ]
     );
     let menus = submenus(&menu);
+    // 最近使ったファイルが無ければ「メニューを消去」だけ
+    let recent = menus[1].items().unwrap()[2]
+        .as_submenu()
+        .expect("Open Recent is a submenu")
+        .clone();
+    assert_eq!(recent.id(), menu::RECENT_SUBMENU_ID);
+    assert_eq!(texts(&recent), ["Clear Menu"]);
     assert_eq!(menus[5].id(), WINDOW_SUBMENU_ID);
     assert_eq!(menus[6].id(), HELP_SUBMENU_ID);
     assert_eq!(
@@ -76,6 +83,7 @@ fn builds_the_standard_menus_in_the_chosen_language() {
         [
             "New…",
             "Open NodeSet…",
+            "Open Recent",
             "",
             "Save",
             "Save As…",
@@ -83,6 +91,7 @@ fn builds_the_standard_menus_in_the_chosen_language() {
             "Import nodes…",
             "Export…",
             "Add from CSV…",
+            "Open ModelDesign…",
             "",
             "Compare…",
             "",
@@ -112,7 +121,18 @@ fn builds_the_standard_menus_in_the_chosen_language() {
     assert!(menus[2].items().unwrap()[4]
         .as_predefined_menuitem()
         .is_some());
-    assert_eq!(texts(&menus[3]), ["Model info…", "Reference NodeSets…"]);
+    assert_eq!(
+        texts(&menus[3]),
+        [
+            "Model info…",
+            "Reference NodeSets…",
+            "Search UA Cloud Library…",
+            "Validation settings…",
+            "",
+            "Export NodeId CSV…",
+            "Assign NodeIds from CSV…"
+        ]
+    );
     assert_eq!(
         texts(&menus[6]),
         [format!("{name} Help"), "Open Sample NodeSet".to_string()]
@@ -195,6 +215,53 @@ fn greys_out_items_that_cannot_be_used() {
     assert!(find_item(&menu, "redo").is_enabled().unwrap());
 }
 
+/// 「ファイル」の「最近使ったファイルを開く」
+fn recent_menu(menu: &Menu<MockRuntime>) -> Submenu<MockRuntime> {
+    submenus(menu)[1].items().unwrap()[2]
+        .as_submenu()
+        .unwrap()
+        .clone()
+}
+
+/// 最近使ったファイルをファイル名で並べ、選ばれたらそのパスを Frontend に知らせる
+fn lists_the_recent_files_and_opens_the_chosen_one() {
+    let app = app();
+    menu::apply(app.handle(), Language::En).unwrap();
+    menu::set_recent_files(app.handle(), vec!["/a/one.xml".into(), "/b/two.xml".into()]).unwrap();
+    let recent = recent_menu(&app.menu().unwrap());
+    assert_eq!(recent.text().unwrap(), "Open Recent");
+    assert_eq!(texts(&recent), ["one.xml", "two.xml", "", "Clear Menu"]);
+    assert_eq!(
+        recent.items().unwrap()[3].as_menuitem().unwrap().id(),
+        &menu::action_id("clearRecent")
+    );
+
+    // 言語を切り替えても一覧を引き継ぐ
+    menu::apply(app.handle(), Language::Ja).unwrap();
+    let recent = recent_menu(&app.menu().unwrap());
+    assert_eq!(recent.text().unwrap(), "最近使ったファイルを開く");
+    assert_eq!(texts(&recent), ["one.xml", "two.xml", "", "メニューを消去"]);
+
+    let opened = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = opened.clone();
+    tauri::Listener::listen_any(&app, menu::OPEN_RECENT_EVENT, move |event| {
+        sink.lock().unwrap().push(event.payload().to_string());
+    });
+    let item_id = recent.items().unwrap()[1]
+        .as_menuitem()
+        .unwrap()
+        .id()
+        .clone();
+    menu::handle_event(app.handle(), MenuEvent { id: item_id });
+    menu::handle_event(
+        app.handle(),
+        MenuEvent {
+            id: MenuId::new("nodeweaver-recent:7"),
+        },
+    );
+    assert_eq!(*opened.lock().unwrap(), ["\"/b/two.xml\""]);
+}
+
 /// 「終了」は各ウィンドウに閉じる要求を送り、最後のウィンドウが閉じるとアプリが終了する
 fn quit_asks_every_window_to_close() {
     let app = app();
@@ -238,7 +305,7 @@ fn quit_asks_every_window_to_close() {
 }
 
 fn main() {
-    let tests: [(&str, fn()); 5] = [
+    let tests: [(&str, fn()); 6] = [
         (
             "builds_the_standard_menus_in_the_chosen_language",
             builds_the_standard_menus_in_the_chosen_language,
@@ -251,6 +318,10 @@ fn main() {
         (
             "greys_out_items_that_cannot_be_used",
             greys_out_items_that_cannot_be_used,
+        ),
+        (
+            "lists_the_recent_files_and_opens_the_chosen_one",
+            lists_the_recent_files_and_opens_the_chosen_one,
         ),
         (
             "quit_asks_every_window_to_close",

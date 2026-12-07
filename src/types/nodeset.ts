@@ -17,6 +17,9 @@ export interface Reference {
   target: string;
 }
 
+/** ノードの公開状態（Rust 側 `domain::ReleaseStatus`） */
+export type ReleaseStatus = 'Released' | 'Draft' | 'Deprecated';
+
 interface NodeBase {
   nodeId: string;
   /** QualifiedName 文字列（例: "1:SampleDevice"） */
@@ -24,6 +27,8 @@ interface NodeBase {
   displayName: LocalizedText;
   description?: LocalizedText;
   references: Reference[];
+  /** 公開状態（Released なら無い） */
+  releaseStatus?: ReleaseStatus;
 }
 
 export type UANode = NodeBase &
@@ -121,7 +126,49 @@ export interface TreeItem {
   children: TreeItem[];
 }
 
-export type ValidationIssue = { message: string } & (
+/** UA Cloud Library の 1 回の検索で受け取る件数（Rust 側 `domain::cloud_library::PAGE_SIZE`） */
+export const CLOUD_PAGE_SIZE = 50;
+
+/** UA Cloud Library で見つかった NodeSet（Rust 側 `domain::cloud_library::CloudNodeSet`） */
+export interface CloudNodeSet {
+  /** ダウンロードに使う番号 */
+  identifier: number;
+  title: string;
+  namespaceUri: string;
+  version?: string;
+  /** 公開日（YYYY-MM-DD） */
+  publicationDate?: string;
+  description?: string;
+}
+
+/** 検証の項目（Rust 側 `domain::ValidationRule`。設定画面に並べる順） */
+export const VALIDATION_RULES = [
+  'duplicateNodeId',
+  'unresolvedReference',
+  'missingTypeDefinition',
+  'invalidTypeDefinition',
+  'unknownDataType',
+  'missingMandatoryChild',
+  'duplicateBrowseName',
+] as const;
+export type ValidationRule = (typeof VALIDATION_RULES)[number];
+
+/** 問題の重要度（Rust 側 `domain::Severity`） */
+export type Severity = 'error' | 'warning';
+
+/** 検証の 1 項目の設定（Rust 側 `domain::RuleSetting`） */
+export interface RuleSetting {
+  rule: ValidationRule;
+  enabled: boolean;
+  severity: Severity;
+}
+
+/** 検証の設定（Rust 側 `domain::ValidationOptions`） */
+export interface ValidationOptions {
+  rules: RuleSetting[];
+}
+
+export type ValidationIssue = { message: string; severity: Severity } & (
   | { kind: 'duplicateNodeId'; nodeId: string; count: number }
   | {
       kind: 'unresolvedReference';
@@ -153,6 +200,76 @@ export interface NodeSetOverview {
   methodArguments: (MethodArguments | null)[];
   /** `nodes` と同じ並びで、定義を持てる DataType ならその種類 */
   definitionKinds: (DefinitionKind | null)[];
+  /** `nodes` と同じ並びで、インスタンス宣言（型の下の Object・Variable・Method）ならその ModellingRule */
+  instanceDeclarations: (InstanceDeclaration | null)[];
+  /** `nodes` と同じ並びで、アナログ値の Variable・VariableType ならその EngineeringUnits・EURange・InstrumentRange */
+  analogItems: (AnalogView | null)[];
+}
+
+/** Rust 側 `domain::EuInformation`（EngineeringUnits の値） */
+export interface EuInformation {
+  namespaceUri: string;
+  unitId: number;
+  displayName: LocalizedText;
+  description: LocalizedText;
+}
+
+/** Rust 側 `domain::Range`（EURange・InstrumentRange の値） */
+export interface Range {
+  low: number;
+  high: number;
+}
+
+/** Rust 側 `domain::analog::AnalogView`。プロパティが無い（読めない）ものは省略 */
+export interface AnalogView {
+  engineeringUnits?: EuInformation;
+  euRange?: Range;
+  instrumentRange?: Range;
+}
+
+/** Rust 側 `domain::type_attributes::ModellingRule`（インスタンス宣言の標準の ModellingRule） */
+export type ModellingRule =
+  | 'Mandatory'
+  | 'Optional'
+  | 'MandatoryPlaceholder'
+  | 'OptionalPlaceholder';
+
+/** Rust 側 `domain::InheritedMember`（上位の型・Interface から継承した子ノード） */
+export interface InheritedMember {
+  browseName: string;
+  displayName: string;
+  nodeClass: NodeClass;
+  referenceType: string;
+  modellingRule?: ModellingRule;
+  /** 子ノードを宣言している型・Interface */
+  declaredBy: string;
+  declaredByLabel: string;
+  /** 子ノードが編集中の NodeSet にあれば、その NodeId */
+  nodeId?: string;
+}
+
+/** Rust 側 `domain::TypeTreeItem`（型の継承関係の木の 1 項目） */
+export interface TypeTreeItem {
+  nodeId: string;
+  label: string;
+  /** 見つからない上位の型なら省略 */
+  nodeClass?: NodeClass;
+  /** 編集中の NodeSet が定義する型か */
+  local: boolean;
+  isAbstract: boolean;
+  children: TypeTreeItem[];
+}
+
+/** Rust 側 `domain::type_attributes::InstanceDeclaration` */
+export interface InstanceDeclaration {
+  modellingRule?: ModellingRule;
+}
+
+/** 型の属性の変更（Symmetric・InverseName は ReferenceType だけが持つ） */
+export interface TypeAttributesUpdate {
+  isAbstract: boolean;
+  symmetric?: boolean;
+  inverseName?: LocalizedText;
 }
 
 /** Rust 側 `domain::Argument`（Method の引数） */
@@ -300,6 +417,9 @@ export type Edit =
     }
   | { type: 'addTopLevelNode'; nodeClass: NodeClass; browseName: string }
   | ({ type: 'updateVariable'; nodeId: string } & VariableUpdate)
+  | { type: 'setModellingRule'; nodeId: string; rule?: ModellingRule }
+  | ({ type: 'updateAnalogProperties'; nodeId: string } & AnalogView)
+  | ({ type: 'updateTypeAttributes'; nodeId: string } & TypeAttributesUpdate)
   | {
       type: 'instantiate';
       typeId: string;
@@ -354,6 +474,15 @@ export interface SampleNodeSet {
   view: EditorView;
 }
 
+/** Rust 側 `commands::ImportedModelDesign`（ModelDesign から作った NodeSet。保存先はまだ無い） */
+export interface ImportedModelDesign {
+  /** 保存するときの既定のファイル名 */
+  name: string;
+  view: EditorView;
+  /** 解決できなかった名前 */
+  unresolved: string[];
+}
+
 /** Rust 側 `commands::ImportSource`（ノードを選んで取り込む元の NodeSet） */
 export interface ImportSource {
   /** ファイル名 */
@@ -373,6 +502,8 @@ export interface ParentLink {
 export type CsvProblem =
   | { kind: 'unknownNodeClass' | 'invalidBrowseName' | 'invalidNodeId'; value: string }
   | { kind: 'invalidParent' | 'invalidTypeDefinition'; value: string }
+  | { kind: 'ambiguousParent' | 'invalidModellingRule'; value: string }
+  | { kind: 'modellingRuleOnType' }
   | { kind: 'duplicateNodeId' | 'parentNotFound'; nodeId: string }
   | { kind: 'emptyBrowseName' | 'needsParent' }
   | { kind: 'parentHasProblems'; line: number };
@@ -387,7 +518,34 @@ export interface CsvRow {
   browseName: string;
   /** 親（型なら上位の型） */
   parent?: string;
+  /** 付ける ModellingRule（型の子と、その子孫には、指定が無ければ Mandatory） */
+  modellingRule?: ModellingRule;
   problems: CsvProblem[];
+}
+
+/** CSV に合わせて NodeId を変えるノード（Rust 側 `domain::AssignedNodeId`） */
+export interface AssignedNodeId {
+  symbolicName: string;
+  from: string;
+  to: string;
+}
+
+/** CSV の番号を、ほかのノードがすでに使っている（Rust 側 `domain::NodeIdConflict`） */
+export interface NodeIdConflict {
+  symbolicName: string;
+  /** 割り当てたい NodeId */
+  nodeId: string;
+}
+
+/** UA-ModelCompiler 形式の NodeId 一覧 CSV に合わせた NodeId の割り当て（Rust 側 `domain::NodeIdAssignment`） */
+export interface NodeIdAssignment {
+  /** NodeId を変えるノード */
+  assigned: AssignedNodeId[];
+  /** 同じ SymbolicName・NodeClass のノードが無い行の SymbolicName */
+  unmatched: string[];
+  conflicts: NodeIdConflict[];
+  /** 読めなかった行の番号（1 始まり） */
+  invalidLines: number[];
 }
 
 /** ノードの違いの種類（比べたファイルから見た、開いている NodeSet の変化。Rust 側 `domain::DiffKind`） */
@@ -421,7 +579,13 @@ export interface NodeSetComparison {
 }
 
 /** 書き出す表の形式（Rust 側 `domain::ExportFormat`） */
-export type ExportFormat = 'csv' | 'markdown';
+export type ExportFormat =
+  | 'csv'
+  | 'markdown'
+  | 'nodeSet'
+  | 'xmlSchema'
+  | 'jsonSchema'
+  | 'modelDesign';
 
 export interface RestoreReport {
   /** 読み込み直した NodeSet のファイル名 */

@@ -60,6 +60,7 @@ export function CsvNodesDialog({
                     <th>BrowseName</th>
                     <th>NodeId</th>
                     <th>{t.csvParent}</th>
+                    <th>ModellingRule</th>
                     <th>{t.csvProblems}</th>
                   </tr>
                 </thead>
@@ -74,6 +75,7 @@ export function CsvNodesDialog({
                       <td>{row.browseName}</td>
                       <td>{row.nodeId ?? ''}</td>
                       <td>{row.parent ?? ''}</td>
+                      <td>{row.modellingRule ?? ''}</td>
                       <td>{row.problems.map((problem) => t.csvProblem(problem)).join(' / ')}</td>
                     </tr>
                   ))}

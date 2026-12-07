@@ -6,10 +6,13 @@ import { ModelInfoDialog } from './components/ModelInfoDialog';
 import { MenuBar } from './components/MenuBar';
 import { MultiNodeActions } from './components/MultiNodeActions';
 import { ReferenceNodeSetsDialog } from './components/ReferenceNodeSetsDialog';
+import { ValidationOptionsDialog } from './components/ValidationOptionsDialog';
+import { CloudLibraryDialog } from './components/CloudLibraryDialog';
 import { ImportNodesDialog } from './components/ImportNodesDialog';
 import { ExportDialog, type ExportScope } from './components/ExportDialog';
 import { HelpDialog } from './components/HelpDialog';
 import { CsvNodesDialog } from './components/CsvNodesDialog';
+import { NodeIdAssignmentDialog } from './components/NodeIdAssignmentDialog';
 import { ComparisonPane } from './components/ComparisonPane';
 import {
   NodeActions,
@@ -21,18 +24,35 @@ import { MethodArgumentsForm } from './components/MethodArgumentsForm';
 import { DataTypeDefinitionForm } from './components/DataTypeDefinitionForm';
 import { NodeDetails } from './components/NodeDetails';
 import { VariableAttributesForm } from './components/VariableAttributesForm';
+import { ModellingRuleForm, TypeAttributesForm } from './components/TypeAttributesForm';
+import { InheritedMembers } from './components/InheritedMembers';
+import { AnalogPropertiesForm } from './components/AnalogPropertiesForm';
+import { TypeHierarchyView } from './components/TypeHierarchyView';
+import { useLoaded } from './hooks/useLoaded';
 import { NodeTree } from './components/NodeTree';
 import { ReferenceGraphView } from './components/ReferenceGraphView';
 import { nodeLabel } from './components/format';
 import {
   addCsvNodes,
+  assignNodeIds,
+  exportNodeIdCsv,
+  previewNodeIdAssignment,
   applyEdit,
   compareNodeSet,
   confirm,
   copyNodes,
   createNodeSet,
   exportNodesTable,
+  getInheritedMembers,
   getReferenceGraph,
+  getTypeHierarchy,
+  getUnits,
+  getValidationOptions,
+  setValidationOptions,
+  hasCloudApiKey,
+  setCloudApiKey,
+  searchCloudLibrary,
+  downloadCloudNodeSet,
   importNodes,
   loadReferenceNodeSet,
   openImportSource,
@@ -44,6 +64,8 @@ import {
   onMenuAction,
   openNodeSet,
   openSampleNodeSet,
+  openModelDesign,
+  pickModelDesignFile,
   pasteNodes,
   pickNodeSetFile,
   pickSavePath,
@@ -56,25 +78,36 @@ import {
   setMenuState,
   undo,
   type MenuAction,
+  getRecentFiles,
+  clearRecentFiles,
+  onOpenRecent,
 } from './services/tauriClient';
 import { useI18n } from './i18n/I18nProvider';
 import { describeError, type Localized } from './i18n/describeError';
 import { LANGUAGES, type Language, type Messages } from './i18n/messages';
 import type {
+  AnalogView,
   Argument,
   ArgumentDirection,
   CsvRow,
+  NodeIdAssignment,
+  ReleaseStatus,
   DataTypeField,
   EditorView,
   ExportFormat,
   ImportSource,
+  ModellingRule,
   ModelTableEntry,
   NodeSetComparison,
   Reference,
   ReferenceGraph,
+  TypeAttributesUpdate,
   UANode,
   VariableUpdate,
+  ValidationOptions,
+  CloudNodeSet,
 } from './types/nodeset';
+import { CLOUD_PAGE_SIZE } from './types/nodeset';
 
 interface OpenedFile {
   /** 新規作成して一度も保存していなければ null */
@@ -85,6 +118,14 @@ interface OpenedFile {
 }
 
 type DetailsTab = 'attributes' | 'graph';
+type TreeTab = 'nodes' | 'types';
+
+const TYPE_CLASSES: ReadonlySet<string> = new Set([
+  'ObjectType',
+  'VariableType',
+  'DataType',
+  'ReferenceType',
+]);
 
 /** どの選択・どの版の View に対するグラフ取得結果か（古い応答を捨てるためのキー付き） */
 interface GraphResult {
@@ -127,10 +168,32 @@ function baseName(path: string): string {
 
 /** 開いているファイルの隣に、拡張子を書き出す形式のものに替えて置くパス（未保存なら nodes） */
 function exportPathFor(path: string | null, format: ExportFormat): string {
-  const extension = format === 'csv' ? 'csv' : 'md';
-  if (path === null) {
-    return `nodes.${extension}`;
-  }
+  // NodeSet2.xml は開いているファイルを上書きしないよう、別の名前にする
+  const extension = {
+    csv: 'csv',
+    markdown: 'md',
+    nodeSet: 'subset.xml',
+    xmlSchema: 'xsd',
+    jsonSchema: 'schema.json',
+    modelDesign: 'ModelDesign.xml',
+  }[format];
+  return path === null ? `nodes.${extension}` : withExtension(path, extension);
+}
+
+/** ReleaseStatus が Draft・Deprecated のノードの数 */
+function releaseCountsOf(nodes: UANode[]): { Draft: number; Deprecated: number } {
+  const count = (status: ReleaseStatus) =>
+    nodes.filter((node) => node.releaseStatus === status).length;
+  return { Draft: count('Draft'), Deprecated: count('Deprecated') };
+}
+
+/** 開いているファイルの隣に置く NodeId 一覧 CSV のパス（未保存なら NodeIds.csv） */
+function nodeIdCsvPathFor(path: string | null): string {
+  return path === null ? 'NodeIds.csv' : withExtension(path, 'NodeIds.csv');
+}
+
+/** `path` の拡張子を `extension` に替えたパス */
+function withExtension(path: string, extension: string): string {
   const name = baseName(path);
   const dot = name.lastIndexOf('.');
   const stem = dot > 0 ? name.slice(0, dot) : name;
@@ -210,18 +273,39 @@ export function App() {
     setMenuLanguage(language).catch(() => {});
   }, [language]);
   const [detailsTab, setDetailsTab] = useState<DetailsTab>('attributes');
+  const [treeTab, setTreeTab] = useState<TreeTab>('nodes');
   /** 新規作成ダイアログの状態（閉じていれば null） */
   const [newDialog, setNewDialog] = useState<{ error?: Localized } | null>(null);
   /** モデル情報ダイアログの状態（閉じていれば null） */
   const [modelDialog, setModelDialog] = useState<{ error?: Localized } | null>(null);
   /** 参照 NodeSet ダイアログの状態（閉じていれば null） */
   const [referenceDialog, setReferenceDialog] = useState<{ error?: Localized } | null>(null);
+  /** UA Cloud Library のダイアログ（API キーの有無・検索結果・通信中か・前回の失敗の理由） */
+  const [cloudDialog, setCloudDialog] = useState<{
+    hasApiKey: boolean;
+    query: string;
+    results: CloudNodeSet[] | null;
+    canLoadMore: boolean;
+    busy: boolean;
+    error?: Localized;
+  } | null>(null);
+  /** 検証の設定のダイアログ（開いたときの設定と、前回の適用に失敗した理由） */
+  const [validationDialog, setValidationDialog] = useState<{
+    options: ValidationOptions;
+    error?: Localized;
+  } | null>(null);
   /** ノードの取り込みダイアログの状態（閉じていれば null） */
   const [importDialog, setImportDialog] = useState<{ error?: Localized } | null>(null);
   /** CSV からのノード追加ダイアログの状態（閉じていれば null） */
   const [csvDialog, setCsvDialog] = useState<{
     path: string;
     rows: CsvRow[] | null;
+    error?: Localized;
+  } | null>(null);
+  /** NodeId 一覧 CSV に合わせるダイアログの状態（閉じていれば null） */
+  const [nodeIdDialog, setNodeIdDialog] = useState<{
+    path: string;
+    plan: NodeIdAssignment | null;
     error?: Localized;
   } | null>(null);
   /** ノードの書き出しダイアログの状態（閉じていれば null） */
@@ -269,13 +353,31 @@ export function App() {
     [showView, showError],
   );
 
-  const handleOpen = async () => {
+  /** 最近使ったファイル（新しい順のパス）。macOS のメニューの一覧も Backend が同じものにする */
+  const [recentFiles, setRecentFiles] = useState<string[]>([]);
+  const refreshRecentFiles = useCallback(async () => {
+    try {
+      setRecentFiles(await getRecentFiles());
+    } catch {
+      // 読めなくても、ファイルを開く・保存する操作には影響しない
+    }
+  }, []);
+  useEffect(() => {
+    void refreshRecentFiles();
+  }, [refreshRecentFiles]);
+
+  /** 未保存の変更があれば、破棄してよいか尋ねる（破棄しないなら false） */
+  const mayDiscard = async () =>
+    !(fileLabel && view?.dirty) || (await confirm(t.discardDialog(fileLabel)));
+
+  /** `path` の NodeSet を開く。`choosePath` なら、開く前に未保存の確認とファイルの選択をする */
+  const openPath = async (choosePath: () => Promise<string | null>) => {
     let fileName: string | null = null;
     try {
-      if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
+      if (!(await mayDiscard())) {
         return;
       }
-      const path = await pickNodeSetFile();
+      const path = await choosePath();
       if (path === null) {
         return;
       }
@@ -293,11 +395,31 @@ export function App() {
       setComparison(null);
       const count = next.overview.nodes.length;
       setStatus((m) => m.loaded(count, name));
+      void refreshRecentFiles();
     } catch (err) {
       const reason = describeError(err);
       const failedFile = fileName;
       setError((m) => (failedFile ? m.failedToOpen(failedFile, reason(m)) : reason(m)));
       setStatus((m) => m.ready);
+    }
+  };
+
+  const handleOpen = () => openPath(pickNodeSetFile);
+  /** 「最近使ったファイルを開く」で選んだファイルを開く */
+  const handleOpenRecent = (path: string) => openPath(async () => path);
+  const openRecent = useRef(handleOpenRecent);
+  openRecent.current = handleOpenRecent;
+  useEffect(
+    () => listenWhileMounted(onOpenRecent((path) => void openRecent.current(path))),
+    [],
+  );
+
+  const handleClearRecent = async () => {
+    try {
+      await clearRecentFiles();
+      setRecentFiles([]);
+    } catch (err) {
+      showError(err);
     }
   };
 
@@ -329,6 +451,31 @@ export function App() {
       setSelectedNodeId(null);
       setComparison(null);
       setStatus((m) => m.sampleOpened(name));
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** UA-ModelCompiler の ModelDesign XML から NodeSet を作り、保存先の無い新しいドキュメントとして開く */
+  const handleOpenModelDesign = async () => {
+    try {
+      if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
+        return;
+      }
+      const path = await pickModelDesignFile();
+      if (path === null) {
+        return;
+      }
+      const { name, view: next, unresolved } = await openModelDesign(path);
+      setFile((previous) => ({
+        path: null,
+        fileName: name,
+        revision: (previous?.revision ?? 0) + 1,
+      }));
+      showView(next);
+      setSelectedNodeId(null);
+      setComparison(null);
+      setStatus((m) => m.modelDesignOpened(name, baseName(path), unresolved));
     } catch (err) {
       showError(err);
     }
@@ -428,6 +575,89 @@ export function App() {
   };
 
   /** 比べるファイルを選んで比べる（選ぶのをやめたら何もしない） */
+  /** UA Cloud Library のダイアログを開く */
+  const handleOpenCloudLibrary = async () => {
+    try {
+      const hasApiKey = await hasCloudApiKey();
+      setCloudDialog({ hasApiKey, query: '', results: null, canLoadMore: false, busy: false });
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** UA Cloud Library との通信。終わったら `work` の結果をダイアログに反映し、失敗したら理由を表示する */
+  const cloudTask = async (work: () => Promise<Partial<NonNullable<typeof cloudDialog>>>) => {
+    setCloudDialog((dialog) => dialog && { ...dialog, busy: true, error: undefined });
+    try {
+      const change = await work();
+      setCloudDialog((dialog) => dialog && { ...dialog, ...change, busy: false });
+    } catch (err) {
+      const error = describeError(err);
+      setCloudDialog((dialog) => dialog && { ...dialog, busy: false, error });
+    }
+  };
+
+  const handleSaveCloudApiKey = (key: string) =>
+    cloudTask(async () => {
+      await setCloudApiKey(key);
+      return { hasApiKey: await hasCloudApiKey() };
+    });
+
+  const handleSearchCloud = (query: string) =>
+    cloudTask(async () => {
+      const results = await searchCloudLibrary(query, 0);
+      return { query, results, canLoadMore: results.length === CLOUD_PAGE_SIZE };
+    });
+
+  /** 検索結果の続きを読む */
+  const handleLoadMoreCloud = (query: string, shown: CloudNodeSet[]) =>
+    cloudTask(async () => {
+      const more = await searchCloudLibrary(query, shown.length);
+      return { results: [...shown, ...more], canLoadMore: more.length === CLOUD_PAGE_SIZE };
+    });
+
+  /** ダウンロードして参照用 NodeSet として読み込む（ダイアログは開いたまま） */
+  const handleUseCloudAsReference = (nodeset: CloudNodeSet) =>
+    cloudTask(async () => {
+      const path = await downloadCloudNodeSet(nodeset.identifier);
+      showView(await loadReferenceNodeSet(path), true);
+      setStatus((m) => m.cloudReferenceLoaded(nodeset.title));
+      return {};
+    });
+
+  /** ダウンロードして取り込み元にし、ノードの取り込みのダイアログを開く */
+  const handleImportFromCloud = (nodeset: CloudNodeSet) =>
+    cloudTask(async () => {
+      const path = await downloadCloudNodeSet(nodeset.identifier);
+      setImportSource(await openImportSource(path));
+      setCloudDialog(null);
+      setImportDialog({});
+      return {};
+    });
+
+  /** 検証の設定を読み込んでダイアログを開く */
+  const handleOpenValidationOptions = async () => {
+    try {
+      setValidationDialog({ options: await getValidationOptions() });
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** 検証の設定を変える。開いている NodeSet は、選択を変えずに検証し直した結果を表示する */
+  const handleApplyValidationOptions = async (options: ValidationOptions) => {
+    try {
+      const next = await setValidationOptions(options);
+      if (next) {
+        showView(next, true);
+      }
+      setValidationDialog(null);
+    } catch (err) {
+      const error = describeError(err);
+      setValidationDialog((dialog) => dialog && { ...dialog, error });
+    }
+  };
+
   const handleCompare = async () => {
     try {
       const path = await pickNodeSetFile();
@@ -471,14 +701,65 @@ export function App() {
     }
   };
 
+  /** 書き出し先を選んで、UA-ModelCompiler 形式の NodeId 一覧 CSV を書き出す */
+  const handleExportNodeIds = async () => {
+    try {
+      const path = await pickExportPath('csv', nodeIdCsvPathFor(file?.path ?? null));
+      if (path === null) {
+        return;
+      }
+      await exportNodeIdCsv(path);
+      const name = baseName(path);
+      setStatus((m) => m.exported(name));
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** NodeId 一覧 CSV を選び、変える NodeId を確かめるダイアログを開く（選ぶのをやめたら何もしない） */
+  const handleChooseNodeIdCsv = async () => {
+    let path: string | null = null;
+    try {
+      path = await pickCsvFile();
+      if (path === null) {
+        return;
+      }
+      setNodeIdDialog({ path, plan: await previewNodeIdAssignment(path) });
+    } catch (err) {
+      if (path === null) {
+        showError(err);
+      } else {
+        setNodeIdDialog({ path, plan: null, error: describeError(err) });
+      }
+    }
+  };
+
+  /** NodeId 一覧 CSV に合わせて NodeId を変える。失敗したらダイアログを開いたまま理由を表示する */
+  const handleAssignNodeIds = async (path: string, plan: NodeIdAssignment | null) => {
+    try {
+      const next = await assignNodeIds(path);
+      setNodeIdDialog(null);
+      showView(next);
+      const count = plan?.assigned.length ?? 0;
+      const name = baseName(path);
+      setStatus((m) => m.nodeIdsAssigned(count, name));
+    } catch (err) {
+      setNodeIdDialog({ path, plan, error: describeError(err) });
+    }
+  };
+
   /** 書き出し先を選んで、ノードの一覧を書き出す。失敗したらダイアログを開いたまま理由を表示する */
-  const handleExport = async (scope: ExportScope, format: ExportFormat) => {
+  const handleExport = async (
+    scope: ExportScope,
+    format: ExportFormat,
+    excluded: ReleaseStatus[],
+  ) => {
     try {
       const path = await pickExportPath(format, exportPathFor(file?.path ?? null, format));
       if (path === null) {
         return;
       }
-      await exportNodesTable(scope === 'selected' ? selectedNodeIds : [], format, path);
+      await exportNodesTable(scope === 'selected' ? selectedNodeIds : [], format, excluded, path);
       setExportDialog(null);
       const name = baseName(path);
       setStatus((m) => m.exported(name));
@@ -539,11 +820,23 @@ export function App() {
         setFile((previous) => previous && { ...previous, path, fileName: name });
         setError(null);
         setStatus((m) => m.saved(name));
+        if (choosePath) {
+          void refreshRecentFiles();
+        }
       } catch (err) {
         showError(err);
       }
     },
-    [file?.path, file?.fileName, view?.droppedContent, t, setError, setStatus, showError],
+    [
+      file?.path,
+      file?.fileName,
+      view?.droppedContent,
+      t,
+      setError,
+      setStatus,
+      showError,
+      refreshRecentFiles,
+    ],
   );
 
   /** クローズ要求のハンドラは一度だけ登録し、最新の未保存状態と文言はここから読む */
@@ -600,9 +893,31 @@ export function App() {
     selectedIndex >= 0 ? (view?.overview.definitionKinds[selectedIndex] ?? null) : null;
   const selectedArguments =
     selectedIndex >= 0 ? (view?.overview.methodArguments[selectedIndex] ?? null) : null;
+  const selectedAnalog =
+    selectedIndex >= 0 ? (view?.overview.analogItems[selectedIndex] ?? null) : null;
+  const selectedDeclaration =
+    selectedIndex >= 0 ? (view?.overview.instanceDeclarations[selectedIndex] ?? null) : null;
   const issues = view?.overview.issues ?? [];
   const graphNodeId = selectedNode?.nodeId ?? null;
   const graphKey = `${graphNodeId}:${viewVersion}`;
+  const inheritedTypeId =
+    detailsTab === 'attributes' && !multiSelection && selectedNode && TYPE_CLASSES.has(selectedNode.nodeClass)
+      ? selectedNode.nodeId
+      : null;
+  const inherited = useLoaded(
+    inheritedTypeId === null ? null : `${inheritedTypeId}:${viewVersion}`,
+    () => getInheritedMembers(inheritedTypeId!),
+  );
+  // 単位の一覧は変わらないので、アナログ値を初めて選んだときに一度だけ読む
+  const [unitsWanted, setUnitsWanted] = useState(false);
+  if (selectedAnalog && !multiSelection && detailsTab === 'attributes' && !unitsWanted) {
+    setUnitsWanted(true);
+  }
+  const units = useLoaded(unitsWanted ? 'units' : null, getUnits);
+  const hierarchy = useLoaded(
+    view && treeTab === 'types' ? String(viewVersion) : null,
+    getTypeHierarchy,
+  );
 
   useEffect(() => {
     if (detailsTab !== 'graph' || graphNodeId === null) {
@@ -655,6 +970,17 @@ export function App() {
 
   const handleAddReference = (node: UANode, reference: Reference) =>
     runEdit(() => applyEdit({ type: 'addReference', nodeId: node.nodeId, ...reference }));
+
+  const handleSetModellingRule = (node: UANode, rule: ModellingRule | null) =>
+    runEdit(() =>
+      applyEdit({ type: 'setModellingRule', nodeId: node.nodeId, ...(rule && { rule }) }),
+    );
+
+  const handleUpdateAnalog = (node: UANode, update: AnalogView) =>
+    runEdit(() => applyEdit({ type: 'updateAnalogProperties', nodeId: node.nodeId, ...update }));
+
+  const handleUpdateTypeAttributes = (node: UANode, update: TypeAttributesUpdate) =>
+    runEdit(() => applyEdit({ type: 'updateTypeAttributes', nodeId: node.nodeId, ...update }));
 
   const handleUpdateVariable = (node: UANode, update: VariableUpdate) =>
     runEdit(() => applyEdit({ type: 'updateVariable', nodeId: node.nodeId, ...update }));
@@ -791,8 +1117,14 @@ export function App() {
       : null,
     modelInfo: view ? () => setModelDialog({}) : null,
     referenceNodeSets: view ? () => setReferenceDialog({}) : null,
+    cloudLibrary: view ? () => void handleOpenCloudLibrary() : null,
+    validationOptions: () => void handleOpenValidationOptions(),
+    exportNodeIds: view ? () => void handleExportNodeIds() : null,
+    assignNodeIds: view ? () => void handleChooseNodeIdCsv() : null,
     help: () => setHelpOpen(true),
     openSample: () => void handleOpenSample(),
+    openModelDesign: () => void handleOpenModelDesign(),
+    clearRecent: recentFiles.length > 0 ? () => void handleClearRecent() : null,
   };
   const actions = useRef(currentActions);
   actions.current = currentActions;
@@ -857,7 +1189,9 @@ export function App() {
             copyNodes: t.copyTitle,
             pasteNodes: pasteParent ? t.pasteUnder(nodeLabel(pasteParent)) : t.pasteAtTopLevel,
           }}
+          recentFiles={recentFiles}
           onAction={runMenuAction}
+          onOpenRecent={(path) => void handleOpenRecent(path)}
         />
         {file && (
           <span
@@ -898,24 +1232,64 @@ export function App() {
       {file && view ? (
         <main className="workspace">
           <nav className="tree-pane">
-            <NodeTree
-              key={file.revision}
-              nodes={nodes}
-              tree={view.overview.tree}
-              selectedIndex={selectedNode ? selectedIndex : null}
-              selectedIndexes={selectedIndexes}
-              onSelect={(index) => setSelectedNodeId(nodes[index].nodeId)}
-              onSelectMany={(indexes) =>
-                setSelectedNodeIds(indexes.map((index) => nodes[index].nodeId))
-              }
-              onDropNodes={handleDropNodes}
-            />
-            <AddTopLevelNodeForm
-              key={`top:${viewVersion}`}
-              namespacePrefix={view.overview.namespaceUris.length > 0 ? '1:' : ''}
-              types={knownNodes}
-              onAdd={handleAddTopLevel}
-            />
+            <div role="tablist" className="tabs" aria-label={t.treeViews}>
+              {(
+                [
+                  ['nodes', t.nodesTab],
+                  ['types', t.typesTab],
+                ] as const
+              ).map(([tab, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={treeTab === tab}
+                  onClick={() => setTreeTab(tab)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div
+              role="tabpanel"
+              aria-label={t.nodesTab}
+              className="tree-tabpanel"
+              hidden={treeTab !== 'nodes'}
+            >
+              <NodeTree
+                key={file.revision}
+                nodes={nodes}
+                tree={view.overview.tree}
+                selectedIndex={selectedNode ? selectedIndex : null}
+                selectedIndexes={selectedIndexes}
+                onSelect={(index) => setSelectedNodeId(nodes[index].nodeId)}
+                onSelectMany={(indexes) =>
+                  setSelectedNodeIds(indexes.map((index) => nodes[index].nodeId))
+                }
+                onDropNodes={handleDropNodes}
+              />
+              <AddTopLevelNodeForm
+                key={`top:${viewVersion}`}
+                namespacePrefix={view.overview.namespaceUris.length > 0 ? '1:' : ''}
+                types={knownNodes}
+                onAdd={handleAddTopLevel}
+              />
+            </div>
+            {treeTab === 'types' && (
+              <div role="tabpanel" aria-label={t.typesTab} className="tree-tabpanel types-panel">
+                <TypeHierarchyView
+                  result={
+                    hierarchy === null
+                      ? null
+                      : 'value' in hierarchy
+                        ? { items: hierarchy.value }
+                        : { error: hierarchy.error(t) }
+                  }
+                  selectedNodeId={selectedNode?.nodeId ?? null}
+                  onSelect={setSelectedNodeId}
+                />
+              </div>
+            )}
           </nav>
           <section className="details-pane">
             {multiSelection ? (
@@ -957,6 +1331,38 @@ export function App() {
                       value={selectedValue}
                       knownNodes={knownNodes}
                     />
+                    {inheritedTypeId !== null && (
+                      <InheritedMembers
+                        result={
+                          inherited === null
+                            ? null
+                            : 'value' in inherited
+                              ? { members: inherited.value }
+                              : { error: inherited.error(t) }
+                        }
+                        onSelect={setSelectedNodeId}
+                      />
+                    )}
+                    {selectedDeclaration && (
+                      <ModellingRuleForm
+                        key={`rule:${selectedNode.nodeId}:${viewVersion}`}
+                        rule={selectedDeclaration.modellingRule ?? null}
+                        onUpdate={(rule) => handleSetModellingRule(selectedNode, rule)}
+                      />
+                    )}
+                    <TypeAttributesForm
+                      key={`type:${selectedNode.nodeId}:${viewVersion}`}
+                      node={selectedNode}
+                      onUpdate={(update) => handleUpdateTypeAttributes(selectedNode, update)}
+                    />
+                    {selectedAnalog && (
+                      <AnalogPropertiesForm
+                        key={`analog:${selectedNode.nodeId}:${viewVersion}`}
+                        view={selectedAnalog}
+                        units={units && 'value' in units ? units.value : []}
+                        onUpdate={(update) => handleUpdateAnalog(selectedNode, update)}
+                      />
+                    )}
                     {(selectedNode.nodeClass === 'Variable' ||
                       selectedNode.nodeClass === 'VariableType') && (
                       <VariableAttributesForm
@@ -1051,6 +1457,9 @@ export function App() {
           <ul>
             {issues.map((issue, i) => (
               <li key={i}>
+                <span className={`severity severity-${issue.severity}`}>
+                  {t.severities[issue.severity]}
+                </span>
                 <button
                   type="button"
                   className="issue-link"
@@ -1118,6 +1527,33 @@ export function App() {
         />
       )}
 
+      {cloudDialog && view && (
+        <CloudLibraryDialog
+          hasApiKey={cloudDialog.hasApiKey}
+          results={cloudDialog.results}
+          canLoadMore={cloudDialog.canLoadMore}
+          busy={cloudDialog.busy}
+          error={cloudDialog.error?.(t)}
+          onSaveApiKey={(key) => void handleSaveCloudApiKey(key)}
+          onSearch={(query) => void handleSearchCloud(query)}
+          onLoadMore={() =>
+            void handleLoadMoreCloud(cloudDialog.query, cloudDialog.results ?? [])
+          }
+          onUseAsReference={(nodeset) => void handleUseCloudAsReference(nodeset)}
+          onImportFrom={(nodeset) => void handleImportFromCloud(nodeset)}
+          onClose={() => setCloudDialog(null)}
+        />
+      )}
+
+      {validationDialog && (
+        <ValidationOptionsDialog
+          options={validationDialog.options}
+          error={validationDialog.error?.(t)}
+          onApply={(options) => void handleApplyValidationOptions(options)}
+          onClose={() => setValidationDialog(null)}
+        />
+      )}
+
       {importDialog && view && (
         <ImportNodesDialog
           source={importSource}
@@ -1140,6 +1576,17 @@ export function App() {
         />
       )}
 
+      {nodeIdDialog && view && (
+        <NodeIdAssignmentDialog
+          fileName={baseName(nodeIdDialog.path)}
+          plan={nodeIdDialog.plan}
+          error={nodeIdDialog.error?.(t)}
+          onPick={handleChooseNodeIdCsv}
+          onAssign={() => handleAssignNodeIds(nodeIdDialog.path, nodeIdDialog.plan)}
+          onClose={() => setNodeIdDialog(null)}
+        />
+      )}
+
       {helpOpen && (
         <HelpDialog onOpenSample={handleOpenSample} onClose={() => setHelpOpen(false)} />
       )}
@@ -1147,6 +1594,7 @@ export function App() {
       {exportDialog && view && (
         <ExportDialog
           selectedCount={selectedNodeIds.length}
+          releaseCounts={releaseCountsOf(view.overview.nodes)}
           error={exportDialog.error?.(t)}
           onExport={handleExport}
           onClose={() => setExportDialog(null)}

@@ -8,7 +8,7 @@ use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
 use super::{Identifier, NodeClass, NodeId, NodeSet, UANode};
 
 /// 階層参照以外の標準参照型（名前, ns=0 の数値 NodeId）
-pub(super) const OTHER_REFERENCE_TYPES: [(&str, u32); 8] = [
+pub(super) const OTHER_REFERENCE_TYPES: [(&str, u32); 9] = [
     ("References", 31),
     ("NonHierarchicalReferences", 32),
     ("HasModellingRule", 37),
@@ -17,11 +17,14 @@ pub(super) const OTHER_REFERENCE_TYPES: [(&str, u32); 8] = [
     ("HasTypeDefinition", 40),
     ("GeneratesEvent", 41),
     ("AlwaysGeneratesEvent", 3065),
+    ("HasInterface", 17603),
 ];
 
 /// 参照先として頻出する標準ノード（名前, ns=0 の数値 NodeId）
-const STANDARD_NODES: [(&str, u32); 12] = [
+const STANDARD_NODES: [(&str, u32); 15] = [
+    ("Structure", 22),
     ("BaseDataType", 24),
+    ("Enumeration", 29),
     ("BaseObjectType", 58),
     ("FolderType", 61),
     ("BaseVariableType", 62),
@@ -33,6 +36,7 @@ const STANDARD_NODES: [(&str, u32); 12] = [
     ("Objects", 85),
     ("Types", 86),
     ("Views", 87),
+    ("BaseInterfaceType", 17602),
 ];
 
 /// ns=0 の数値 NodeId を名前表から引く
@@ -47,6 +51,13 @@ fn standard_name(table: &[(&'static str, u32)], node_id: &NodeId) -> Option<&'st
             .map(|(name, _)| *name),
         _ => None,
     }
+}
+
+/// 名前の分かる標準ノード・標準参照型（ns=0）なら、その名前
+pub(super) fn standard_node_name(node_id: &NodeId) -> Option<&'static str> {
+    standard_name(&STANDARD_NODES, node_id)
+        .or_else(|| standard_name(&HIERARCHICAL_REFERENCE_TYPES, node_id))
+        .or_else(|| standard_name(&OTHER_REFERENCE_TYPES, node_id))
 }
 
 /// グラフ上のノード。`node_class` が `None` のものは NodeSet 外（標準ノードセットや依存モデル）のノード
@@ -184,7 +195,7 @@ fn graph_node(set: &NodeSet, external: &[UANode], node_id: &NodeId, is_center: b
 }
 
 /// DisplayName、空なら BrowseName
-fn node_label(node: &UANode) -> String {
+pub(super) fn node_label(node: &UANode) -> String {
     let base = node.base();
     if base.display_name.text.is_empty() {
         base.browse_name.to_string()

@@ -6,6 +6,7 @@ use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 use thiserror::Error;
 
+use crate::domain::cloud_library::CloudLibraryError;
 use crate::domain::{
     CsvError, DomainError, EditError, NewNodeSetError, NodeId, OPC_UA_NAMESPACE_URI,
 };
@@ -44,6 +45,8 @@ pub enum CommandError {
     NoImportSource,
     #[error("Copy nodes first")]
     NothingCopied,
+    #[error(transparent)]
+    CloudLibrary(#[from] CloudLibraryError),
 }
 
 /// エラーの種類と、文に埋め込む値（名前と文字列）
@@ -77,6 +80,7 @@ impl CommandError {
             Self::ReferenceNotLoaded(uri) => ("referenceNotLoaded", vec![("uri", uri.clone())]),
             Self::NoImportSource => ("noImportSource", vec![]),
             Self::NothingCopied => ("nothingCopied", vec![]),
+            Self::CloudLibrary(err) => cloud_details(err),
         }
     }
 }
@@ -104,6 +108,7 @@ fn xml_details(err: &XmlError) -> Details {
         XmlError::EmptyContent => ("emptyContent", vec![]),
         XmlError::Malformed(detail) => ("malformedXml", vec![("detail", detail.clone())]),
         XmlError::UnexpectedRoot(element) => ("unexpectedRoot", vec![("element", element.clone())]),
+        XmlError::NotModelDesign(element) => ("notModelDesign", vec![("element", element.clone())]),
         XmlError::MissingAttribute { element, attribute } => (
             "missingAttribute",
             vec![
@@ -214,6 +219,7 @@ fn edit_details(err: &EditError) -> Details {
             ("csvUnterminatedQuote", vec![("line", line.to_string())])
         }
         EditError::NoNodesToAdd => ("noNodesToAdd", vec![]),
+        EditError::NoNodeIdsToAssign => ("noNodeIdsToAssign", vec![]),
         EditError::DuplicateNamespaceUri(uri) => {
             ("duplicateNamespaceUri", vec![("uri", uri.clone())])
         }
@@ -230,6 +236,17 @@ fn edit_details(err: &EditError) -> Details {
         EditError::NodeIdOutsideModel(id) => ("nodeIdOutsideModel", node(id)),
         EditError::NotNumericNodeId(id) => ("notNumericNodeId", node(id)),
         EditError::NoFreeNumbers(id) => ("noFreeNumbers", node(id)),
+        EditError::NotATypeNode(id) => ("notATypeNode", node(id)),
+        EditError::NoModellingRule(id) => ("noModellingRule", node(id)),
+        EditError::SymmetricWithInverseName(id) => ("symmetricWithInverseName", node(id)),
+        EditError::LowAboveHigh { name, low, high } => (
+            "lowAboveHigh",
+            vec![
+                ("name", name.clone()),
+                ("low", low.clone()),
+                ("high", high.clone()),
+            ],
+        ),
     }
 }
 
@@ -240,6 +257,21 @@ fn new_nodeset_details(err: &NewNodeSetError) -> Details {
             "reservedNamespaceUri",
             vec![("uri", OPC_UA_NAMESPACE_URI.to_string())],
         ),
+    }
+}
+
+fn cloud_details(err: &CloudLibraryError) -> Details {
+    let detail = |text: &String| vec![("detail", text.clone())];
+    let identifier = |id: &i64| vec![("identifier", id.to_string())];
+    match err {
+        CloudLibraryError::NoApiKey => ("cloudNoApiKey", vec![]),
+        CloudLibraryError::Unauthorized => ("cloudUnauthorized", vec![]),
+        CloudLibraryError::NotFound(id) => ("cloudNotFound", identifier(id)),
+        CloudLibraryError::Status(status) => ("cloudStatus", vec![("status", status.to_string())]),
+        CloudLibraryError::Connection(text) => ("cloudConnection", detail(text)),
+        CloudLibraryError::InvalidResponse(text) => ("cloudInvalidResponse", detail(text)),
+        CloudLibraryError::NoNodeSetXml(id) => ("cloudNoNodeSetXml", identifier(id)),
+        CloudLibraryError::KeyStore(text) => ("cloudKeyStore", detail(text)),
     }
 }
 
@@ -334,7 +366,52 @@ mod tests {
             (CommandError::NotSavedYet, "notSavedYet", json!({})),
             (CommandError::NoImportSource, "noImportSource", json!({})),
             (CommandError::NothingCopied, "nothingCopied", json!({})),
+            (
+                CloudLibraryError::NoApiKey.into(),
+                "cloudNoApiKey",
+                json!({}),
+            ),
+            (
+                CloudLibraryError::Unauthorized.into(),
+                "cloudUnauthorized",
+                json!({}),
+            ),
+            (
+                CloudLibraryError::NotFound(7).into(),
+                "cloudNotFound",
+                json!({ "identifier": "7" }),
+            ),
+            (
+                CloudLibraryError::Status(500).into(),
+                "cloudStatus",
+                json!({ "status": "500" }),
+            ),
+            (
+                CloudLibraryError::Connection("offline".into()).into(),
+                "cloudConnection",
+                json!({ "detail": "offline" }),
+            ),
+            (
+                CloudLibraryError::InvalidResponse("eof".into()).into(),
+                "cloudInvalidResponse",
+                json!({ "detail": "eof" }),
+            ),
+            (
+                CloudLibraryError::NoNodeSetXml(7).into(),
+                "cloudNoNodeSetXml",
+                json!({ "identifier": "7" }),
+            ),
+            (
+                CloudLibraryError::KeyStore("locked".into()).into(),
+                "cloudKeyStore",
+                json!({ "detail": "locked" }),
+            ),
             (EditError::NoNodesToAdd.into(), "noNodesToAdd", json!({})),
+            (
+                EditError::NoNodeIdsToAssign.into(),
+                "noNodeIdsToAssign",
+                json!({}),
+            ),
             (
                 EditError::Csv(CsvError::Empty).into(),
                 "csvEmpty",
@@ -374,6 +451,11 @@ mod tests {
             (
                 XmlError::UnexpectedRoot("X".into()).into(),
                 "unexpectedRoot",
+                json!({ "element": "X" }),
+            ),
+            (
+                XmlError::NotModelDesign("X".into()).into(),
+                "notModelDesign",
                 json!({ "element": "X" }),
             ),
             (
@@ -626,6 +708,31 @@ mod tests {
                 EditError::NoFreeNumbers(node()).into(),
                 "noFreeNumbers",
                 json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NotATypeNode(node()).into(),
+                "notATypeNode",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NoModellingRule(node()).into(),
+                "noModellingRule",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::SymmetricWithInverseName(node()).into(),
+                "symmetricWithInverseName",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::LowAboveHigh {
+                    name: "EURange".into(),
+                    low: "5".into(),
+                    high: "1".into(),
+                }
+                .into(),
+                "lowAboveHigh",
+                json!({ "name": "EURange", "low": "5", "high": "1" }),
             ),
             (
                 NewNodeSetError::EmptyNamespaceUri.into(),

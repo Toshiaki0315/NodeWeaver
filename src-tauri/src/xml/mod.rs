@@ -1,6 +1,8 @@
 pub mod argument;
 pub(crate) mod element;
 pub mod enum_values;
+pub mod eu;
+pub mod model_design;
 pub mod reader;
 pub mod typed_value;
 pub mod value_ids;
@@ -22,6 +24,8 @@ pub enum XmlError {
     Malformed(String),
     #[error("Root element must be UANodeSet, found {0}")]
     UnexpectedRoot(String),
+    #[error("Root element must be ModelDesign, found {0}")]
+    NotModelDesign(String),
     #[error("<{element}> is missing required attribute {attribute}")]
     MissingAttribute { element: String, attribute: String },
     #[error("<{element}> has invalid {attribute}: {value}")]

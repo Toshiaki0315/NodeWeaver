@@ -11,7 +11,10 @@ import {
   copyNodes,
   createNodeSet,
   exportNodesTable,
+  getInheritedMembers,
   getReferenceGraph,
+  getTypeHierarchy,
+  getUnits,
   importNodes,
   loadReferenceNodeSet,
   onCloseRequested,
@@ -19,6 +22,8 @@ import {
   openImportSource,
   openNodeSet,
   openSampleNodeSet,
+  openModelDesign,
+  pickModelDesignFile,
   pasteNodes,
   previewCsvNodes,
   pickCsvFile,
@@ -33,11 +38,23 @@ import {
   setMenuLanguage,
   setMenuState,
   undo,
+  getRecentFiles,
+  clearRecentFiles,
+  onOpenRecent,
+  getValidationOptions,
+  setValidationOptions,
+  hasCloudApiKey,
+  setCloudApiKey,
+  searchCloudLibrary,
+  downloadCloudNodeSet,
+  exportNodeIdCsv,
+  previewNodeIdAssignment,
+  assignNodeIds,
 } from '../services/tauriClient';
 import { messages } from '../i18n/messages';
 import { sampleGraph, sampleOverview, sampleView } from './fixtures';
 import { boilerType, DI_URI, diReferences } from './typeFixtures';
-import type { EditorView, ReferenceGraph, UANode } from '../types/nodeset';
+import { VALIDATION_RULES, type EditorView, type ReferenceGraph, type UANode } from '../types/nodeset';
 
 vi.mock('../services/tauriClient', async (importOriginal) => ({
   MENU_ACTIONS: (await importOriginal<typeof import('../services/tauriClient')>()).MENU_ACTIONS,
@@ -51,6 +68,9 @@ vi.mock('../services/tauriClient', async (importOriginal) => ({
   confirm: vi.fn(),
   setMenuLanguage: vi.fn(),
   getReferenceGraph: vi.fn(),
+  getInheritedMembers: vi.fn(),
+  getTypeHierarchy: vi.fn(),
+  getUnits: vi.fn(),
   saveNodeSet: vi.fn(),
   saveNodeSetAs: vi.fn(),
   pickSavePath: vi.fn(),
@@ -70,6 +90,20 @@ vi.mock('../services/tauriClient', async (importOriginal) => ({
   pasteNodes: vi.fn(),
   onMenuAction: vi.fn(),
   openSampleNodeSet: vi.fn(),
+  openModelDesign: vi.fn(),
+  pickModelDesignFile: vi.fn(),
+  getRecentFiles: vi.fn(),
+  clearRecentFiles: vi.fn(),
+  onOpenRecent: vi.fn(),
+  getValidationOptions: vi.fn(),
+  setValidationOptions: vi.fn(),
+  hasCloudApiKey: vi.fn(),
+  setCloudApiKey: vi.fn(),
+  searchCloudLibrary: vi.fn(),
+  downloadCloudNodeSet: vi.fn(),
+  exportNodeIdCsv: vi.fn(),
+  previewNodeIdAssignment: vi.fn(),
+  assignNodeIds: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -99,6 +133,9 @@ const redoMock = vi.mocked(redo);
 const confirmMock = vi.mocked(confirm);
 const menuLanguageMock = vi.mocked(setMenuLanguage);
 const graphMock = vi.mocked(getReferenceGraph);
+const inheritedMock = vi.mocked(getInheritedMembers);
+const hierarchyMock = vi.mocked(getTypeHierarchy);
+const unitsMock = vi.mocked(getUnits);
 const saveMock = vi.mocked(saveNodeSet);
 const saveAsMock = vi.mocked(saveNodeSetAs);
 const pickSaveMock = vi.mocked(pickSavePath);
@@ -119,6 +156,20 @@ const pasteMock = vi.mocked(pasteNodes);
 const menuActionMock = vi.mocked(onMenuAction);
 const menuStateMock = vi.mocked(setMenuState);
 const openSampleMock = vi.mocked(openSampleNodeSet);
+const openModelDesignMock = vi.mocked(openModelDesign);
+const pickModelDesignMock = vi.mocked(pickModelDesignFile);
+const recentMock = vi.mocked(getRecentFiles);
+const clearRecentMock = vi.mocked(clearRecentFiles);
+const openRecentMock = vi.mocked(onOpenRecent);
+const getValidationMock = vi.mocked(getValidationOptions);
+const setValidationMock = vi.mocked(setValidationOptions);
+const hasCloudKeyMock = vi.mocked(hasCloudApiKey);
+const setCloudKeyMock = vi.mocked(setCloudApiKey);
+const searchCloudMock = vi.mocked(searchCloudLibrary);
+const downloadCloudMock = vi.mocked(downloadCloudNodeSet);
+const exportNodeIdsMock = vi.mocked(exportNodeIdCsv);
+const previewNodeIdsMock = vi.mocked(previewNodeIdAssignment);
+const assignNodeIdsMock = vi.mocked(assignNodeIds);
 const unlistenMenu = vi.fn();
 const unlistenClose = vi.fn();
 
@@ -185,6 +236,8 @@ const emptyView: EditorView = {
     values: [],
     methodArguments: [],
     definitionKinds: [],
+    instanceDeclarations: [],
+    analogItems: [],
   },
 };
 
@@ -225,6 +278,7 @@ const MENU_OF: Record<string, string> = {
   'Import nodes…': 'File',
   'Export…': 'File',
   'Add from CSV…': 'File',
+  'Open ModelDesign…': 'File',
   'Compare…': 'File',
   Undo: 'Edit',
   Redo: 'Edit',
@@ -235,6 +289,10 @@ const MENU_OF: Record<string, string> = {
   'Find Nodes': 'Edit',
   'Model info…': 'Model',
   'Reference NodeSets…': 'Model',
+  'Validation settings…': 'Model',
+  'Search UA Cloud Library…': 'Model',
+  'Export NodeId CSV…': 'Model',
+  'Assign NodeIds from CSV…': 'Model',
   'NodeWeaver Help': 'Help',
   'Open Sample NodeSet': 'Help',
   '新規作成…': 'ファイル',
@@ -250,6 +308,16 @@ const MENU_OF: Record<string, string> = {
   'モデル情報…': 'モデル',
   '参照 NodeSet…': 'モデル',
 };
+
+/** 開いているメニューの項目の名前（区切り線は除く） */
+function itemsIn(menu: HTMLElement) {
+  return within(menu)
+    .getAllByRole('menuitem')
+    .map((item) => item.textContent);
+}
+
+/** 最後に macOS のメニューバーに知らせた、使える操作 */
+const lastMenuStateOf = () => menuStateMock.mock.lastCall?.[0] ?? {};
 
 /** ウインドウ内のメニューバーの項目（そのメニューが開いていなければ開く） */
 function menuItem(name: string): HTMLElement {
@@ -269,6 +337,12 @@ describe('App', () => {
     menuLanguageMock.mockResolvedValue(undefined);
     menuStateMock.mockResolvedValue(undefined);
     restoreMock.mockResolvedValue({ loaded: [], failed: [] });
+    recentMock.mockResolvedValue([]);
+    clearRecentMock.mockResolvedValue(undefined);
+    openRecentMock.mockResolvedValue(vi.fn());
+    inheritedMock.mockResolvedValue([]);
+    hierarchyMock.mockResolvedValue([]);
+    unitsMock.mockResolvedValue([]);
   });
 
   it('renders the empty state without repeating the app name of the title bar', () => {
@@ -403,15 +477,88 @@ describe('App', () => {
             nodeId: 'ns=1;i=1001',
             count: 2,
             message: 'NodeId ns=1;i=1001 is defined 2 times',
+            severity: 'error',
+          },
+          {
+            kind: 'missingTypeDefinition',
+            nodeId: 'ns=1;i=1003',
+            message: 'ns=1;i=1003 has no type definition',
+            severity: 'warning',
           },
         ],
       },
     });
 
     const issues = screen.getByRole('region', {
-      name: 'Validation issues (1)',
+      name: 'Validation issues (2)',
     });
-    expect(issues).toHaveTextContent('NodeId ns=1;i=1001 is defined 2 times');
+    const items = within(issues).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('ErrorNodeId ns=1;i=1001 is defined 2 times');
+    expect(items[1]).toHaveTextContent('Warningns=1;i=1003 has no type definition');
+    expect(within(items[1]).getByText('Warning')).toHaveClass('severity', 'severity-warning');
+  });
+
+  it('chooses which checks run and their severity', async () => {
+    const options = {
+      rules: VALIDATION_RULES.map((rule) => ({ rule, enabled: true, severity: 'error' as const })),
+    };
+    renderInEnglish(<App />);
+    // NodeSet を開いていなくても設定できる
+    getValidationMock.mockResolvedValueOnce(options);
+    setValidationMock.mockResolvedValueOnce(null);
+    fireEvent.click(menuItem('Validation settings…'));
+    let dialog = await screen.findByRole('dialog', { name: 'Validation settings' });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Run Duplicate NodeIds' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Validation settings' })).toBeNull(),
+    );
+    expect(setValidationMock).toHaveBeenCalledWith({
+      rules: [{ ...options.rules[0], enabled: false }, ...options.rules.slice(1)],
+    });
+
+    // 開いている NodeSet は、新しい設定で検証し直した結果を表示する
+    await openFile();
+    select('Temperature');
+    getValidationMock.mockResolvedValueOnce(options);
+    fireEvent.click(menuItem('Validation settings…'));
+    dialog = await screen.findByRole('dialog', { name: 'Validation settings' });
+    fireEvent.change(
+      within(dialog).getByRole('combobox', { name: 'Severity of Duplicate NodeIds' }),
+      { target: { value: 'warning' } },
+    );
+    setValidationMock.mockRejectedValueOnce({ code: 'noDocument', message: 'No document' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    setValidationMock.mockResolvedValueOnce({
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        issues: [
+          {
+            kind: 'duplicateNodeId',
+            nodeId: 'ns=1;i=1001',
+            count: 2,
+            message: 'NodeId ns=1;i=1001 is defined 2 times',
+            severity: 'warning',
+          },
+        ],
+      },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(
+      await screen.findByRole('region', { name: 'Validation issues (1)' }),
+    ).toHaveTextContent('Warning');
+    expect(screen.getByRole('treeitem', { name: 'Temperature' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    // 設定を読めなければステータスに出す
+    getValidationMock.mockRejectedValueOnce({ code: 'noDocument', message: 'No document' });
+    fireEvent.click(menuItem('Validation settings…'));
+    await waitFor(() => expect(getValidationMock).toHaveBeenCalledTimes(3));
+    expect(screen.queryByRole('dialog', { name: 'Validation settings' })).toBeNull();
   });
 
   it('selects the node of an issue when the issue is clicked', async () => {
@@ -425,6 +572,7 @@ describe('App', () => {
             kind: 'missingTypeDefinition',
             nodeId: 'ns=1;i=1003',
             message: 'ns=1;i=1003 has no type definition',
+            severity: 'error',
           },
         ],
       },
@@ -988,7 +1136,7 @@ describe('App', () => {
       select('SampleDevice');
       addToSelection('Reset');
       expect(screen.getByRole('heading', { name: '2 nodes selected' })).toBeInTheDocument();
-      expect(screen.queryByRole('tab')).toBeNull();
+      expect(screen.queryByRole('tablist', { name: 'Node views' })).toBeNull();
 
       applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true, dirty: true });
       fireEvent.click(screen.getByRole('button', { name: 'Duplicate 2 nodes' }));
@@ -1306,6 +1454,74 @@ describe('App', () => {
     });
   });
 
+  describe('recent files', () => {
+    const recent = ['/models/Boiler.xml', '/models/Pump.xml'];
+
+    function openRecentMenu() {
+      fireEvent.click(within(screen.getByRole('menubar')).getByRole('menuitem', { name: 'File' }));
+      fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Open Recent' }));
+      return screen.getByRole('menu', { name: 'Open Recent' });
+    }
+
+    it('opens a file chosen in Open Recent and refreshes the list', async () => {
+      recentMock.mockResolvedValueOnce(recent);
+      renderInEnglish(<App />);
+      await waitFor(() => expect(recentMock).toHaveBeenCalledTimes(1));
+      const menu = openRecentMenu();
+      await within(menu).findByRole('menuitem', { name: 'Pump.xml' });
+
+      recentMock.mockResolvedValueOnce(['/models/Pump.xml', '/models/Boiler.xml']);
+      openMock.mockResolvedValueOnce(sampleView);
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Pump.xml' }));
+      await screen.findByRole('tree', { name: 'Nodes' });
+      expect(openMock).toHaveBeenCalledWith('/models/Pump.xml');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('Pump.xml');
+      // 開いたファイルが先頭になった一覧を読み直す
+      await waitFor(() => expect(recentMock).toHaveBeenCalledTimes(2));
+      expect(itemsIn(openRecentMenu())).toEqual(['Pump.xml', 'Boiler.xml', 'Clear Menu']);
+    });
+
+    it('opens a file chosen in the macOS menu after asking to discard changes', async () => {
+      renderInEnglish(<App />);
+      await waitFor(() => expect(openRecentMock).toHaveBeenCalledTimes(1));
+      const handler = openRecentMock.mock.calls[0][0];
+      await openAndEdit();
+
+      confirmMock.mockResolvedValueOnce(false);
+      await act(async () => handler('/models/Pump.xml'));
+      expect(confirmMock).toHaveBeenCalledTimes(1);
+      expect(openMock).toHaveBeenCalledTimes(1);
+
+      confirmMock.mockResolvedValueOnce(true);
+      openMock.mockResolvedValueOnce(sampleView);
+      await act(async () => handler('/models/Pump.xml'));
+      await waitFor(() => expect(openMock).toHaveBeenLastCalledWith('/models/Pump.xml'));
+      expect(screen.getByTestId('file-name')).toHaveTextContent('Pump.xml');
+
+      // 開けなければ理由を示す
+      openMock.mockRejectedValueOnce(new Error('gone'));
+      await act(async () => handler('/models/Gone.xml'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Gone.xml');
+    });
+
+    it('clears the recent files from the menu', async () => {
+      recentMock.mockResolvedValueOnce(recent);
+      renderInEnglish(<App />);
+      await waitFor(() => expect(lastMenuStateOf()).toMatchObject({ clearRecent: true }));
+      fireEvent.click(within(openRecentMenu()).getByRole('menuitem', { name: 'Clear Menu' }));
+      await waitFor(() => expect(clearRecentMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(lastMenuStateOf()).toMatchObject({ clearRecent: false }));
+      expect(itemsIn(openRecentMenu())).toEqual(['Clear Menu']);
+    });
+
+    it('keeps working when the recent files cannot be read', async () => {
+      recentMock.mockRejectedValueOnce(new Error('no access'));
+      renderInEnglish(<App />);
+      await waitFor(() => expect(recentMock).toHaveBeenCalled());
+      expect(itemsIn(openRecentMenu())).toEqual(['Clear Menu']);
+    });
+  });
+
   describe('help and the sample NodeSet', () => {
     /** App が登録したメニュー項目のハンドラ */
     async function menuHandler() {
@@ -1372,6 +1588,65 @@ describe('App', () => {
       expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
     });
 
+    it('opens a ModelDesign as an unsaved NodeSet', async () => {
+      renderInEnglish(<App />);
+      pickModelDesignMock.mockResolvedValueOnce(null);
+      fireEvent.click(menuItem('Open ModelDesign…'));
+      await waitFor(() => expect(pickModelDesignMock).toHaveBeenCalledTimes(1));
+      expect(openModelDesignMock).not.toHaveBeenCalled();
+
+      pickModelDesignMock.mockResolvedValueOnce('/designs/Boiler.ModelDesign.xml');
+      openModelDesignMock.mockResolvedValueOnce({
+        name: 'Boiler.NodeSet2.xml',
+        view: sampleView,
+        unresolved: [],
+      });
+      fireEvent.click(menuItem('Open ModelDesign…'));
+      await screen.findByRole('tree', { name: 'Nodes' });
+      expect(openModelDesignMock).toHaveBeenCalledWith('/designs/Boiler.ModelDesign.xml');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('Boiler.NodeSet2.xml');
+      expect(screen.getByTestId('status-text')).toHaveTextContent(
+        'Made Boiler.NodeSet2.xml from Boiler.ModelDesign.xml. Choose where to save it',
+      );
+
+      // 解決できなかった名前を知らせる
+      pickModelDesignMock.mockResolvedValueOnce('/designs/Pump.ModelDesign.xml');
+      openModelDesignMock.mockResolvedValueOnce({
+        name: 'Pump.NodeSet2.xml',
+        view: sampleView,
+        unresolved: ['ua:NoSuchType', 'urn:other:MotorType'],
+      });
+      fireEvent.click(menuItem('Open ModelDesign…'));
+      await waitFor(() =>
+        expect(screen.getByTestId('status-text')).toHaveTextContent(
+          'Made Pump.NodeSet2.xml from Pump.ModelDesign.xml. 2 names could not be resolved: ua:NoSuchType, urn:other:MotorType',
+        ),
+      );
+    });
+
+    it('asks before replacing unsaved changes with a ModelDesign and shows why it failed', async () => {
+      renderInEnglish(<App />);
+      const handler = await menuHandler();
+      await openAndEdit();
+      confirmMock.mockResolvedValueOnce(false);
+      act(() => handler('openModelDesign'));
+      await waitFor(() =>
+        expect(confirmMock).toHaveBeenCalledWith(messages.en.discardDialog('model.xml')),
+      );
+      expect(pickModelDesignMock).not.toHaveBeenCalled();
+
+      confirmMock.mockResolvedValueOnce(true);
+      pickModelDesignMock.mockResolvedValueOnce('/designs/x.xml');
+      openModelDesignMock.mockRejectedValueOnce({
+        code: 'notModelDesign',
+        element: 'UANodeSet',
+        message: '',
+      });
+      act(() => handler('openModelDesign'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('UANodeSet');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('model.xml');
+    });
+
     it('shows why the sample could not be opened', async () => {
       renderInEnglish(<App />);
       const handler = await menuHandler();
@@ -1386,6 +1661,116 @@ describe('App', () => {
       await Promise.resolve();
       unmount();
       expect(unlistenMenu).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('UA Cloud Library', () => {
+    const devices = {
+      identifier: 7,
+      title: 'Devices',
+      namespaceUri: 'http://opcfoundation.org/UA/DI/',
+    };
+    const page = (count: number, start = 0) =>
+      Array.from({ length: count }, (_, i) => ({
+        identifier: start + i + 100,
+        title: `Model ${start + i}`,
+        namespaceUri: `urn:model:${start + i}`,
+      }));
+
+    async function openCloudDialog(hasKey = true) {
+      renderInEnglish(<App />);
+      expect(menuItem('Search UA Cloud Library…')).toBeDisabled();
+      await openFile();
+      hasCloudKeyMock.mockResolvedValueOnce(hasKey);
+      fireEvent.click(menuItem('Search UA Cloud Library…'));
+      return screen.findByRole('dialog', { name: 'UA Cloud Library' });
+    }
+
+    it('saves the API key and searches page by page', async () => {
+      const dialog = await openCloudDialog(false);
+      expect(dialog).toHaveTextContent('No API key is set');
+      setCloudKeyMock.mockResolvedValueOnce(undefined);
+      hasCloudKeyMock.mockResolvedValueOnce(true);
+      fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'CL-1' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save API key' }));
+      expect(await within(dialog).findByText('An API key is set.')).toBeInTheDocument();
+      expect(setCloudKeyMock).toHaveBeenCalledWith('CL-1');
+
+      searchCloudMock.mockResolvedValueOnce(page(50));
+      fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Keywords' }), {
+        target: { value: 'model' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Search' }));
+      await waitFor(() => expect(within(dialog).getAllByRole('row')).toHaveLength(51));
+      expect(searchCloudMock).toHaveBeenCalledWith('model', 0);
+
+      // 50 件ずつ続きを読む。足りなければ終わり
+      searchCloudMock.mockResolvedValueOnce(page(3, 50));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Show more' }));
+      await waitFor(() => expect(within(dialog).getAllByRole('row')).toHaveLength(54));
+      expect(searchCloudMock).toHaveBeenLastCalledWith('model', 50);
+      expect(within(dialog).queryByRole('button', { name: 'Show more' })).toBeNull();
+
+      // 失敗したら理由を出す
+      searchCloudMock.mockRejectedValueOnce({ code: 'cloudUnauthorized', message: '' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Search' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'The UA Cloud Library did not accept the API key',
+      );
+      setCloudKeyMock.mockRejectedValueOnce({ code: 'cloudKeyStore', detail: 'locked', message: '' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete API key' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Keychain');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog', { name: 'UA Cloud Library' })).toBeNull();
+    });
+
+    it('loads a found NodeSet as a reference', async () => {
+      const dialog = await openCloudDialog();
+      searchCloudMock.mockResolvedValueOnce([devices]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Search' }));
+      await within(dialog).findByRole('table');
+      downloadCloudMock.mockResolvedValueOnce('/data/cloud-library/Devices.7.NodeSet2.xml');
+      loadReferenceMock.mockResolvedValueOnce({ ...sampleView, references: diReferences });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Load Devices as a reference' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('status-text')).toHaveTextContent(
+          'Loaded Devices from the UA Cloud Library as a reference',
+        ),
+      );
+      expect(downloadCloudMock).toHaveBeenCalledWith(7);
+      expect(loadReferenceMock).toHaveBeenCalledWith('/data/cloud-library/Devices.7.NodeSet2.xml');
+      expect(screen.getByRole('dialog', { name: 'UA Cloud Library' })).toBeInTheDocument();
+
+      downloadCloudMock.mockRejectedValueOnce({ code: 'cloudNotFound', identifier: '7', message: '' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Load Devices as a reference' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('has no NodeSet 7');
+    });
+
+    it('imports nodes from a found NodeSet', async () => {
+      const dialog = await openCloudDialog();
+      searchCloudMock.mockResolvedValueOnce([devices]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Search' }));
+      await within(dialog).findByRole('table');
+      downloadCloudMock.mockResolvedValueOnce('/data/cloud-library/Devices.7.NodeSet2.xml');
+      openImportMock.mockResolvedValueOnce({
+        name: 'Devices.7.NodeSet2.xml',
+        nodes: sampleOverview.nodes,
+        tree: sampleOverview.tree,
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Import nodes from Devices' }));
+      const importDialog = await screen.findByRole('dialog', { name: 'Import nodes' });
+      expect(importDialog).toHaveTextContent('Devices.7.NodeSet2.xml');
+      expect(openImportMock).toHaveBeenCalledWith('/data/cloud-library/Devices.7.NodeSet2.xml');
+      expect(screen.queryByRole('dialog', { name: 'UA Cloud Library' })).toBeNull();
+    });
+
+    it('reports when the key store cannot be read', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      hasCloudKeyMock.mockRejectedValueOnce({ code: 'cloudKeyStore', detail: 'locked', message: '' });
+      fireEvent.click(menuItem('Search UA Cloud Library…'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Keychain');
+      expect(screen.queryByRole('dialog', { name: 'UA Cloud Library' })).toBeNull();
     });
   });
 
@@ -1491,8 +1876,83 @@ describe('App', () => {
         expect(screen.queryByRole('dialog', { name: 'Export nodes' })).not.toBeInTheDocument(),
       );
       expect(pickExportMock).toHaveBeenCalledWith('markdown', '/models/model.md');
-      expect(exportMock).toHaveBeenCalledWith(['ns=1;i=1002'], 'markdown', '/out/temperature.md');
+      expect(exportMock).toHaveBeenCalledWith(
+        ['ns=1;i=1002'],
+        'markdown',
+        [],
+        '/out/temperature.md',
+      );
       expect(screen.getByTestId('status-text')).toHaveTextContent('Exported to temperature.md');
+    });
+
+    it('exports the selected nodes as a NodeSet without overwriting the opened file', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      select('Temperature');
+      fireEvent.click(menuItem('Export…'));
+      const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'NodeSet2 XML' }));
+      pickExportMock.mockResolvedValueOnce('/out/temperature.xml');
+      exportMock.mockResolvedValueOnce(undefined);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+      await waitFor(() => expect(exportMock).toHaveBeenCalled());
+      expect(pickExportMock).toHaveBeenCalledWith('nodeSet', '/models/model.subset.xml');
+      expect(exportMock).toHaveBeenCalledWith(
+        ['ns=1;i=1002'],
+        'nodeSet',
+        [],
+        '/out/temperature.xml',
+      );
+    });
+
+    it('exports a ModelDesign next to the opened file', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      fireEvent.click(menuItem('Export…'));
+      const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'ModelDesign XML' }));
+      pickExportMock.mockResolvedValueOnce(null);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+      await waitFor(() =>
+        expect(pickExportMock).toHaveBeenCalledWith('modelDesign', '/models/model.ModelDesign.xml'),
+      );
+    });
+
+    it('exports a JSON Schema next to the opened file', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      fireEvent.click(menuItem('Export…'));
+      const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'JSON Schema' }));
+      pickExportMock.mockResolvedValueOnce(null);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+      await waitFor(() =>
+        expect(pickExportMock).toHaveBeenCalledWith('jsonSchema', '/models/model.schema.json'),
+      );
+    });
+
+    it('counts the Draft and Deprecated nodes and leaves them out', async () => {
+      renderInEnglish(<App />);
+      const nodes = sampleView.overview.nodes.map((node, index) =>
+        index === 1 ? { ...node, releaseStatus: 'Draft' as const } : node,
+      );
+      await openFile('/models/model.xml', {
+        ...sampleView,
+        overview: { ...sampleView.overview, nodes },
+      });
+      fireEvent.click(menuItem('Export…'));
+      const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Include Draft nodes (1)' }));
+      expect(
+        within(dialog).getByRole('checkbox', { name: 'Include Deprecated nodes (0)' }),
+      ).toBeChecked();
+      pickExportMock.mockResolvedValueOnce('/out/model.xml');
+      exportMock.mockResolvedValueOnce(undefined);
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'NodeSet2 XML' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+      await waitFor(() =>
+        expect(exportMock).toHaveBeenCalledWith([], 'nodeSet', ['Draft'], '/out/model.xml'),
+      );
     });
 
     it('exports every node of a new NodeSet and keeps the dialog open on failure', async () => {
@@ -1519,7 +1979,7 @@ describe('App', () => {
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
         'You do not have permission to write /out/nodes.csv',
       );
-      expect(exportMock).toHaveBeenCalledWith([], 'csv', '/out/nodes.csv');
+      expect(exportMock).toHaveBeenCalledWith([], 'csv', [], '/out/nodes.csv');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
       expect(screen.queryByRole('dialog', { name: 'Export nodes' })).not.toBeInTheDocument();
     });
@@ -1616,6 +2076,109 @@ describe('App', () => {
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
         'No row of the CSV file can be added',
       );
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  describe('ModelCompiler NodeId CSV', () => {
+    const plan = {
+      assigned: [{ symbolicName: 'SampleDevice_Unit', from: 'ns=1;i=1003', to: 'ns=1;i=7' }],
+      unmatched: [],
+      conflicts: [],
+      invalidLines: [],
+    };
+
+    it('exports the NodeIds next to the opened file', async () => {
+      renderInEnglish(<App />);
+      expect(menuItem('Export NodeId CSV…')).toBeDisabled();
+      await openFile();
+
+      // 選ぶのをやめたら何も書き出さない
+      pickExportMock.mockResolvedValueOnce(null);
+      fireEvent.click(menuItem('Export NodeId CSV…'));
+      await waitFor(() => expect(pickExportMock).toHaveBeenCalledTimes(1));
+      expect(exportNodeIdsMock).not.toHaveBeenCalled();
+
+      pickExportMock.mockResolvedValueOnce('/out/model.NodeIds.csv');
+      exportNodeIdsMock.mockResolvedValueOnce(undefined);
+      fireEvent.click(menuItem('Export NodeId CSV…'));
+      await waitFor(() =>
+        expect(screen.getByTestId('status-text')).toHaveTextContent(
+          'Exported to model.NodeIds.csv',
+        ),
+      );
+      expect(pickExportMock).toHaveBeenLastCalledWith('csv', '/models/model.NodeIds.csv');
+      expect(exportNodeIdsMock).toHaveBeenCalledWith('/out/model.NodeIds.csv');
+
+      pickExportMock.mockResolvedValueOnce('/out/model.NodeIds.csv');
+      exportNodeIdsMock.mockRejectedValueOnce(new Error('disk full'));
+      fireEvent.click(menuItem('Export NodeId CSV…'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('disk full');
+    });
+
+    it('names the CSV of a new NodeSet NodeIds.csv', async () => {
+      renderInEnglish(<App />);
+      await createNew();
+      pickExportMock.mockResolvedValueOnce(null);
+      fireEvent.click(menuItem('Export NodeId CSV…'));
+      await waitFor(() => expect(pickExportMock).toHaveBeenCalledWith('csv', 'NodeIds.csv'));
+    });
+
+    it('previews the CSV and changes the NodeIds', async () => {
+      renderInEnglish(<App />);
+      expect(menuItem('Assign NodeIds from CSV…')).toBeDisabled();
+      await openFile();
+
+      pickCsvMock.mockResolvedValueOnce(null);
+      fireEvent.click(menuItem('Assign NodeIds from CSV…'));
+      await waitFor(() => expect(pickCsvMock).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      pickCsvMock.mockResolvedValueOnce('/in/ids.csv');
+      previewNodeIdsMock.mockResolvedValueOnce(plan);
+      fireEvent.click(menuItem('Assign NodeIds from CSV…'));
+      const dialog = await screen.findByRole('dialog', { name: 'Assign NodeIds from CSV' });
+      expect(previewNodeIdsMock).toHaveBeenCalledWith('/in/ids.csv');
+      expect(dialog).toHaveTextContent('ids.csv');
+
+      assignNodeIdsMock.mockRejectedValueOnce({
+        code: 'noNodeIdsToAssign',
+        message: 'No node of the CSV file needs a new NodeId',
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Change 1 NodeId' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'No node of the CSV file needs a new NodeId',
+      );
+
+      assignNodeIdsMock.mockResolvedValueOnce(sampleView);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Change 1 NodeId' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(assignNodeIdsMock).toHaveBeenLastCalledWith('/in/ids.csv');
+      expect(screen.getByTestId('status-text')).toHaveTextContent(
+        'Changed 1 NodeId to match ids.csv',
+      );
+    });
+
+    it('shows why the CSV could not be chosen or read', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      pickCsvMock.mockRejectedValueOnce(new Error('dialog failed'));
+      fireEvent.click(menuItem('Assign NodeIds from CSV…'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('dialog failed');
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      pickCsvMock.mockResolvedValueOnce('/in/missing.csv');
+      previewNodeIdsMock.mockRejectedValueOnce(new Error('cannot read'));
+      fireEvent.click(menuItem('Assign NodeIds from CSV…'));
+      const dialog = await screen.findByRole('dialog', { name: 'Assign NodeIds from CSV' });
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('cannot read');
+
+      pickCsvMock.mockResolvedValueOnce('/in/ids.csv');
+      previewNodeIdsMock.mockResolvedValueOnce(plan);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Choose another file…' }));
+      expect(await within(dialog).findByRole('table')).toBeInTheDocument();
+      expect(within(dialog).queryByRole('alert')).toBeNull();
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('dialog')).toBeNull();
     });
@@ -1972,6 +2535,209 @@ describe('App', () => {
 
     select('SampleDevice');
     expect(screen.queryByRole('form', { name: /^Definition/ })).toBeNull();
+  });
+
+  it('changes the ModellingRule of instance declarations only', async () => {
+    renderInEnglish(<App />);
+    const withDeclaration: EditorView = {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        instanceDeclarations: [null, { modellingRule: 'Mandatory' }, null, null],
+      },
+    };
+    await openFile('/models/model.xml', withDeclaration);
+    select('Temperature');
+
+    applyMock.mockResolvedValueOnce({ ...withDeclaration, canUndo: true });
+    const rule = screen.getByLabelText('ModellingRule');
+    expect(rule).toHaveValue('Mandatory');
+    fireEvent.change(rule, { target: { value: '' } });
+    fireEvent.click(within(rule.closest('form')!).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'setModellingRule',
+        nodeId: 'ns=1;i=1002',
+      }),
+    );
+
+    applyMock.mockResolvedValueOnce({ ...withDeclaration, canUndo: true });
+    fireEvent.change(screen.getByLabelText('ModellingRule'), { target: { value: 'Optional' } });
+    fireEvent.click(
+      within(screen.getByLabelText('ModellingRule').closest('form')!).getByRole('button', {
+        name: 'Apply',
+      }),
+    );
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'setModellingRule',
+        nodeId: 'ns=1;i=1002',
+        rule: 'Optional',
+      }),
+    );
+
+    select('SampleDevice');
+    expect(screen.queryByLabelText('ModellingRule')).toBeNull();
+  });
+
+  it('edits the attributes of types', async () => {
+    renderInEnglish(<App />);
+    const withType: EditorView = {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        nodes: [...sampleOverview.nodes, boilerType],
+        tree: [...sampleOverview.tree, { index: 4, children: [] }],
+      },
+    };
+    await openFile('/models/model.xml', withType);
+    select('BoilerType');
+
+    applyMock.mockResolvedValueOnce({ ...withType, canUndo: true });
+    const form = screen.getByRole('form', { name: 'Type attributes' });
+    fireEvent.click(within(form).getByLabelText('IsAbstract'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'updateTypeAttributes',
+        nodeId: 'ns=1;i=3001',
+        isAbstract: true,
+      }),
+    );
+
+    select('SampleDevice');
+    expect(screen.queryByRole('form', { name: 'Type attributes' })).toBeNull();
+  });
+
+  it('edits the engineering units and ranges of analog variables', async () => {
+    const celsius = {
+      namespaceUri: 'http://www.opcfoundation.org/UA/units/un/cefact',
+      unitId: 4408652,
+      displayName: { locale: 'en', text: '°C' },
+      description: { locale: 'en', text: 'degree Celsius' },
+    };
+    unitsMock.mockResolvedValue([celsius]);
+    const analog: EditorView = {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        analogItems: [null, { euRange: { low: 0, high: 100 } }, null, null],
+      },
+    };
+    renderInEnglish(<App />);
+    await openFile('/models/model.xml', analog);
+    select('SampleDevice');
+    expect(screen.queryByRole('form', { name: 'Analog item properties' })).toBeNull();
+    expect(unitsMock).not.toHaveBeenCalled();
+
+    select('Temperature');
+    const form = await screen.findByRole('form', { name: 'Analog item properties' });
+    await waitFor(() =>
+      expect(within(form).getByRole('option', { name: '°C — degree Celsius' })).toBeInTheDocument(),
+    );
+    applyMock.mockResolvedValueOnce({ ...analog, canUndo: true });
+    fireEvent.change(within(form).getByLabelText('EngineeringUnits'), {
+      target: { value: 'http://www.opcfoundation.org/UA/units/un/cefact|4408652' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'updateAnalogProperties',
+        nodeId: 'ns=1;i=1002',
+        engineeringUnits: celsius,
+        euRange: { low: 0, high: 100 },
+      }),
+    );
+  });
+
+  describe('types', () => {
+    const withType: EditorView = {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        nodes: [...sampleOverview.nodes, boilerType],
+        tree: [...sampleOverview.tree, { index: 4, children: [] }],
+      },
+    };
+
+    it('shows the members a type inherits and selects them', async () => {
+      inheritedMock.mockResolvedValue([
+        {
+          browseName: '1:Temperature',
+          displayName: 'Temperature',
+          nodeClass: 'Variable',
+          referenceType: 'HasComponent',
+          declaredBy: 'ns=1;i=9',
+          declaredByLabel: 'HeaterType',
+          nodeId: 'ns=1;i=1002',
+        },
+      ]);
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', withType);
+      select('SampleDevice');
+      expect(screen.queryByRole('heading', { name: 'Inherited members' })).toBeNull();
+      expect(inheritedMock).not.toHaveBeenCalled();
+
+      select('BoilerType');
+      expect(screen.getByText('Loading inherited members…')).toBeInTheDocument();
+      const table = await screen.findByRole('table', { name: 'Inherited members' });
+      expect(inheritedMock).toHaveBeenCalledWith('ns=1;i=3001');
+      fireEvent.click(within(table).getByRole('button', { name: 'Select 1:Temperature' }));
+      expect(detailsHeading()).toHaveTextContent('Temperature');
+    });
+
+    it('reports when the inherited members cannot be loaded', async () => {
+      inheritedMock.mockRejectedValue({ code: 'noDocument', message: 'No NodeSet is open' });
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', withType);
+      select('BoilerType');
+      expect(
+        await screen.findByText('Failed to load inherited members: No NodeSet is open'),
+      ).toBeInTheDocument();
+    });
+
+    it('switches the tree to the type hierarchy and back', async () => {
+      hierarchyMock.mockResolvedValue([
+        {
+          nodeId: 'i=58',
+          label: 'BaseObjectType',
+          local: false,
+          isAbstract: false,
+          children: [
+            {
+              nodeId: 'ns=1;i=3001',
+              label: 'BoilerType',
+              nodeClass: 'ObjectType',
+              local: true,
+              isAbstract: false,
+              children: [],
+            },
+          ],
+        },
+      ]);
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', withType);
+      expect(hierarchyMock).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Type hierarchy' }));
+      const tree = await screen.findByRole('tree', { name: 'Type hierarchy' });
+      expect(screen.queryByRole('button', { name: 'Select SampleDevice' })).toBeNull();
+      fireEvent.click(within(tree).getByRole('button', { name: 'Select BoilerType' }));
+      expect(detailsHeading()).toHaveTextContent('BoilerType');
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Nodes' }));
+      expect(screen.getByRole('button', { name: 'Select SampleDevice' })).toBeInTheDocument();
+    });
+
+    it('reports when the type hierarchy cannot be loaded', async () => {
+      hierarchyMock.mockRejectedValue({ code: 'noDocument', message: 'No NodeSet is open' });
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', withType);
+      fireEvent.click(screen.getByRole('tab', { name: 'Type hierarchy' }));
+      expect(
+        await screen.findByText('Failed to load type hierarchy: No NodeSet is open'),
+      ).toBeInTheDocument();
+    });
   });
 
   it('has no variable form for other node classes', async () => {
@@ -2531,6 +3297,7 @@ describe('App', () => {
               nodeId: 'ns=1;i=1001',
               count: 2,
               message: 'NodeId ns=1;i=1001 is defined 2 times',
+              severity: 'error',
             },
           ],
         },

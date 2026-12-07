@@ -2,6 +2,9 @@
 
 use serde::Serialize;
 
+use super::analog::{analog_view, AnalogView};
+use super::type_attributes::{instance_declarations, InstanceDeclaration};
+use super::validation_options::Severity;
 use super::value::{value_view, ValueView};
 use super::{
     build_tree, definition_kinds, method_arguments, validate_with, DefinitionKind, MethodArguments,
@@ -14,6 +17,8 @@ pub struct ReportedIssue {
     #[serde(flatten)]
     pub issue: ValidationIssue,
     pub message: String,
+    /// 重要度（検証の設定で選ぶ。初めはエラー）
+    pub severity: Severity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -30,6 +35,10 @@ pub struct NodeSetOverview {
     pub method_arguments: Vec<Option<MethodArguments>>,
     /// `nodes` と同じ並びで、定義を持てる DataType ならその種類
     pub definition_kinds: Vec<Option<DefinitionKind>>,
+    /// `nodes` と同じ並びで、インスタンス宣言（型の下の Object・Variable・Method）ならその ModellingRule
+    pub instance_declarations: Vec<Option<InstanceDeclaration>>,
+    /// `nodes` と同じ並びで、アナログ値の Variable・VariableType ならその EngineeringUnits・EURange・InstrumentRange
+    pub analog_items: Vec<Option<AnalogView>>,
 }
 
 impl NodeSetOverview {
@@ -45,6 +54,7 @@ impl NodeSetOverview {
             .map(|issue| ReportedIssue {
                 message: issue.to_string(),
                 issue,
+                severity: Severity::Error,
             })
             .collect();
         let values = set
@@ -61,6 +71,12 @@ impl NodeSetOverview {
             })
             .collect();
         let definition_kinds = definition_kinds(&set);
+        let instance_declarations = instance_declarations(&set, &tree);
+        let analog_items = set
+            .nodes
+            .iter()
+            .map(|node| analog_view(&set, node))
+            .collect();
         Self {
             namespace_uris: set.namespace_uris,
             models: set.models,
@@ -70,6 +86,8 @@ impl NodeSetOverview {
             values,
             method_arguments,
             definition_kinds,
+            instance_declarations,
+            analog_items,
         }
     }
 }
@@ -77,6 +95,7 @@ impl NodeSetOverview {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::type_attributes::{InstanceDeclaration, ModellingRule};
     use crate::domain::NodeId;
 
     #[test]
@@ -98,6 +117,7 @@ mod tests {
                     count: 2
                 },
                 message: "NodeId ns=1;i=1002 is defined 2 times".into(),
+                severity: Severity::Error,
             }]
         );
     }
@@ -161,6 +181,59 @@ mod tests {
             json["definitionKinds"],
             serde_json::json!([null, "enumeration"])
         );
+    }
+
+    #[test]
+    fn exposes_the_modelling_rules_of_instance_declarations() {
+        let xml = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Pump"><DisplayName>Pump</DisplayName></UAObject>
+  <UAMethod NodeId="ns=1;i=2" BrowseName="1:Start">
+    <DisplayName>Start</DisplayName>
+    <References><Reference ReferenceType="HasModellingRule">i=80</Reference></References>
+  </UAMethod>
+  <UAObjectType NodeId="ns=1;i=3" BrowseName="1:PumpType">
+    <DisplayName>PumpType</DisplayName>
+    <References><Reference ReferenceType="HasComponent">ns=1;i=4</Reference></References>
+  </UAObjectType>
+  <UAObject NodeId="ns=1;i=4" BrowseName="1:Motor">
+    <DisplayName>Motor</DisplayName>
+    <References><Reference ReferenceType="HasProperty">ns=1;i=5</Reference></References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=5" BrowseName="1:Speed" DataType="i=11"><DisplayName>Speed</DisplayName></UAVariable>
+</UANodeSet>"#;
+        let overview = NodeSetOverview::new(crate::xml::read_nodeset(xml).unwrap());
+        let declaration = |modelling_rule| Some(InstanceDeclaration { modelling_rule });
+        assert_eq!(
+            overview.instance_declarations,
+            [
+                None,
+                declaration(Some(ModellingRule::Optional)),
+                None,
+                // 型の下のノードは、ModellingRule が無くてもインスタンス宣言
+                declaration(None),
+                declaration(None),
+            ]
+        );
+        let json = serde_json::to_value(&overview).unwrap();
+        assert_eq!(
+            json["instanceDeclarations"],
+            serde_json::json!([null, {"modellingRule": "Optional"}, null, {}, {}])
+        );
+    }
+
+    #[test]
+    fn exposes_the_properties_of_analog_variables() {
+        let xml = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Pump"><DisplayName>Pump</DisplayName></UAObject>
+  <UAVariable NodeId="ns=1;i=2" BrowseName="1:Speed" DataType="i=11">
+    <DisplayName>Speed</DisplayName>
+    <References><Reference ReferenceType="HasTypeDefinition">i=2368</Reference></References>
+  </UAVariable>
+</UANodeSet>"#;
+        let overview = NodeSetOverview::new(crate::xml::read_nodeset(xml).unwrap());
+        assert_eq!(overview.analog_items, [None, Some(AnalogView::default())]);
+        let json = serde_json::to_value(&overview).unwrap();
+        assert_eq!(json["analogItems"], serde_json::json!([null, {}]));
     }
 
     #[test]

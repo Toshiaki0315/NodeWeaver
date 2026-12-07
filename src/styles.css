@@ -117,6 +117,22 @@ button {
   background: #d9e2ec;
 }
 
+/* 「最近使ったファイルを開く」: 項目の右にファイルの一覧を開く */
+.menu-submenu {
+  position: relative;
+}
+
+.menu-submenu-title::after {
+  content: '›';
+  margin-left: auto;
+  padding-left: 24px;
+}
+
+.menu-submenu-dropdown {
+  top: -6px;
+  left: calc(100% + 4px);
+}
+
 /* ファイル名は残りの幅を使い、長ければ末尾を省略する（狭すぎれば次の行へ送る） */
 .toolbar > .file-name {
   flex: 1 1 6em;
@@ -243,7 +259,26 @@ button {
   flex: none;
 }
 
-.tree-pane > .node-tree-pane {
+.tree-pane > .tree-tabpanel {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tree-pane > .tree-tabpanel[hidden] {
+  display: none;
+}
+
+.tree-tabpanel > * {
+  flex: none;
+}
+
+.tree-tabpanel.types-panel {
+  overflow: auto;
+}
+
+.tree-tabpanel > .node-tree-pane {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
@@ -381,13 +416,16 @@ button {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-.node-details table {
+.node-details table,
+.inherited-members table {
   border-collapse: collapse;
   width: 100%;
 }
 
 .node-details th,
-.node-details td {
+.node-details td,
+.inherited-members th,
+.inherited-members td {
   text-align: left;
   padding: 4px 8px;
   border-bottom: 1px solid #d9e2ec;
@@ -430,6 +468,38 @@ button {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.severity {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.severity-error {
+  background: #fde8e7;
+  color: #b42318;
+}
+
+.severity-warning {
+  background: #fff1c2;
+  color: #8a5a00;
+}
+
+.validation-options-dialog table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.validation-options-dialog th,
+.validation-options-dialog td {
+  padding: 4px 8px;
+  border-bottom: 1px solid #d9e2ec;
+  text-align: left;
 }
 
 .issue-link:hover,
@@ -1172,4 +1242,107 @@ button {
 
 .csv-row-problem td {
   color: #ab091e;
+}
+
+/* 型階層 */
+.type-hierarchy,
+.type-hierarchy ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.type-hierarchy ul {
+  padding-left: 16px;
+}
+
+.type-item {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 22px;
+  white-space: nowrap;
+}
+
+.type-item .tree-label[aria-current='true'] {
+  background: #2f6fbf;
+  color: #ffffff;
+}
+
+.type-external .tree-label {
+  cursor: default;
+  color: #627d98;
+}
+
+.type-external .tree-label:hover {
+  background: none;
+}
+
+.type-abstract {
+  font-size: 11px;
+  font-style: italic;
+  color: #829ab1;
+}
+
+.inherited-members {
+  margin-top: 16px;
+}
+
+.inherited-members h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: #2f6fbf;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* アナログ値のプロパティ */
+.analog-properties fieldset .checkbox {
+  flex-basis: 100%;
+}
+
+.analog-properties .range-bound {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: #486581;
+}
+
+.analog-properties .range-bound input {
+  width: 96px;
+}
+
+/* UA Cloud Library */
+.cloud-library-dialog {
+  width: min(900px, 92vw);
+}
+
+.cloud-row,
+.dialog form.cloud-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.cloud-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.cloud-api-key p {
+  margin: 0 0 6px;
+}
+
+.cloud-actions {
+  white-space: nowrap;
+}
+
+.cloud-actions button + button {
+  margin-left: 4px;
 }

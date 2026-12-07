@@ -13,13 +13,20 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::AppState::default())
+        .manage(commands::cloud::CloudState::default())
         .manage(menu::MenuState::default())
         .menu(|app| menu::build(app, menu::Language::default()))
         .on_menu_event(menu::handle_event)
         .setup(|app| {
             if let Ok(dir) = app.path().app_config_dir() {
-                app.state::<commands::AppState>()
-                    .set_reference_store(dir.join("reference-nodesets.json"));
+                let state = app.state::<commands::AppState>();
+                state.set_reference_store(dir.join("reference-nodesets.json"));
+                state.set_recent_store(dir.join("recent-files.json"));
+                state.set_validation_store(dir.join("validation-options.json"));
+            }
+            if let Ok(dir) = app.path().app_data_dir() {
+                let cloud = app.state::<commands::cloud::CloudState>();
+                cloud.set_download_dir(dir.join("cloud-library"));
             }
             quit_guard::install(app.handle());
             Ok(())
@@ -29,6 +36,7 @@ pub fn run() {
             commands::open_nodeset,
             commands::create_nodeset,
             commands::open_sample_nodeset,
+            commands::open_model_design,
             commands::apply_edit,
             commands::undo,
             commands::redo,
@@ -36,7 +44,18 @@ pub fn run() {
             commands::save_nodeset_as,
             commands::set_menu_language,
             commands::set_menu_state,
+            commands::get_recent_files,
+            commands::clear_recent_files,
             commands::get_reference_graph,
+            commands::get_inherited_members,
+            commands::get_type_hierarchy,
+            commands::get_units,
+            commands::get_validation_options,
+            commands::has_cloud_api_key,
+            commands::set_cloud_api_key,
+            commands::search_cloud_library,
+            commands::download_cloud_nodeset,
+            commands::set_validation_options,
             commands::restore_reference_nodesets,
             commands::load_reference_nodeset,
             commands::remove_reference_nodeset,
@@ -47,6 +66,9 @@ pub fn run() {
             commands::export_nodes_table,
             commands::preview_csv_nodes,
             commands::add_csv_nodes,
+            commands::export_node_id_csv_file,
+            commands::preview_node_id_assignment,
+            commands::assign_node_ids,
             commands::compare_nodeset
         ])
         .run(tauri::generate_context!())

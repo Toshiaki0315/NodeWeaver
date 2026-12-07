@@ -1,4 +1,5 @@
-//! CSV（書き出しと同じ列）からノードを一括作成する
+//! CSV（書き出しと同じ列）からノードを一括作成する。
+//! 型の子（インスタンス宣言）には ModellingRule を付け、ObjectType を子ノードごと作れる
 
 use std::collections::{HashMap, HashSet};
 
@@ -8,6 +9,7 @@ use thiserror::Error;
 use super::editor::{insert_node, ns0, top_level_parent, ParentLink};
 use super::references::defining_namespace;
 use super::subtree::NodeIdAllocator;
+use super::type_attributes::{modelling_rule, set_modelling_rule, ModellingRule};
 use super::{LocalizedText, NodeClass, NodeId, NodeSet, QualifiedName, UANode};
 
 /// CSV の 1 行から作るノードと、作れない理由
@@ -22,6 +24,9 @@ pub struct CsvRow {
     pub browse_name: String,
     /// 親（型なら上位の型）
     pub parent: Option<NodeId>,
+    /// 付ける ModellingRule（型の子と、その子孫には、指定が無ければ Mandatory）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modelling_rule: Option<ModellingRule>,
     pub problems: Vec<CsvProblem>,
 }
 
@@ -61,6 +66,15 @@ pub enum CsvProblem {
     InvalidTypeDefinition {
         value: String,
     },
+    /// Parent の BrowseName の行が CSV に複数ある
+    AmbiguousParent {
+        value: String,
+    },
+    InvalidModellingRule {
+        value: String,
+    },
+    /// 型には ModellingRule を付けられない
+    ModellingRuleOnType,
 }
 
 /// CSV 全体を読めない理由
@@ -120,6 +134,10 @@ pub(super) fn add_csv_nodes(set: &mut NodeSet, csv: &str) -> Result<Vec<NodeId>,
                 _ => {}
             }
         }
+        if let Some(rule) = row.row.modelling_rule {
+            set_modelling_rule(set, &node_id, Some(rule))
+                .expect("the inserted node is an Object, a Variable or a Method");
+        }
         added.push(node_id);
     }
     Ok(added)
@@ -142,6 +160,16 @@ struct Planned {
     node: Option<NewNode>,
 }
 
+/// ModellingRule 列の値
+#[derive(Clone, Copy)]
+enum RuleColumn {
+    /// 空（型の子なら Mandatory）
+    Unset,
+    /// `None` と書いた
+    Nothing,
+    Rule(ModellingRule),
+}
+
 /// 1 行の値を読んだ結果（親はまだ確かめていない）
 struct Parsed {
     line: usize,
@@ -149,6 +177,11 @@ struct Parsed {
     browse_name: Option<QualifiedName>,
     node_id: Option<NodeId>,
     parent: Option<NodeId>,
+    /// NodeId として読めなかった Parent（CSV の行の BrowseName として探す）
+    parent_name: Option<String>,
+    /// Parent の BrowseName の行
+    parent_row: Option<usize>,
+    modelling_rule: RuleColumn,
     reference_type: Option<String>,
     type_definition: Option<NodeId>,
     display_name: Option<String>,
@@ -171,7 +204,10 @@ fn plan(set: &NodeSet, csv: &str) -> Result<Vec<Planned>, CsvError> {
         })
         .collect();
 
-    // 2. NodeId の無い行に空いている番号を割り当てる
+    // 2. BrowseName で書いた親の行を探す
+    resolve_parent_names(&mut parsed, default_namespace);
+
+    // 3. NodeId の無い行に空いている番号を割り当てる
     let mut allocator = NodeIdAllocator::new(set);
     for row in parsed.iter_mut() {
         if row.node_id.is_some() || !row.row.problems.is_empty() {
@@ -191,7 +227,12 @@ fn plan(set: &NodeSet, csv: &str) -> Result<Vec<Planned>, CsvError> {
         row.node_id = Some(node_id);
     }
 
-    // 3. 親を確かめる（親の行に問題があれば、子の行も作らない）
+    // 4. 親を確かめる（親の行に問題があれば、子の行も作らない）
+    for i in 0..parsed.len() {
+        if let Some(parent_row) = parsed[i].parent_row {
+            parsed[i].parent = parsed[parent_row].node_id.clone();
+        }
+    }
     let line_of: HashMap<NodeId, usize> = parsed
         .iter()
         .enumerate()
@@ -202,18 +243,67 @@ fn plan(set: &NodeSet, csv: &str) -> Result<Vec<Planned>, CsvError> {
             row.row.problems.push(problem);
         }
     }
+    reject_children_of_rejected_rows(&mut parsed, |row| {
+        line_of.get(row.parent.as_ref()?).copied()
+    });
+
+    // 5. 型の子とその子孫には ModellingRule を付ける
+    let rules = modelling_rules(set, &parsed, &line_of);
+    Ok(parsed
+        .into_iter()
+        .zip(rules)
+        .map(|(row, rule)| finish(set, row, rule, &line_of))
+        .collect())
+}
+
+/// Parent を CSV の行の BrowseName で書いた行の、親の行を決める
+fn resolve_parent_names(parsed: &mut [Parsed], default_namespace: u16) {
+    let mut rows_named: HashMap<QualifiedName, Vec<usize>> = HashMap::new();
+    for (i, row) in parsed.iter().enumerate() {
+        if let Some(name) = &row.browse_name {
+            rows_named.entry(name.clone()).or_default().push(i);
+        }
+    }
+    for row in parsed.iter_mut() {
+        let Some(text) = row.parent_name.clone() else {
+            continue;
+        };
+        let matches = browse_name(&text, default_namespace)
+            .and_then(|name| rows_named.get(&name))
+            .map_or(&[][..], Vec::as_slice);
+        match matches {
+            [parent_row] => row.parent_row = Some(*parent_row),
+            [] => row
+                .row
+                .problems
+                .push(CsvProblem::InvalidParent { value: text }),
+            _ => row
+                .row
+                .problems
+                .push(CsvProblem::AmbiguousParent { value: text }),
+        }
+    }
+    // 親の行に問題があれば、子の行も作らない（番号を割り当てる前に）
+    reject_children_of_rejected_rows(parsed, |row| row.parent_row);
+}
+
+/// 親の行（`parent_of`）に問題がある行に、ParentHasProblems を付ける（孫の行まで）
+fn reject_children_of_rejected_rows(
+    parsed: &mut [Parsed],
+    parent_of: impl Fn(&Parsed) -> Option<usize>,
+) {
     loop {
         let failed: Vec<(usize, usize)> = parsed
             .iter()
             .enumerate()
             .filter(|(_, row)| row.row.problems.is_empty())
             .filter_map(|(i, row)| {
-                let parent = line_of.get(row.parent.as_ref()?)?;
-                (!parsed[*parent].row.problems.is_empty()).then(|| (i, parsed[*parent].line))
+                let parent = &parsed[parent_of(row)?];
+                (!parent.row.problems.is_empty()).then_some((i, parent.line))
             })
             .collect();
         if failed.is_empty() {
-            break;
+            return;
         }
         for (i, line) in failed {
             parsed[i]
@@ -222,11 +312,59 @@ fn plan(set: &NodeSet, csv: &str) -> Result<Vec<Planned>, CsvError> {
                 .push(CsvProblem::ParentHasProblems { line });
         }
     }
+}
 
-    Ok(parsed
-        .into_iter()
-        .map(|row| finish(set, row, &line_of))
-        .collect())
+/// 各行に付ける ModellingRule。指定が無い行は、親が型かインスタンス宣言なら Mandatory
+fn modelling_rules(
+    set: &NodeSet,
+    parsed: &[Parsed],
+    line_of: &HashMap<NodeId, usize>,
+) -> Vec<Option<ModellingRule>> {
+    let mut rules: Vec<Option<ModellingRule>> = parsed
+        .iter()
+        .map(|row| match row.modelling_rule {
+            RuleColumn::Rule(rule) => Some(rule),
+            RuleColumn::Unset | RuleColumn::Nothing => None,
+        })
+        .collect();
+    loop {
+        let mut changed = false;
+        for (i, row) in parsed.iter().enumerate() {
+            let is_instance = matches!(
+                row.node_class,
+                Some(NodeClass::Object | NodeClass::Variable | NodeClass::Method)
+            );
+            if rules[i].is_some()
+                || !matches!(row.modelling_rule, RuleColumn::Unset)
+                || !is_instance
+            {
+                continue;
+            }
+            let Some(parent) = &row.parent else {
+                continue;
+            };
+            let declares = match line_of.get(parent) {
+                Some(&p) => {
+                    rules[p].is_some()
+                        || matches!(
+                            parsed[p].node_class,
+                            Some(NodeClass::ObjectType | NodeClass::VariableType)
+                        )
+                }
+                None => set.find_node(parent).is_some_and(|node| {
+                    matches!(node, UANode::ObjectType(_) | UANode::VariableType(_))
+                        || modelling_rule(set, node).is_some()
+                }),
+            };
+            if declares {
+                rules[i] = Some(ModellingRule::Mandatory);
+                changed = true;
+            }
+        }
+        if !changed {
+            return rules;
+        }
+    }
 }
 
 fn parse_row(
@@ -252,7 +390,13 @@ fn parse_row(
     let mut problems = Vec::new();
 
     let class_text = value(Some(columns.node_class)).unwrap_or_default();
-    let node_class = NodeClass::from_element_name(&format!("UA{class_text}"));
+    // Property は PropertyType の Variable
+    let is_property = class_text.eq_ignore_ascii_case("Property");
+    let node_class = if is_property {
+        Some(NodeClass::Variable)
+    } else {
+        NodeClass::from_element_name(&format!("UA{class_text}"))
+    };
     if node_class.is_none() {
         problems.push(CsvProblem::UnknownNodeClass {
             value: class_text.clone(),
@@ -284,10 +428,11 @@ fn parse_row(
     }
 
     let mut parent = None;
+    let mut parent_name = None;
     if let Some(raw) = value(columns.parent) {
         match set.resolve_node_id(&raw) {
             Ok(id) => parent = Some(id),
-            Err(_) => problems.push(CsvProblem::InvalidParent { value: raw }),
+            Err(_) => parent_name = Some(raw),
         }
     }
 
@@ -298,6 +443,31 @@ fn parse_row(
             Err(_) => problems.push(CsvProblem::InvalidTypeDefinition { value: raw }),
         }
     }
+    if is_property && type_definition.is_none() {
+        type_definition = Some(ns0(PROPERTY_TYPE_ID));
+    }
+
+    let is_type = node_class.is_some_and(|class| {
+        !matches!(
+            class,
+            NodeClass::Object | NodeClass::Variable | NodeClass::Method
+        )
+    });
+    let modelling_rule = match value(columns.modelling_rule) {
+        None => RuleColumn::Unset,
+        Some(raw) if raw.eq_ignore_ascii_case("None") => RuleColumn::Nothing,
+        Some(raw) => match ModellingRule::from_name(&raw) {
+            Some(_) if is_type => {
+                problems.push(CsvProblem::ModellingRuleOnType);
+                RuleColumn::Unset
+            }
+            Some(rule) => RuleColumn::Rule(rule),
+            None => {
+                problems.push(CsvProblem::InvalidModellingRule { value: raw });
+                RuleColumn::Unset
+            }
+        },
+    };
 
     let shown_name = browse_name
         .as_ref()
@@ -308,6 +478,9 @@ fn parse_row(
         browse_name,
         node_id: if problems.is_empty() { node_id } else { None },
         parent,
+        parent_name,
+        parent_row: None,
+        modelling_rule,
         reference_type: value(columns.reference_type),
         type_definition,
         display_name: value(columns.display_name),
@@ -319,6 +492,7 @@ fn parse_row(
             node_id: None,
             browse_name: shown_name,
             parent: None,
+            modelling_rule: None,
             problems,
         },
     }
@@ -340,7 +514,7 @@ fn browse_name(text: &str, default_namespace: u16) -> Option<QualifiedName> {
 }
 
 /// NodeSet 自身の名前空間の番号（名前空間が無ければ 0）
-fn own_namespace(set: &NodeSet) -> u16 {
+pub(super) fn own_namespace(set: &NodeSet) -> u16 {
     if set.namespace_uris.is_empty() {
         return 0;
     }
@@ -377,7 +551,12 @@ fn parent_problem(
 }
 
 /// 問題の無い行は、親への参照と作るノードの中身を決める
-fn finish(set: &NodeSet, row: Parsed, line_of: &HashMap<NodeId, usize>) -> Planned {
+fn finish(
+    set: &NodeSet,
+    row: Parsed,
+    modelling_rule: Option<ModellingRule>,
+    line_of: &HashMap<NodeId, usize>,
+) -> Planned {
     let mut csv_row = row.row;
     let (Some(node_class), Some(browse_name), Some(node_id), true) = (
         row.node_class,
@@ -414,6 +593,7 @@ fn finish(set: &NodeSet, row: Parsed, line_of: &HashMap<NodeId, usize>) -> Plann
     .then(|| parent.clone());
     csv_row.node_id = Some(node_id);
     csv_row.parent = Some(parent.clone());
+    csv_row.modelling_rule = modelling_rule;
     Planned {
         row: csv_row,
         node: Some(NewNode {
@@ -445,6 +625,7 @@ struct Columns {
     type_definition: Option<usize>,
     data_type: Option<usize>,
     description: Option<usize>,
+    modelling_rule: Option<usize>,
 }
 
 impl Columns {
@@ -464,6 +645,7 @@ impl Columns {
             type_definition: find("TypeDefinition"),
             data_type: find("DataType"),
             description: find("Description"),
+            modelling_rule: find("ModellingRule"),
         })
     }
 }
@@ -529,7 +711,6 @@ fn records(csv: &str) -> Result<Vec<(usize, Vec<String>)>, CsvError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::UANode;
 
     /// Objects ─ Area
     const TARGET: &str = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
@@ -597,7 +778,7 @@ mod tests {
                 "10 - 1:Lonely - [NeedsParent]",
                 "11 - 1:X - [UnknownNodeClass { value: \"Gadget\" }]",
                 "12 - 1:Dup - [DuplicateNodeId { node_id: NodeId { namespace_index: 1, identifier: Numeric(7) } }]",
-                "13 - 1:Y - [InvalidNodeId { value: \"bad\" }, InvalidParent { value: \"not a node\" }, InvalidTypeDefinition { value: \"ns=1;x=1\" }]",
+                "13 - 1:Y - [InvalidNodeId { value: \"bad\" }, InvalidTypeDefinition { value: \"ns=1;x=1\" }, InvalidParent { value: \"not a node\" }]",
                 "14 -  - [EmptyBrowseName]",
             ]
         );
@@ -685,6 +866,132 @@ mod tests {
         assert_eq!(refs(&set, "ns=1;i=10"), ["HasSubtype false i=63"]);
     }
 
+    /// ObjectType を子ノードごと作る CSV（親は NodeId の代わりに、CSV の行の BrowseName でもよい）
+    const TYPE_CSV: &str = "NodeClass,BrowseName,Parent,DataType,ModellingRule\n\
+        ObjectType,PumpType,,,\n\
+        Property,SerialNumber,PumpType,String,\n\
+        Variable,Speed,1:PumpType,Double,optional\n\
+        Method,Start,PumpType,,\n\
+        Object,Motor,PumpType,,OptionalPlaceholder\n\
+        Variable,Current,Motor,Double,\n\
+        Variable,Rpm,Motor,Double,None\n\
+        ObjectType,BadType,,,Mandatory\n\
+        Variable,X,PumpType,,Sometimes\n\
+        Variable,Y,BadType,,\n\
+        Object,Dup,,,\n\
+        Object,Dup,,,\n\
+        Variable,W,Dup,,\n\
+        Variable,V,Nowhere,,\n";
+
+    #[test]
+    fn plans_object_types_with_their_children() {
+        let set = target();
+        let rows = plan_csv_nodes(&set, TYPE_CSV).unwrap();
+        let summaries: Vec<String> = rows
+            .iter()
+            .map(|row| format!("{} {:?}", summary(row), row.modelling_rule))
+            .collect();
+        assert_eq!(
+            summaries,
+            [
+                "2 ns=1;i=8 1:PumpType i=58 [] None",
+                // 型の子は、ModellingRule が無ければ Mandatory
+                "3 ns=1;i=9 1:SerialNumber ns=1;i=8 [] Some(Mandatory)",
+                "4 ns=1;i=10 1:Speed ns=1;i=8 [] Some(Optional)",
+                "5 ns=1;i=11 1:Start ns=1;i=8 [] Some(Mandatory)",
+                "6 ns=1;i=12 1:Motor ns=1;i=8 [] Some(OptionalPlaceholder)",
+                // インスタンス宣言の子も Mandatory。None と書けば付けない
+                "7 ns=1;i=13 1:Current ns=1;i=12 [] Some(Mandatory)",
+                "8 ns=1;i=14 1:Rpm ns=1;i=12 [] None",
+                "9 - 1:BadType - [ModellingRuleOnType] None",
+                "10 - 1:X - [InvalidModellingRule { value: \"Sometimes\" }] None",
+                "11 - 1:Y - [ParentHasProblems { line: 9 }] None",
+                "12 ns=1;i=15 1:Dup i=85 [] None",
+                "13 ns=1;i=16 1:Dup i=85 [] None",
+                "14 - 1:W - [AmbiguousParent { value: \"Dup\" }] None",
+                "15 - 1:V - [InvalidParent { value: \"Nowhere\" }] None",
+            ]
+        );
+        assert_eq!(rows[1].node_class, "Property");
+    }
+
+    #[test]
+    fn adds_object_types_with_their_children() {
+        let mut set = target();
+        add_csv_nodes(&mut set, TYPE_CSV).unwrap();
+        assert_eq!(refs(&set, "ns=1;i=8"), ["HasSubtype false i=58"]);
+        // Property は PropertyType の Variable
+        assert_eq!(
+            refs(&set, "ns=1;i=9"),
+            [
+                "HasProperty false ns=1;i=8",
+                "HasTypeDefinition true i=68",
+                "i=37 true i=78"
+            ]
+        );
+        assert!(matches!(
+            set.find_node(&id("ns=1;i=9")).unwrap(),
+            UANode::Variable(v) if v.data_type == "String" && v.parent_node_id == Some(id("ns=1;i=8"))
+        ));
+        assert_eq!(
+            refs(&set, "ns=1;i=10"),
+            [
+                "HasComponent false ns=1;i=8",
+                "HasTypeDefinition true i=63",
+                "i=37 true i=80"
+            ]
+        );
+        assert_eq!(
+            refs(&set, "ns=1;i=11"),
+            ["HasComponent false ns=1;i=8", "i=37 true i=78"]
+        );
+        assert_eq!(
+            refs(&set, "ns=1;i=12"),
+            [
+                "HasComponent false ns=1;i=8",
+                "HasTypeDefinition true i=58",
+                "i=37 true i=11508"
+            ]
+        );
+        assert_eq!(
+            refs(&set, "ns=1;i=14"),
+            [
+                "HasComponent false ns=1;i=12",
+                "HasTypeDefinition true i=63"
+            ]
+        );
+    }
+
+    #[test]
+    fn gives_children_of_existing_types_and_declarations_a_modelling_rule() {
+        let mut set = target();
+        add_csv_nodes(
+            &mut set,
+            "NodeClass,BrowseName,Parent,NodeId\n\
+             ObjectType,DeviceType,,ns=1;i=50\n\
+             Object,Panel,ns=1;i=50,ns=1;i=51\n",
+        )
+        .unwrap();
+        // 別の CSV で、すでにある型・インスタンス宣言の下に作る
+        let rows = plan_csv_nodes(
+            &set,
+            "NodeClass,BrowseName,Parent\n\
+             Property,Model,ns=1;i=50\n\
+             Variable,Lamp,ns=1;i=51\n\
+             Variable,Level,ns=1;i=7\n",
+        )
+        .unwrap();
+        let rules: Vec<_> = rows.iter().map(|row| row.modelling_rule).collect();
+        assert_eq!(
+            rules,
+            [
+                Some(ModellingRule::Mandatory),
+                Some(ModellingRule::Mandatory),
+                None
+            ]
+        );
+    }
+
     #[test]
     fn reports_files_that_cannot_be_read() {
         let set = target();
@@ -727,6 +1034,15 @@ mod tests {
         assert_eq!(
             value,
             serde_json::json!({ "kind": "parentHasProblems", "line": 3 })
+        );
+        let row = &plan_csv_nodes(
+            &target(),
+            "NodeClass,BrowseName,Parent\nObjectType,T,\nProperty,P,T\n",
+        )
+        .unwrap()[1];
+        assert_eq!(
+            serde_json::to_value(row).unwrap()["modellingRule"],
+            "Mandatory"
         );
     }
 }

@@ -5,21 +5,31 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
+use crate::domain::model_design::{from_model_design, nodeset_file_name};
 use crate::domain::{
-    build_tree, diff_nodesets, export_nodes, new_nodeset, plan_csv_nodes, reference_graph,
-    with_standard_aliases, CopiedNodes, CsvRow, Edit, EditError, EditorView, ExportFormat,
-    NodeDiff, NodeId, NodeSet, NodeSetEditor, ParentLink, ReferenceGraph, ReferenceLibrary,
-    ReferenceNodeSet, TreeItem, UANode,
+    build_tree, diff_nodesets, export_node_id_csv, export_nodes, inherited_members, new_nodeset,
+    plan_csv_nodes, plan_node_id_assignment, reference_graph, type_hierarchy, unece_units,
+    with_standard_aliases, CopiedNodes, CsvRow, Edit, EditError, EditorView, EuInformation,
+    ExportFormat, InheritedMember, NodeDiff, NodeId, NodeIdAssignment, NodeSet, NodeSetEditor,
+    ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, ReleaseStatus, TreeItem,
+    TypeTreeItem, UANode, ValidationOptions,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
 use crate::sample::{SAMPLE_FILE_NAME, SAMPLE_NODESET};
+use crate::xml::model_design::read_model_design;
 use crate::xml::{read_nodeset_with_report, write_nodeset};
 
+pub mod cloud;
 mod error;
+use crate::domain::cloud_library::{CloudLibraryError, CloudNodeSet};
+use cloud::CloudState;
 pub use error::CommandError;
+
+/// 最近使ったファイルとして覚えておく数
+const MAX_RECENT_FILES: usize = 10;
 
 /// 開いているドキュメント（エディタと保存先。新規作成して未保存なら保存先なし）
 #[derive(Debug)]
@@ -29,7 +39,7 @@ struct Document {
 }
 
 /// アプリ全体で共有する状態（現在開いている NodeSet のエディタと、参照用・取り込み元に読み込んだ NodeSet）。
-/// いくつかをロックするときは `document`、`references`、`import_source`、`clipboard` の順にする
+/// いくつかをロックするときは `document`、`references`、`import_source`、`clipboard`、`validation` の順にする
 #[derive(Debug, Default)]
 pub struct AppState {
     document: Mutex<Option<Document>>,
@@ -37,6 +47,12 @@ pub struct AppState {
     references: Mutex<ReferenceLibrary>,
     /// 参照用 NodeSet のパスを覚えておくファイル（設定されていなければ覚えない）
     reference_store: OnceLock<PathBuf>,
+    /// 最近開いた・保存したファイルのパスを覚えておくファイル（設定されていなければ覚えない）
+    recent_store: OnceLock<PathBuf>,
+    /// 検証の設定
+    validation: Mutex<ValidationOptions>,
+    /// 検証の設定を覚えておくファイル（設定されていなければ覚えない）
+    validation_store: OnceLock<PathBuf>,
     /// ノードを取り込む元の NodeSet
     import_source: Mutex<Option<NodeSet>>,
     /// コピーしたノード（別の NodeSet を開いても残す）
@@ -50,6 +66,16 @@ pub struct ImportSource {
     pub name: String,
     pub nodes: Vec<UANode>,
     pub tree: Vec<TreeItem>,
+}
+
+/// ModelDesign から作った NodeSet（保存先はまだ無い）
+#[derive(Debug, Serialize)]
+pub struct ImportedModelDesign {
+    /// 保存するときの既定のファイル名
+    pub name: String,
+    pub view: EditorView,
+    /// 解決できなかった名前
+    pub unresolved: Vec<String>,
 }
 
 /// 開いたサンプルの NodeSet（保存先はまだ無い）
@@ -97,6 +123,74 @@ impl AppState {
     /// 参照用 NodeSet のパスを覚えておくファイルを決める（最初の 1 回だけ有効）
     pub fn set_reference_store(&self, file: PathBuf) {
         let _ = self.reference_store.set(file);
+    }
+
+    /// 検証の設定を覚えておくファイルを決め、覚えていた設定を読み込む（最初の 1 回だけ有効）
+    pub fn set_validation_store(&self, file: PathBuf) {
+        if let Some(options) = reference_store::read_json::<ValidationOptions>(&file) {
+            *self.lock_validation() = options.normalized();
+        }
+        let _ = self.validation_store.set(file);
+    }
+
+    /// 検証の設定（すべての項目を決まった順に）
+    pub fn validation_options(&self) -> ValidationOptions {
+        self.lock_validation().normalized()
+    }
+
+    /// 検証の設定を変えて覚える。開いている NodeSet があれば、その設定で検証し直した状態を返す
+    pub fn set_validation_options(&self, options: ValidationOptions) -> Option<EditorView> {
+        let options = options.normalized();
+        if let Some(file) = self.validation_store.get() {
+            if let Err(err) = reference_store::write_json(file, &options) {
+                eprintln!("Failed to remember the validation options: {err}");
+            }
+        }
+        let document = self.lock();
+        *self.lock_validation() = options;
+        document
+            .as_ref()
+            .map(|document| self.view(&document.editor, None))
+    }
+
+    /// 最近使ったファイルを覚えておくファイルを決める（最初の 1 回だけ有効）
+    pub fn set_recent_store(&self, file: PathBuf) {
+        let _ = self.recent_store.set(file);
+    }
+
+    /// 最近開いた・保存したファイル（新しい順）。無くなったファイルは除く
+    pub fn recent_files(&self) -> Vec<String> {
+        self.recent_store
+            .get()
+            .map(|file| reference_store::read(file))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|path| Path::new(path).is_file())
+            .collect()
+    }
+
+    /// 最近使ったファイルを忘れる
+    pub fn clear_recent_files(&self) {
+        if let Some(file) = self.recent_store.get() {
+            if let Err(err) = reference_store::write(file, &[]) {
+                eprintln!("Failed to clear the recent files: {err}");
+            }
+        }
+    }
+
+    /// `path` を最近使ったファイルの先頭に加える（10 件まで）。覚えられなくても操作は続ける
+    fn remember_recent(&self, path: &Path) {
+        let Some(file) = self.recent_store.get() else {
+            return;
+        };
+        let path = path.to_string_lossy().into_owned();
+        let mut paths = reference_store::read(file);
+        paths.retain(|known| known != &path);
+        paths.insert(0, path);
+        paths.truncate(MAX_RECENT_FILES);
+        if let Err(err) = reference_store::write(file, &paths) {
+            eprintln!("Failed to remember the recent files: {err}");
+        }
     }
 
     /// 覚えておいた参照用 NodeSet のうち、まだ読み込んでいないものを読み込む。
@@ -148,9 +242,11 @@ impl AppState {
         let editor = NodeSetEditor::new(set).with_dropped_content(report.dropped);
         let mut document = self.lock();
         let view = self.view(&editor, None);
+        let path = PathBuf::from(path);
+        self.remember_recent(&path);
         *document = Some(Document {
             editor,
-            path: Some(PathBuf::from(path)),
+            path: Some(path),
         });
         Ok(view)
     }
@@ -165,6 +261,23 @@ impl AppState {
         Ok(SampleNodeSet {
             name: SAMPLE_FILE_NAME.to_string(),
             view,
+        })
+    }
+
+    /// ModelDesign XML から NodeSet を作り、保存先の無い新しいドキュメントとして開く。
+    /// 失敗時は現在のドキュメントを維持する
+    pub fn open_model_design(&self, path: String) -> Result<ImportedModelDesign, CommandError> {
+        let xml = read_file(&path)?;
+        let design = read_model_design(&xml)?;
+        let (set, unresolved) = from_model_design(&design);
+        let editor = NodeSetEditor::new(set);
+        let mut document = self.lock();
+        let view = self.view(&editor, None);
+        *document = Some(Document { editor, path: None });
+        Ok(ImportedModelDesign {
+            name: nodeset_file_name(&path),
+            view,
+            unresolved,
         })
     }
 
@@ -275,10 +388,11 @@ impl AppState {
         &self,
         node_ids: Vec<NodeId>,
         format: ExportFormat,
+        excluded: Vec<ReleaseStatus>,
         path: String,
     ) -> Result<(), CommandError> {
         self.with_editor(|editor| {
-            let table = export_nodes(editor.set(), &node_ids, format)
+            let table = export_nodes(editor.set(), &node_ids, format, &excluded)
                 .map_err(CommandError::NodeNotFound)?;
             write_atomically(Path::new(&path), &table)
                 .map_err(|source| CommandError::Write { path, source })
@@ -313,9 +427,37 @@ impl AppState {
         })
     }
 
+    /// UA-ModelCompiler 形式の NodeId 一覧 CSV を `path` に書き出す
+    pub fn export_node_id_csv(&self, path: String) -> Result<(), CommandError> {
+        self.with_editor(|editor| {
+            write_atomically(Path::new(&path), &export_node_id_csv(editor.set()))
+                .map_err(|source| CommandError::Write { path, source })
+        })
+    }
+
+    /// `path` の NodeId 一覧 CSV に合わせた NodeId の割り当て（NodeSet は変えない）
+    pub fn preview_node_id_assignment(
+        &self,
+        path: String,
+    ) -> Result<NodeIdAssignment, CommandError> {
+        self.with_editor(|editor| Ok(plan_node_id_assignment(editor.set(), &read_file(&path)?)))
+    }
+
+    /// `path` の NodeId 一覧 CSV に合わせて NodeId を変える
+    pub fn assign_node_ids(&self, path: String) -> Result<EditorView, CommandError> {
+        self.with_editor(|editor| {
+            let csv = read_file(&path)?;
+            editor.assign_node_ids(&csv)?;
+            Ok(self.view(editor, None))
+        })
+    }
+
     /// 参照用 NodeSet を加えたエディタの状態（`document` をロックしたまま呼んでよい）
     fn view(&self, editor: &NodeSetEditor, focus: Option<NodeId>) -> EditorView {
-        EditorView::with_references(editor, focus, &self.lock_references())
+        let mut view = EditorView::with_references(editor, focus, &self.lock_references());
+        let issues = std::mem::take(&mut view.overview.issues);
+        view.overview.issues = self.lock_validation().apply(issues);
+        view
     }
 
     /// 開いているファイルへ上書き保存する
@@ -339,6 +481,9 @@ impl AppState {
             path: path.to_string_lossy().into_owned(),
             source: err,
         })?;
+        if document.path.as_ref() != Some(&path) {
+            self.remember_recent(&path);
+        }
         document.path = Some(path);
         document.editor.mark_saved();
         Ok(self.view(&document.editor, None))
@@ -353,6 +498,19 @@ impl AppState {
         })
     }
 
+    /// 型が上位の型・Interface から継承した子ノード
+    pub fn inherited_members(&self, type_id: NodeId) -> Result<Vec<InheritedMember>, CommandError> {
+        self.with_editor(|editor| {
+            inherited_members(editor.set(), &self.lock_references(), &type_id)
+                .ok_or(CommandError::NodeNotFound(type_id))
+        })
+    }
+
+    /// NodeSet の型と、その上位の型の継承関係
+    pub fn type_hierarchy(&self) -> Result<Vec<TypeTreeItem>, CommandError> {
+        self.with_editor(|editor| Ok(type_hierarchy(editor.set(), &self.lock_references())))
+    }
+
     /// 開いているドキュメントに保存していない変更があるか（何も開いていなければ false）
     pub fn has_unsaved_changes(&self) -> bool {
         self.lock()
@@ -363,6 +521,12 @@ impl AppState {
     /// 編集中にパニックしても状態自体は一貫しているため、ポイズンは無視して使い続ける
     fn lock(&self) -> MutexGuard<'_, Option<Document>> {
         self.document.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_validation(&self) -> MutexGuard<'_, ValidationOptions> {
+        self.validation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn lock_references(&self) -> MutexGuard<'_, ReferenceLibrary> {
@@ -460,6 +624,15 @@ pub fn create_nodeset(
     state.create(namespace_uri)
 }
 
+/// ModelDesign XML から NodeSet を作って開く
+#[tauri::command]
+pub fn open_model_design(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<ImportedModelDesign, CommandError> {
+    state.open_model_design(path)
+}
+
 /// 同梱のサンプルの NodeSet を開く
 #[tauri::command]
 pub fn open_sample_nodeset(state: State<'_, AppState>) -> Result<SampleNodeSet, CommandError> {
@@ -501,6 +674,25 @@ pub fn set_menu_language(app: AppHandle, language: Language) -> Result<(), Comma
 }
 
 /// メニューの項目のうち、今使えるもの（操作の名前 → 使えるか）を反映する
+/// 最近使ったファイル（新しい順）。macOS の「最近使ったファイルを開く」も同じ一覧にする
+#[tauri::command]
+pub fn get_recent_files(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, CommandError> {
+    let paths = state.recent_files();
+    menu::set_recent_files(&app, paths.clone())
+        .map_err(|err| CommandError::Menu(err.to_string()))?;
+    Ok(paths)
+}
+
+/// 最近使ったファイルを忘れる
+#[tauri::command]
+pub fn clear_recent_files(app: AppHandle, state: State<'_, AppState>) -> Result<(), CommandError> {
+    state.clear_recent_files();
+    menu::set_recent_files(&app, Vec::new()).map_err(|err| CommandError::Menu(err.to_string()))
+}
+
 #[tauri::command]
 pub fn set_menu_state(
     app: AppHandle,
@@ -540,6 +732,84 @@ pub fn get_reference_graph(
     state.reference_graph(node_id)
 }
 
+#[tauri::command]
+pub fn get_inherited_members(
+    state: State<'_, AppState>,
+    node_id: NodeId,
+) -> Result<Vec<InheritedMember>, CommandError> {
+    state.inherited_members(node_id)
+}
+
+/// EngineeringUnits に選べる単位（UNECE）
+pub fn units() -> Vec<EuInformation> {
+    unece_units()
+}
+
+/// UA Cloud Library の API キーを設定してあるか
+#[tauri::command]
+pub fn has_cloud_api_key(cloud: State<'_, CloudState>) -> Result<bool, CommandError> {
+    cloud.has_api_key()
+}
+
+/// UA Cloud Library の API キーをキーチェーンに覚える（空なら忘れる）
+#[tauri::command]
+pub fn set_cloud_api_key(cloud: State<'_, CloudState>, key: String) -> Result<(), CommandError> {
+    cloud.set_api_key(&key)
+}
+
+/// UA Cloud Library で NodeSet を探す
+#[tauri::command]
+pub async fn search_cloud_library(
+    app: AppHandle,
+    query: String,
+    offset: u32,
+) -> Result<Vec<CloudNodeSet>, CommandError> {
+    in_background(app, move |cloud| cloud.search(&query, offset)).await
+}
+
+/// UA Cloud Library から NodeSet をダウンロードし、置いたファイルのパスを返す
+#[tauri::command]
+pub async fn download_cloud_nodeset(
+    app: AppHandle,
+    identifier: i64,
+) -> Result<String, CommandError> {
+    in_background(app, move |cloud| cloud.download(identifier)).await
+}
+
+/// 通信を、画面を止めないよう別のスレッドで行う
+async fn in_background<T: Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(&CloudState) -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || work(&app.state::<CloudState>()))
+        .await
+        .map_err(|err| CloudLibraryError::Connection(err.to_string()))?
+}
+
+#[tauri::command]
+pub fn get_validation_options(state: State<'_, AppState>) -> ValidationOptions {
+    state.validation_options()
+}
+
+/// 検証の設定を変える。開いている NodeSet があれば、検証し直した状態を返す
+#[tauri::command]
+pub fn set_validation_options(
+    state: State<'_, AppState>,
+    options: ValidationOptions,
+) -> Option<EditorView> {
+    state.set_validation_options(options)
+}
+
+#[tauri::command]
+pub fn get_units() -> Vec<EuInformation> {
+    units()
+}
+
+#[tauri::command]
+pub fn get_type_hierarchy(state: State<'_, AppState>) -> Result<Vec<TypeTreeItem>, CommandError> {
+    state.type_hierarchy()
+}
+
 /// NodeSet2.xml をノードの取り込み元として読み込む
 #[tauri::command(async)]
 pub fn open_import_source(
@@ -576,15 +846,17 @@ pub fn paste_nodes(
     state.paste_nodes(parent)
 }
 
-/// ノードの一覧を CSV・Markdown の表として書き出す
+/// ノードの一覧を CSV・Markdown の表、または NodeSet2.xml として書き出す
+/// （ReleaseStatus が `excluded` のノードは書かない）
 #[tauri::command]
 pub fn export_nodes_table(
     state: State<'_, AppState>,
     node_ids: Vec<NodeId>,
     format: ExportFormat,
+    excluded: Vec<ReleaseStatus>,
     path: String,
 ) -> Result<(), CommandError> {
-    state.export_nodes(node_ids, format, path)
+    state.export_nodes(node_ids, format, excluded, path)
 }
 
 /// 開いている NodeSet と別の NodeSet2.xml を比べる
@@ -611,10 +883,38 @@ pub fn add_csv_nodes(state: State<'_, AppState>, path: String) -> Result<EditorV
     state.add_csv_nodes(path)
 }
 
+/// UA-ModelCompiler 形式の NodeId 一覧 CSV を書き出す
+#[tauri::command(async)]
+pub fn export_node_id_csv_file(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), CommandError> {
+    state.export_node_id_csv(path)
+}
+
+/// NodeId 一覧 CSV に合わせた NodeId の割り当て
+#[tauri::command(async)]
+pub fn preview_node_id_assignment(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<NodeIdAssignment, CommandError> {
+    state.preview_node_id_assignment(path)
+}
+
+/// NodeId 一覧 CSV に合わせて NodeId を変える
+#[tauri::command]
+pub fn assign_node_ids(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<EditorView, CommandError> {
+    state.assign_node_ids(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::DiffKind;
+    use crate::domain::{RuleSetting, Severity, ValidationRule};
     use crate::xml::XmlError;
     use std::path::PathBuf;
 
@@ -910,6 +1210,70 @@ mod tests {
     }
 
     #[test]
+    fn opened_and_saved_files_are_remembered_newest_first() {
+        let dir = scratch_dir("recent-files");
+        let store = dir.join("config").join("recent-files.json");
+        let first = copy_fixture_to(&dir);
+        let second = dir.join("second.xml").to_string_lossy().into_owned();
+        std::fs::copy(&first, &second).unwrap();
+
+        let state = AppState::default();
+        state.set_recent_store(store.clone());
+        assert!(state.recent_files().is_empty());
+        state.open(first.clone()).unwrap();
+        state.open(second.clone()).unwrap();
+        // 開き直したファイルは先頭に移す（重複させない）
+        state.open(first.clone()).unwrap();
+        assert_eq!(state.recent_files(), vec![first.clone(), second.clone()]);
+        // 開けなかったファイルは覚えない
+        assert!(state.open(fixture("does_not_exist.xml")).is_err());
+        // 別名で保存した先も覚える
+        let saved = dir.join("saved.xml").to_string_lossy().into_owned();
+        state.save_as(saved.clone()).unwrap();
+        assert_eq!(
+            state.recent_files(),
+            vec![saved.clone(), first.clone(), second.clone()]
+        );
+
+        // 次の起動でも覚えている。無くなったファイルは一覧に出さない
+        std::fs::remove_file(&second).unwrap();
+        let next = AppState::default();
+        next.set_recent_store(store.clone());
+        assert_eq!(next.recent_files(), vec![saved, first]);
+
+        next.clear_recent_files();
+        assert!(next.recent_files().is_empty());
+        let after_clear = AppState::default();
+        after_clear.set_recent_store(store);
+        assert!(after_clear.recent_files().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn remembers_at_most_ten_recent_files() {
+        let dir = scratch_dir("recent-limit");
+        let state = AppState::default();
+        state.set_recent_store(dir.join("recent-files.json"));
+        let source = copy_fixture_to(&dir);
+        let paths: Vec<String> = (0..12)
+            .map(|i| {
+                let path = dir.join(format!("m{i}.xml")).to_string_lossy().into_owned();
+                std::fs::copy(&source, &path).unwrap();
+                state.open(path.clone()).unwrap();
+                path
+            })
+            .collect();
+        let expected: Vec<String> = paths.iter().rev().take(10).cloned().collect();
+        assert_eq!(state.recent_files(), expected);
+        // 覚えておくファイルが無ければ何も覚えない
+        let forgetful = AppState::default();
+        forgetful.open(source).unwrap();
+        assert!(forgetful.recent_files().is_empty());
+        forgetful.clear_recent_files();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn restoring_drops_files_that_cannot_be_read() {
         let dir = scratch_dir("restore-failure");
         let store = dir.join("reference-nodesets.json");
@@ -1063,6 +1427,62 @@ mod tests {
     }
 
     #[test]
+    fn opens_a_model_design_as_an_unsaved_nodeset() {
+        let state = opened();
+        let opened = state
+            .open_model_design(fixture("Boiler.ModelDesign.xml"))
+            .unwrap();
+        assert_eq!(opened.name, "Boiler.NodeSet2.xml");
+        assert!(opened.unresolved.is_empty(), "{:?}", opened.unresolved);
+        assert!(!opened.view.dirty && !opened.view.can_undo);
+        let overview = &opened.view.overview;
+        assert!(overview.issues.is_empty(), "{:?}", overview.issues);
+        assert_eq!(overview.namespace_uris, ["http://example.com/Boiler/"]);
+        let names: Vec<String> = overview
+            .nodes
+            .iter()
+            .map(|n| n.base().browse_name.name.clone())
+            .collect();
+        for name in [
+            "BoilerMode",
+            "BoilerType",
+            "Temperature",
+            "Start",
+            "Boiler1",
+        ] {
+            assert!(names.contains(&name.to_string()), "{name} in {names:?}");
+        }
+        // 保存先は無い（別名で保存する）
+        assert!(state.save().is_err());
+
+        // 解決できない名前も返す。ModelDesign でないファイルは開かず、今のドキュメントを残す
+        let path =
+            std::env::temp_dir().join(format!("nodeweaver-design-{}.xml", std::process::id()));
+        std::fs::write(
+            &path,
+            r#"<ModelDesign TargetNamespace="urn:x"><Object SymbolicName="A" TypeDefinition="ua:Nope" xmlns:ua="http://opcfoundation.org/UA/"/></ModelDesign>"#,
+        )
+        .unwrap();
+        let opened = state
+            .open_model_design(path.to_string_lossy().into_owned())
+            .unwrap();
+        assert_eq!(
+            opened.name,
+            "nodeweaver-design-{}.NodeSet2.xml".replace("{}", &std::process::id().to_string())
+        );
+        assert_eq!(opened.unresolved, ["ua:Nope"]);
+        std::fs::remove_file(&path).unwrap();
+        assert!(matches!(
+            state.open_model_design(fixture("minimal_nodeset2.xml")),
+            Err(CommandError::Xml(XmlError::NotModelDesign(_)))
+        ));
+        assert!(state.open_model_design(fixture("missing.xml")).is_err());
+        let current = state.undo().unwrap_err();
+        assert!(matches!(current, CommandError::Edit(_)), "{current:?}");
+        assert!(state.type_hierarchy().is_ok());
+    }
+
+    #[test]
     fn opens_the_sample_nodeset_as_an_unsaved_document() {
         let state = opened();
         let sample = state.open_sample().unwrap();
@@ -1133,30 +1553,57 @@ mod tests {
         let path = dir.join("nodes.csv");
         let path_text = path.to_string_lossy().into_owned();
         assert!(matches!(
-            AppState::default().export_nodes(vec![], ExportFormat::Csv, path_text.clone()),
+            AppState::default().export_nodes(vec![], ExportFormat::Csv, vec![], path_text.clone()),
             Err(CommandError::NoDocument)
         ));
 
         let state = opened();
         state
-            .export_nodes(vec![], ExportFormat::Csv, path_text.clone())
+            .export_nodes(vec![], ExportFormat::Csv, vec![], path_text.clone())
             .unwrap();
         let csv = std::fs::read_to_string(&path).unwrap();
         assert!(csv.starts_with("NodeClass,NodeId,"));
         assert_eq!(csv.lines().count(), 3, "header and two nodes");
+        state
+            .export_nodes(
+                vec![],
+                ExportFormat::Csv,
+                vec![ReleaseStatus::Released],
+                path_text.clone(),
+            )
+            .unwrap();
+        let csv = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(csv.lines().count(), 1, "only the header");
 
         state
             .export_nodes(
                 vec![NodeId::numeric(1, 1002)],
                 ExportFormat::Markdown,
+                vec![],
                 path_text.clone(),
             )
             .unwrap();
         let markdown = std::fs::read_to_string(&path).unwrap();
         assert_eq!(markdown.lines().count(), 3, "header, rule and one node");
 
+        state
+            .export_nodes(
+                vec![NodeId::numeric(1, 1002)],
+                ExportFormat::NodeSet,
+                vec![],
+                path_text.clone(),
+            )
+            .unwrap();
+        let subset = crate::xml::read_nodeset(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(subset.find_node(&NodeId::numeric(1, 1002)).is_some());
+
         assert!(matches!(
-            state.export_nodes(vec![NodeId::numeric(1, 9)], ExportFormat::Csv, path_text),
+            state.export_nodes(
+                vec![NodeId::numeric(1, 9)],
+                ExportFormat::Csv,
+                vec![],
+                path_text
+            ),
             Err(CommandError::NodeNotFound(_))
         ));
         let missing_dir = dir.join("missing").join("nodes.csv");
@@ -1164,9 +1611,64 @@ mod tests {
             state.export_nodes(
                 vec![],
                 ExportFormat::Csv,
+                vec![],
                 missing_dir.to_string_lossy().into_owned()
             ),
             Err(CommandError::Write { .. })
+        ));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn exports_and_assigns_model_compiler_node_ids() {
+        let dir = scratch_dir("node-ids");
+        let path = dir.join("Sample.NodeIds.csv");
+        let path_text = path.to_string_lossy().into_owned();
+        assert!(matches!(
+            AppState::default().export_node_id_csv(path_text.clone()),
+            Err(CommandError::NoDocument)
+        ));
+
+        let state = opened();
+        state.export_node_id_csv(path_text.clone()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "SampleDevice,1001,Object\r\nSampleDevice_Temperature,1002,Variable\r\n"
+        );
+        assert!(matches!(
+            state.export_node_id_csv(
+                dir.join("missing")
+                    .join("a.csv")
+                    .to_string_lossy()
+                    .into_owned()
+            ),
+            Err(CommandError::Write { .. })
+        ));
+
+        std::fs::write(
+            &path,
+            "SampleDevice_Temperature,7,Variable\nGone,8,Object\n",
+        )
+        .unwrap();
+        let plan = state.preview_node_id_assignment(path_text.clone()).unwrap();
+        assert_eq!(plan.assigned.len(), 1);
+        assert_eq!(plan.unmatched, ["Gone"]);
+
+        let view = state.assign_node_ids(path_text.clone()).unwrap();
+        assert_eq!(view.focus_node_id, None);
+        assert!(view
+            .overview
+            .nodes
+            .iter()
+            .any(|n| n.node_id() == &NodeId::numeric(1, 7)));
+        assert!(matches!(
+            state.assign_node_ids(path_text.clone()),
+            Err(CommandError::Edit(EditError::NoNodeIdsToAssign))
+        ));
+        assert!(matches!(
+            state
+                .preview_node_id_assignment(dir.join("missing.csv").to_string_lossy().into_owned()),
+            Err(CommandError::Io { .. })
         ));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1263,6 +1765,56 @@ mod tests {
     }
 
     /// テストごとに独立した一時ディレクトリ
+    #[test]
+    fn validation_options_filter_issues_and_are_remembered() {
+        let dir = scratch_dir("validation-options");
+        let store = dir.join("config").join("validation-options.json");
+        let state = AppState::default();
+        state.set_validation_store(store.clone());
+        assert_eq!(state.validation_options(), ValidationOptions::default());
+        // 開いていなければ、設定を覚えるだけ
+        let off = ValidationOptions {
+            rules: vec![RuleSetting {
+                rule: ValidationRule::DuplicateNodeId,
+                enabled: false,
+                severity: Severity::Error,
+            }],
+        };
+        assert!(state.set_validation_options(off).is_none());
+
+        let path = copy_fixture_to(&dir);
+        let mut xml = std::fs::read_to_string(&path).unwrap();
+        let duplicate = xml[xml.find("<UAVariable").unwrap()..xml.find("</UAVariable>").unwrap()]
+            .to_string()
+            + "</UAVariable>";
+        xml = xml.replace("</UANodeSet>", &format!("{duplicate}</UANodeSet>"));
+        std::fs::write(&path, xml).unwrap();
+        let view = state.open(path).unwrap();
+        assert!(view.overview.issues.is_empty(), "the rule is off");
+
+        let warn = ValidationOptions {
+            rules: vec![RuleSetting {
+                rule: ValidationRule::DuplicateNodeId,
+                enabled: true,
+                severity: Severity::Warning,
+            }],
+        };
+        let view = state.set_validation_options(warn).unwrap();
+        assert_eq!(view.overview.issues.len(), 1);
+        assert_eq!(view.overview.issues[0].severity, Severity::Warning);
+
+        // 次の起動でも同じ設定を使う（すべての項目を並べて覚える）
+        let restarted = AppState::default();
+        restarted.set_validation_store(store);
+        let remembered = restarted.validation_options();
+        assert_eq!(remembered.rules.len(), ValidationRule::ALL.len());
+        assert_eq!(
+            remembered.setting(ValidationRule::DuplicateNodeId).severity,
+            Severity::Warning
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn scratch_dir(name: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("nodeweaver-test-{}-{name}", std::process::id()));
@@ -1457,6 +2009,43 @@ mod tests {
         );
         assert!(!saved.contains("<Note"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn lists_the_units_to_choose_from() {
+        let units = units();
+        assert!(units.iter().any(|unit| unit.display_name.text == "°C"));
+    }
+
+    #[test]
+    fn inherited_members_and_type_hierarchy_of_open_document() {
+        let state = AppState::default();
+        assert!(matches!(
+            state.inherited_members(NodeId::numeric(1, 1001)),
+            Err(CommandError::NoDocument)
+        ));
+        assert!(matches!(
+            state.type_hierarchy(),
+            Err(CommandError::NoDocument)
+        ));
+
+        state.open_sample().unwrap();
+        // 参照用 NodeSet が無いので、BaseObjectType から継承したものは分からない
+        assert_eq!(
+            state.inherited_members(NodeId::numeric(1, 1001)).unwrap(),
+            []
+        );
+        assert!(matches!(
+            state.inherited_members(NodeId::numeric(1, 1)),
+            Err(CommandError::NodeNotFound(_))
+        ));
+        let roots: Vec<String> = state
+            .type_hierarchy()
+            .unwrap()
+            .into_iter()
+            .map(|item| item.label)
+            .collect();
+        assert_eq!(roots, ["BaseObjectType", "Enumeration", "Structure"]);
     }
 
     #[test]

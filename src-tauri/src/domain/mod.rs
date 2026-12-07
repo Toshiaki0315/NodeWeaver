@@ -1,6 +1,8 @@
 pub mod aliases;
+pub mod analog;
 pub mod argument;
 pub mod clipboard;
+pub mod cloud_library;
 pub mod csv_nodes;
 pub mod data_type;
 pub mod defaults;
@@ -13,6 +15,8 @@ pub mod hierarchy;
 pub mod import;
 pub mod instantiate;
 pub mod method_arguments;
+pub mod model_compiler;
+pub mod model_design;
 pub mod model_info;
 pub mod new_nodeset;
 pub mod node;
@@ -21,9 +25,16 @@ pub mod nodeset;
 pub mod overview;
 pub mod property;
 pub mod references;
+pub mod release_filter;
 pub mod renumber;
+pub mod schema;
+pub mod subset;
 pub mod subtree;
+pub mod type_attributes;
+pub mod type_members;
+pub mod units;
 pub mod validation;
+pub mod validation_options;
 pub mod value;
 
 use thiserror::Error;
@@ -40,6 +51,9 @@ pub use export::{export_nodes, ExportFormat};
 pub use graph::{reference_graph, reference_type_name, GraphEdge, GraphNode, ReferenceGraph};
 pub use hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
 pub use method_arguments::{method_arguments, ArgumentDirection, MethodArguments};
+pub use model_compiler::{
+    export_node_id_csv, plan_node_id_assignment, AssignedNodeId, NodeIdAssignment, NodeIdConflict,
+};
 pub use new_nodeset::{new_nodeset, NewNodeSetError, OPC_UA_NAMESPACE_URI};
 pub use node::{
     LocalizedText, NodeBase, NodeClass, QualifiedName, Reference, ReleaseStatus, RolePermission,
@@ -52,7 +66,10 @@ pub use overview::{NodeSetOverview, ReportedIssue};
 pub use references::{
     MissingModel, ReferenceLibrary, ReferenceNodeSet, ReferenceSummary, ReferenceView,
 };
+pub use type_members::{inherited_members, type_hierarchy, InheritedMember, TypeTreeItem};
+pub use units::{unece_units, EuInformation, Range};
 pub use validation::{validate, validate_with, ValidationIssue};
+pub use validation_options::{RuleSetting, Severity, ValidationOptions, ValidationRule};
 pub use value::{value_view, ValueView};
 
 #[derive(Debug, Error, PartialEq, Eq)]

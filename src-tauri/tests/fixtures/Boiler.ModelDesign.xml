@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<opc:ModelDesign xmlns:opc="http://opcfoundation.org/UA/ModelDesign.xsd"
+    xmlns:ua="http://opcfoundation.org/UA/" xmlns="http://example.com/Boiler/"
+    TargetNamespace="http://example.com/Boiler/" TargetVersion="1.0.0">
+  <opc:Namespaces>
+    <opc:Namespace Name="Boiler" Prefix="Boiler">http://example.com/Boiler/</opc:Namespace>
+    <opc:Namespace Name="OpcUa" Prefix="Opc.Ua">http://opcfoundation.org/UA/</opc:Namespace>
+  </opc:Namespaces>
+  <opc:DataType SymbolicName="BoilerMode" BaseType="ua:Enumeration">
+    <opc:Fields>
+      <opc:Field Name="Off" Identifier="0" />
+      <opc:Field Name="Heating" Identifier="1" />
+      <opc:Field Name="Cooling" Identifier="2" />
+    </opc:Fields>
+  </opc:DataType>
+  <opc:ObjectType SymbolicName="BoilerType" BaseType="ua:BaseObjectType">
+    <opc:Description>A boiler with a temperature and a mode</opc:Description>
+    <opc:Children>
+      <opc:Variable SymbolicName="Temperature" DataType="ua:Double" TypeDefinition="ua:AnalogItemType"
+          ModellingRule="Mandatory" AccessLevel="Read" />
+      <opc:Property SymbolicName="Mode" DataType="BoilerMode" ModellingRule="Mandatory" AccessLevel="ReadWrite" />
+      <opc:Method SymbolicName="Start" ModellingRule="Optional">
+        <opc:InputArguments>
+          <opc:Argument Name="Setpoint" DataType="ua:Double" />
+        </opc:InputArguments>
+      </opc:Method>
+    </opc:Children>
+  </opc:ObjectType>
+  <opc:Object SymbolicName="Boiler1" TypeDefinition="BoilerType">
+    <opc:References>
+      <opc:Reference IsInverse="true">
+        <opc:ReferenceType>ua:Organizes</opc:ReferenceType>
+        <opc:TargetId>ua:ObjectsFolder</opc:TargetId>
+      </opc:Reference>
+    </opc:References>
+  </opc:Object>
+</opc:ModelDesign>

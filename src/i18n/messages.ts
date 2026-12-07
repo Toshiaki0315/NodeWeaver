@@ -1,4 +1,11 @@
-import type { CsvProblem, DiffKind, Reference, ValidationIssue } from '../types/nodeset';
+import type {
+  CsvProblem,
+  DiffKind,
+  Reference,
+  Severity,
+  ValidationIssue,
+  ValidationRule,
+} from '../types/nodeset';
 import type { CommandError } from '../types/errors';
 import type { MenuAction } from '../services/tauriClient';
 
@@ -53,6 +60,19 @@ const en = {
   graphTab: 'Graph',
   loadingGraph: 'Loading graph…',
   failedToLoadGraph: (message: string) => `Failed to load graph: ${message}`,
+  inheritedMembers: 'Inherited members',
+  inheritedFrom: 'Inherited from',
+  loadingInheritedMembers: 'Loading inherited members…',
+  failedToLoadInheritedMembers: (message: string) => `Failed to load inherited members: ${message}`,
+  noInheritedMembers:
+    'No inherited members. Load the NodeSets of the supertypes as reference NodeSets to see theirs.',
+  treeViews: 'Tree views',
+  nodesTab: 'Nodes',
+  typesTab: 'Type hierarchy',
+  loadingTypes: 'Loading type hierarchy…',
+  failedToLoadTypes: (message: string) => `Failed to load type hierarchy: ${message}`,
+  noTypes: 'This NodeSet defines no types',
+  abstractMark: 'abstract',
   validationIssues: (count: number) => `Validation issues (${count})`,
   issue: (issue: ValidationIssue): string => {
     switch (issue.kind) {
@@ -176,6 +196,14 @@ const en = {
         return `Node ${error.nodeId} is not a Variable or VariableType`;
       case 'notAType':
         return `Node ${error.nodeId} is not an ObjectType or VariableType`;
+      case 'notATypeNode':
+        return `Node ${error.nodeId} is not an ObjectType, VariableType, DataType or ReferenceType`;
+      case 'noModellingRule':
+        return `Only Objects, Variables and Methods have a ModellingRule (${error.nodeId})`;
+      case 'symmetricWithInverseName':
+        return `Symmetric reference type ${error.nodeId} cannot have an InverseName`;
+      case 'lowAboveHigh':
+        return `${error.name}: Low (${error.low}) is greater than High (${error.high})`;
       case 'abstractType':
         return `${error.nodeId} is an abstract type and cannot be instantiated`;
       case 'notAMethod':
@@ -220,6 +248,8 @@ const en = {
         return `The XML is malformed: ${error.detail}`;
       case 'unexpectedRoot':
         return `This is not a NodeSet2.xml file (the root element is ${error.element}, not UANodeSet)`;
+      case 'notModelDesign':
+        return `This is not a ModelDesign file (the root element is ${error.element}, not ModelDesign)`;
       case 'missingAttribute':
         return `<${error.element}> is missing the required attribute ${error.attribute}`;
       case 'invalidAttribute':
@@ -238,6 +268,22 @@ const en = {
         return 'Open the NodeSet to import nodes from first';
       case 'nothingCopied':
         return 'Copy nodes first';
+      case 'cloudNoApiKey':
+        return 'Set the API key of the UA Cloud Library first';
+      case 'cloudUnauthorized':
+        return 'The UA Cloud Library did not accept the API key';
+      case 'cloudNotFound':
+        return `The UA Cloud Library has no NodeSet ${error.identifier}`;
+      case 'cloudNoNodeSetXml':
+        return `The UA Cloud Library sent no NodeSet XML for ${error.identifier}`;
+      case 'cloudStatus':
+        return `The UA Cloud Library answered with HTTP status ${error.status}`;
+      case 'cloudConnection':
+        return `Could not connect to the UA Cloud Library: ${error.detail}`;
+      case 'cloudInvalidResponse':
+        return `The UA Cloud Library sent an answer that could not be read: ${error.detail}`;
+      case 'cloudKeyStore':
+        return `Could not use the Keychain for the API key: ${error.detail}`;
       case 'csvEmpty':
         return 'The CSV file has no header row';
       case 'csvMissingColumn':
@@ -246,6 +292,8 @@ const en = {
         return `A quoted value starting on line ${error.line} is not closed`;
       case 'noNodesToAdd':
         return 'No row of the CSV file can be added';
+      case 'noNodeIdsToAssign':
+        return 'No node of the CSV file needs a new NodeId';
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} is not valid`;
       case 'unsupportedValue':
@@ -279,6 +327,12 @@ const en = {
     }
   },
   variableAttributes: (nodeClass: string) => `${nodeClass} attributes`,
+  typeAttributes: 'Type attributes',
+  analogProperties: 'Analog item properties',
+  searchUnits: 'Search units',
+  noUnit: 'None',
+  setRange: (name: string) => `Set ${name}`,
+  noModellingRule: 'None',
   valueNotEditable: 'Values of this kind cannot be edited here; it is shown as XML',
   setValue: 'Set a value',
   addItem: 'Add item',
@@ -315,6 +369,44 @@ const en = {
   noRequiredModels: 'No required models',
   addRequiredModel: 'Add required model',
   removeRequiredModel: (n: number) => `Remove required model ${n}`,
+  cloudLibraryTitle: 'UA Cloud Library',
+  cloudLibraryHelp:
+    'Search the NodeSets published in the UA Cloud Library of the OPC Foundation, and load one as a reference NodeSet or import nodes from it. An API key of the UA Cloud Library is needed; it is kept in the Keychain of this Mac.',
+  apiKey: 'API key',
+  apiKeySet: 'An API key is set.',
+  apiKeyMissing: 'No API key is set.',
+  saveApiKey: 'Save API key',
+  deleteApiKey: 'Delete API key',
+  cloudKeywords: 'Keywords',
+  search: 'Search',
+  cloudBusy: 'Contacting the UA Cloud Library…',
+  cloudNoResults: 'No NodeSets were found.',
+  cloudTitleColumn: 'Title',
+  useAsReference: 'Load as reference',
+  useAsReferenceOf: (title: string) => `Load ${title} as a reference`,
+  importFromCloud: 'Import nodes…',
+  importFromCloudOf: (title: string) => `Import nodes from ${title}`,
+  showMore: 'Show more',
+  cloudReferenceLoaded: (title: string) => `Loaded ${title} from the UA Cloud Library as a reference`,
+  validationOptionsTitle: 'Validation settings',
+  validationOptionsHelp:
+    'Choose which checks run and whether their problems are errors or warnings. The settings are kept for the next time you start the app.',
+  validationRuleColumn: 'Check',
+  validationRunColumn: 'Run',
+  validationSeverityColumn: 'Severity',
+  validationRules: {
+    duplicateNodeId: 'Duplicate NodeIds',
+    unresolvedReference: 'References to missing nodes',
+    missingTypeDefinition: 'Missing type definitions',
+    invalidTypeDefinition: 'Type definitions of the wrong kind',
+    unknownDataType: 'Unknown DataTypes',
+    missingMandatoryChild: 'Missing mandatory children',
+    duplicateBrowseName: 'Children with the same BrowseName',
+  } as Record<ValidationRule, string>,
+  runRule: (name: string) => `Run ${name}`,
+  ruleSeverity: (name: string) => `Severity of ${name}`,
+  severities: { error: 'Error', warning: 'Warning' } as Record<Severity, string>,
+  restoreDefaults: 'Restore defaults',
   referenceNodeSetsTitle: 'Reference NodeSets',
   referenceNodeSetsHelp:
     'Types of these NodeSets can be chosen as DataTypes and reference targets. They are not edited or saved.',
@@ -342,16 +434,21 @@ const en = {
   referencesNotRestored: (reasons: string) =>
     `Could not reload these reference NodeSets, so they will no longer be loaded: ${reasons}`,
   exportNodesTitle: 'Export nodes',
-  exportNodesHelp: 'Write the nodes as a table to open in a spreadsheet or paste into a document.',
+  exportNodesHelp:
+    'Write the nodes as a table to open in a spreadsheet or paste into a document. NodeSet2 XML also writes the nodes they depend on (types, supertypes, DataTypes and ReferenceTypes), so the file can be opened on its own. XML Schema and JSON Schema describe the DataTypes (structures, unions, enumerations and OptionSets) of the chosen nodes in the OPC UA XML and JSON encodings. ModelDesign XML is the input of UA-ModelCompiler.',
   exportScope: 'Nodes',
   exportSelected: (count: number) => `Selected nodes and their descendants (${count})`,
   exportAll: 'All nodes',
   exportFormat: 'Format',
+  exportReleaseStatus: 'ReleaseStatus',
+  exportReleaseStatusHelp:
+    'Leaving out Draft or Deprecated nodes also leaves out the nodes that need them: their children, subtypes and instances, and Variables of their DataTypes. Save always writes every node.',
+  includeReleaseStatus: (status: string, count: number) => `Include ${status} nodes (${count})`,
   exportButton: 'Export…',
   exported: (fileName: string) => `Exported to ${fileName}`,
   csvNodesTitle: 'Add nodes from CSV',
   csvNodesHelp:
-    'Each row of the CSV makes one node. Use the columns of an exported table: NodeClass and BrowseName are required; NodeId, DisplayName, Parent, ReferenceType, TypeDefinition, DataType and Description are optional.',
+    'Each row of the CSV makes one node. Use the columns of an exported table: NodeClass and BrowseName are required; NodeId, DisplayName, Parent, ReferenceType, TypeDefinition, DataType, Description and ModellingRule are optional. Parent may also be the BrowseName of another row, so an ObjectType can be made with its children; NodeClass Property makes a Variable of PropertyType. Children of types get the Mandatory ModellingRule unless the row says otherwise (None for no rule).',
   csvSummary: (adding: number, skipped: number) =>
     `${adding === 0 ? 'No nodes' : adding === 1 ? '1 node' : `${adding} nodes`} will be added.` +
     (skipped > 0
@@ -364,6 +461,17 @@ const en = {
   chooseAnotherFile: 'Choose another file…',
   csvNodesAdded: (count: number, fileName: string) =>
     `Added ${count} node${count === 1 ? '' : 's'} from ${fileName}`,
+  nodeIdAssignmentTitle: 'Assign NodeIds from CSV',
+  nodeIdAssignmentHelp:
+    'Each line of a UA-ModelCompiler NodeId CSV file is “SymbolicName,Number,NodeClass”. The SymbolicName of a child is joined to its parent with “_”, as in BoilerType_Drum_Level. Nodes with the same SymbolicName and NodeClass get the numeric NodeId of that line, and references to them are changed too.',
+  nodeIdUnchanged: 'Every NodeId already matches the CSV file.',
+  currentNodeId: 'Current NodeId',
+  nodeIdsUnmatched: (names: string[]) => `No node matches: ${names.join(', ')}`,
+  nodeIdConflict: (nodeId: string, name: string) => `${nodeId} is used by another node: ${name}`,
+  nodeIdInvalidLines: (lines: number[]) => `Lines that could not be read: ${lines.join(', ')}`,
+  assignNodeIds: (count: number) => `Change ${count} NodeId${count === 1 ? '' : 's'}`,
+  nodeIdsAssigned: (count: number, fileName: string) =>
+    `Changed ${count} NodeId${count === 1 ? '' : 's'} to match ${fileName}`,
   comparisonTitle: (name: string) => `Differences from ${name}`,
   comparisonSummary: (added: number, removed: number, changed: number) =>
     `${added} added, ${removed} removed, ${changed} changed`,
@@ -393,7 +501,13 @@ const en = {
       case 'duplicateNodeId':
         return `NodeId ${problem.nodeId} is already used`;
       case 'invalidParent':
-        return `Parent ${problem.value} is not a NodeId`;
+        return `Parent ${problem.value} is neither a NodeId nor the BrowseName of a row`;
+      case 'ambiguousParent':
+        return `More than one row has the BrowseName ${problem.value}, so the parent is unclear`;
+      case 'invalidModellingRule':
+        return `Unknown ModellingRule ${problem.value}`;
+      case 'modellingRuleOnType':
+        return 'Types cannot have a ModellingRule';
       case 'parentNotFound':
         return `Parent ${problem.nodeId} was not found`;
       case 'needsParent':
@@ -431,6 +545,7 @@ const en = {
     importNodes: 'Import nodes…',
     exportNodes: 'Export…',
     addFromCsv: 'Add from CSV…',
+    openModelDesign: 'Open ModelDesign…',
     compare: 'Compare…',
     undo: 'Undo',
     redo: 'Redo',
@@ -441,10 +556,20 @@ const en = {
     search: 'Find Nodes',
     modelInfo: 'Model info…',
     referenceNodeSets: 'Reference NodeSets…',
+    cloudLibrary: 'Search UA Cloud Library…',
+    validationOptions: 'Validation settings…',
+    exportNodeIds: 'Export NodeId CSV…',
+    assignNodeIds: 'Assign NodeIds from CSV…',
     help: 'NodeWeaver Help',
     openSample: 'Open Sample NodeSet',
+    clearRecent: 'Clear Menu',
   } satisfies Record<MenuAction, string>,
+  menuOpenRecent: 'Open Recent',
   sampleOpened: (fileName: string) => `Opened the sample ${fileName}. Choose where to save it`,
+  modelDesignOpened: (fileName: string, source: string, unresolved: string[]) =>
+    unresolved.length === 0
+      ? `Made ${fileName} from ${source}. Choose where to save it`
+      : `Made ${fileName} from ${source}. ${unresolved.length} names could not be resolved: ${unresolved.join(', ')}`,
   helpTitle: 'NodeWeaver Help',
   helpIntro:
     'NodeWeaver designs and edits OPC UA information models (NodeSet2.xml). To try it out, open the sample NodeSet.',
@@ -452,7 +577,7 @@ const en = {
     {
       heading: 'Getting started',
       items: [
-        'The menus at the top of the window and in the Mac menu bar hold the same commands. In the File menu, open a NodeSet2.xml with “Open NodeSet…”, or create an empty NodeSet for a namespace URI with “New…”.',
+        'The menus at the top of the window and in the Mac menu bar hold the same commands. In the File menu, open a NodeSet2.xml with “Open NodeSet…”, or create an empty NodeSet for a namespace URI with “New…”. “Open Recent” lists the files you opened or saved recently.',
         'Help ▸ Open Sample NodeSet opens a small boiler plant model. Saving it asks where to save it.',
         '“Save” (⌘S) writes your changes back; “Save As…” (⇧⌘S) writes them to another file.',
       ],
@@ -470,7 +595,9 @@ const en = {
       heading: 'Editing nodes',
       items: [
         'The Attributes tab edits attributes such as the DisplayName, the DataType, ValueRank and Value of Variables, the arguments of Methods and the definition of DataTypes.',
-        '“Add child” creates a child. Choosing a type creates an instance of it with its instance declarations.',
+        'Instance declarations under a type have a ModellingRule (Mandatory, Optional or a placeholder). Types have IsAbstract, and reference types also have Symmetric and an InverseName.',
+        'Analog items (AnalogItemType and the like) have EngineeringUnits, chosen from the UNECE units, and an EURange and InstrumentRange.',
+        '“Add child” creates a child. Choosing a type creates an instance of it with its instance declarations, including the mandatory members of the Interfaces the type implements (add a HasInterface reference to the type to implement one).',
         'The form under the tree adds top-level nodes, such as types and objects under Objects.',
         '“Add reference” adds a reference, and “Remove” in the reference list removes one.',
         '“Change NodeId” gives a node another NodeId, and everything that points to it follows. “Renumber with children” numbers the selected nodes and their children from a NodeId you choose.',
@@ -488,11 +615,14 @@ const en = {
     {
       heading: 'Types and other NodeSets',
       items: [
-        '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app.',
+        '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app. “Search UA Cloud Library…” finds NodeSets published by the OPC Foundation and loads them as reference NodeSets or imports nodes from them, using your API key of the UA Cloud Library. “Validation settings…” chooses which checks run and whether their problems are errors or warnings.',
+        'The “Type hierarchy” tab above the tree shows the types of the NodeSet under their supertypes. The details of a type list the members it inherits from its supertypes and Interfaces, and which type each comes from.',
         'In the File menu, “Import nodes…” copies nodes with their children from another NodeSet.',
-        '“Export…” writes a table of the nodes as CSV or Markdown, and “Add from CSV…” creates nodes from the rows of a CSV file.',
+        '“Export…” writes a table of the nodes as CSV or Markdown, the chosen nodes with the nodes they depend on as a new NodeSet2 XML, their DataTypes as an XML Schema or a JSON Schema, or the nodes as a UA-ModelCompiler ModelDesign XML, optionally leaving out Draft or Deprecated nodes, and “Add from CSV…” creates nodes from the rows of a CSV file, including ObjectTypes with their Properties, Variables and Methods.',
+        '“Open ModelDesign…” makes a new NodeSet from a UA-ModelCompiler ModelDesign XML file. Instances get the Mandatory children of their types, and the status bar lists the names that could not be resolved.',
         '“Compare…” lists the differences between the open NodeSet and another file.',
         '“Model info…” in the Model menu edits the namespace URIs and the model table.',
+        '“Export NodeId CSV…” writes the numeric NodeIds as a UA-ModelCompiler NodeId CSV file (SymbolicName, Number, NodeClass), and “Assign NodeIds from CSV…” changes NodeIds to match such a file, for example to keep the NodeIds of an earlier release.',
       ],
     },
     {
@@ -573,6 +703,19 @@ const ja: Messages = {
   graphTab: 'グラフ',
   loadingGraph: 'グラフを読み込み中…',
   failedToLoadGraph: (message) => `グラフを読み込めませんでした: ${message}`,
+  inheritedMembers: '継承した子ノード',
+  inheritedFrom: '継承元',
+  loadingInheritedMembers: '継承した子ノードを読み込み中…',
+  failedToLoadInheritedMembers: (message) => `継承した子ノードを読み込めませんでした: ${message}`,
+  noInheritedMembers:
+    '継承した子ノードはありません。上位の型の NodeSet を参照用に読み込むと、その子ノードも表示されます。',
+  treeViews: 'ツリーの表示',
+  nodesTab: 'ノード',
+  typesTab: '型階層',
+  loadingTypes: '型階層を読み込み中…',
+  failedToLoadTypes: (message) => `型階層を読み込めませんでした: ${message}`,
+  noTypes: 'この NodeSet は型を定義していません',
+  abstractMark: '抽象',
   validationIssues: (count) => `検証の問題 (${count})`,
   issue: (issue) => {
     switch (issue.kind) {
@@ -695,6 +838,14 @@ const ja: Messages = {
         return `ノード ${error.nodeId} は Variable でも VariableType でもありません`;
       case 'notAType':
         return `ノード ${error.nodeId} は ObjectType でも VariableType でもありません`;
+      case 'notATypeNode':
+        return `ノード ${error.nodeId} は ObjectType・VariableType・DataType・ReferenceType のどれでもありません`;
+      case 'noModellingRule':
+        return `ModellingRule を持てるのは Object・Variable・Method だけです（${error.nodeId}）`;
+      case 'symmetricWithInverseName':
+        return `対称な参照型 ${error.nodeId} には InverseName を設定できません`;
+      case 'lowAboveHigh':
+        return `${error.name}: Low（${error.low}）が High（${error.high}）より大きくなっています`;
       case 'abstractType':
         return `${error.nodeId} は抽象型のため、インスタンスを作れません`;
       case 'notAMethod':
@@ -739,6 +890,8 @@ const ja: Messages = {
         return `XML の形式が正しくありません: ${error.detail}`;
       case 'unexpectedRoot':
         return `NodeSet2.xml ではありません（ルート要素が UANodeSet ではなく ${error.element} です）`;
+      case 'notModelDesign':
+        return `ModelDesign のファイルではありません（ルート要素が ModelDesign ではなく ${error.element} です）`;
       case 'missingAttribute':
         return `<${error.element}> に必須の属性 ${error.attribute} がありません`;
       case 'invalidAttribute':
@@ -757,6 +910,22 @@ const ja: Messages = {
         return '先にノードを取り込む NodeSet を開いてください';
       case 'nothingCopied':
         return '先にノードをコピーしてください';
+      case 'cloudNoApiKey':
+        return '先に UA Cloud Library の API キーを設定してください';
+      case 'cloudUnauthorized':
+        return 'UA Cloud Library が API キーを受け付けませんでした';
+      case 'cloudNotFound':
+        return `UA Cloud Library に NodeSet ${error.identifier} はありません`;
+      case 'cloudNoNodeSetXml':
+        return `UA Cloud Library から ${error.identifier} の NodeSet XML が届きませんでした`;
+      case 'cloudStatus':
+        return `UA Cloud Library が HTTP ステータス ${error.status} を返しました`;
+      case 'cloudConnection':
+        return `UA Cloud Library に接続できませんでした: ${error.detail}`;
+      case 'cloudInvalidResponse':
+        return `UA Cloud Library の応答を読めませんでした: ${error.detail}`;
+      case 'cloudKeyStore':
+        return `API キーのためにキーチェーンを使えませんでした: ${error.detail}`;
       case 'csvEmpty':
         return 'CSV ファイルに見出しの行がありません';
       case 'csvMissingColumn':
@@ -765,6 +934,8 @@ const ja: Messages = {
         return `${error.line} 行目から始まる引用符が閉じていません`;
       case 'noNodesToAdd':
         return 'CSV に追加できる行がありません';
+      case 'noNodeIdsToAssign':
+        return 'CSV に合わせて NodeId を変えるノードがありません';
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} は正しくありません`;
       case 'unsupportedValue':
@@ -798,6 +969,12 @@ const ja: Messages = {
     }
   },
   variableAttributes: (nodeClass) => `${nodeClass} の属性`,
+  typeAttributes: '型の属性',
+  analogProperties: 'アナログ値のプロパティ',
+  searchUnits: '単位を検索',
+  noUnit: 'なし',
+  setRange: (name) => `${name} を設定する`,
+  noModellingRule: 'なし',
   valueNotEditable: 'この種類の値はここでは編集できません（XML のまま表示しています）',
   setValue: '値を設定する',
   addItem: '要素を追加',
@@ -834,6 +1011,44 @@ const ja: Messages = {
   noRequiredModels: '依存するモデルはありません',
   addRequiredModel: '依存するモデルを追加',
   removeRequiredModel: (n) => `依存するモデル ${n} を削除`,
+  cloudLibraryTitle: 'UA Cloud Library で探す',
+  cloudLibraryHelp:
+    'OPC Foundation の UA Cloud Library で公開されている NodeSet を探し、参照用 NodeSet として読み込んだり、ノードを取り込んだりします。UA Cloud Library の API キーが必要です（この Mac のキーチェーンに保管します）。',
+  apiKey: 'API キー',
+  apiKeySet: 'API キーは設定済みです。',
+  apiKeyMissing: 'API キーが設定されていません。',
+  saveApiKey: 'API キーを保存',
+  deleteApiKey: 'API キーを削除',
+  cloudKeywords: 'キーワード',
+  search: '検索',
+  cloudBusy: 'UA Cloud Library と通信しています…',
+  cloudNoResults: 'NodeSet は見つかりませんでした。',
+  cloudTitleColumn: 'タイトル',
+  useAsReference: '参照用に読み込む',
+  useAsReferenceOf: (title) => `${title} を参照用に読み込む`,
+  importFromCloud: 'ノードを取り込む…',
+  importFromCloudOf: (title) => `${title} からノードを取り込む`,
+  showMore: 'さらに表示',
+  cloudReferenceLoaded: (title) => `UA Cloud Library の ${title} を参照用に読み込みました`,
+  validationOptionsTitle: '検証の設定',
+  validationOptionsHelp:
+    '実行する検証の項目と、見つかった問題をエラーにするか警告にするかを選びます。設定は次の起動時にも使います。',
+  validationRuleColumn: '項目',
+  validationRunColumn: '実行',
+  validationSeverityColumn: '重要度',
+  validationRules: {
+    duplicateNodeId: 'NodeId の重複',
+    unresolvedReference: '見つからないノードへの参照',
+    missingTypeDefinition: 'TypeDefinition の欠落',
+    invalidTypeDefinition: '種類の合わない TypeDefinition',
+    unknownDataType: '解決できない DataType',
+    missingMandatoryChild: 'Mandatory な子の欠落',
+    duplicateBrowseName: '子の BrowseName の重複',
+  },
+  runRule: (name) => `${name} を実行する`,
+  ruleSeverity: (name) => `${name} の重要度`,
+  severities: { error: 'エラー', warning: '警告' },
+  restoreDefaults: '初めの設定に戻す',
   referenceNodeSetsTitle: '参照 NodeSet',
   referenceNodeSetsHelp:
     'ここで読み込んだ NodeSet の型を DataType や参照先として選べます。読み込んだ NodeSet は編集・保存しません。',
@@ -858,16 +1073,20 @@ const ja: Messages = {
     `次の参照用 NodeSet を読み込み直せなかったため、今後は読み込みません: ${reasons}`,
   exportNodesTitle: 'ノードの書き出し',
   exportNodesHelp:
-    'ノードの一覧を表として書き出します。表計算ソフトで開いたり、文書に貼り付けたりできます。',
+    'ノードの一覧を表として書き出します。表計算ソフトで開いたり、文書に貼り付けたりできます。NodeSet2 XML では、ノードが依存するノード（型・上位の型・DataType・参照型）も書き出すので、そのファイルだけで開けます。XML Schema・JSON Schema では、選んだノードの DataType（構造体・共用体・列挙型・OptionSet）を、OPC UA の XML・JSON エンコーディングの形で書き出します。ModelDesign XML は UA-ModelCompiler の入力形式です。',
   exportScope: '書き出すノード',
   exportSelected: (count) => `選んだノードとその子孫（${count} 件）`,
   exportAll: 'すべてのノード',
   exportFormat: '形式',
+  exportReleaseStatus: 'ReleaseStatus（公開状態）',
+  exportReleaseStatusHelp:
+    'Draft・Deprecated のノードを除くと、それが無いと成り立たないノード（子孫・子型・インスタンス・その DataType の Variable）も除きます。保存では常にすべてのノードを書きます。',
+  includeReleaseStatus: (status, count) => `${status} のノードを含める（${count} 件）`,
   exportButton: '書き出す…',
   exported: (fileName) => `${fileName} に書き出しました`,
   csvNodesTitle: 'CSV からノードを追加',
   csvNodesHelp:
-    'CSV の 1 行から 1 つのノードを作ります。書き出した表と同じ列を使います（NodeClass と BrowseName は必須、NodeId・DisplayName・Parent・ReferenceType・TypeDefinition・DataType・Description は省略できます）。',
+    'CSV の 1 行から 1 つのノードを作ります。書き出した表と同じ列を使います（NodeClass と BrowseName は必須、NodeId・DisplayName・Parent・ReferenceType・TypeDefinition・DataType・Description・ModellingRule は省略できます）。Parent には別の行の BrowseName も書けるので、ObjectType を子ノードごと作れます。NodeClass を Property にすると PropertyType の Variable を作ります。型の子には、行で指定しなければ ModellingRule の Mandatory を付けます（付けないときは None）。',
   csvSummary: (adding, skipped) =>
     `${adding} 件のノードを追加します。` +
     (skipped > 0 ? `${skipped} 行は問題があるため追加しません。` : ''),
@@ -877,6 +1096,16 @@ const ja: Messages = {
   addCsvNodes: (count) => `${count} 件追加`,
   chooseAnotherFile: '別のファイルを選ぶ…',
   csvNodesAdded: (count, fileName) => `${fileName} から ${count} 件のノードを追加しました`,
+  nodeIdAssignmentTitle: 'NodeId 一覧 CSV に合わせる',
+  nodeIdAssignmentHelp:
+    'UA-ModelCompiler の NodeId 一覧 CSV は、1 行が「SymbolicName,番号,NodeClass」です。子の SymbolicName は親の名前と「_」でつなぎます（例: BoilerType_Drum_Level）。SymbolicName と NodeClass が同じノードに、その行の番号の NodeId を割り当て、そのノードへの参照も書き換えます。',
+  nodeIdUnchanged: 'すべての NodeId が CSV と同じです。',
+  currentNodeId: '今の NodeId',
+  nodeIdsUnmatched: (names) => `合うノードがありません: ${names.join('、')}`,
+  nodeIdConflict: (nodeId, name) => `${nodeId} はほかのノードが使っています: ${name}`,
+  nodeIdInvalidLines: (lines) => `読めなかった行: ${lines.join('、')}`,
+  assignNodeIds: (count) => `NodeId を ${count} 件変える`,
+  nodeIdsAssigned: (count, fileName) => `${fileName} に合わせて ${count} 件の NodeId を変えました`,
   comparisonTitle: (name) => `${name} との違い`,
   comparisonSummary: (added, removed, changed) => `追加 ${added}・削除 ${removed}・変更 ${changed}`,
   comparisonHelp:
@@ -907,7 +1136,13 @@ const ja: Messages = {
       case 'duplicateNodeId':
         return `NodeId ${problem.nodeId} はすでに使われています`;
       case 'invalidParent':
-        return `親 ${problem.value} は NodeId ではありません`;
+        return `親 ${problem.value} は NodeId でも、行の BrowseName でもありません`;
+      case 'ambiguousParent':
+        return `BrowseName が ${problem.value} の行が複数あり、親を決められません`;
+      case 'invalidModellingRule':
+        return `ModellingRule ${problem.value} はありません`;
+      case 'modellingRuleOnType':
+        return '型には ModellingRule を付けられません';
       case 'parentNotFound':
         return `親 ${problem.nodeId} が見つかりません`;
       case 'needsParent':
@@ -941,6 +1176,7 @@ const ja: Messages = {
     importNodes: '取り込み…',
     exportNodes: '書き出し…',
     addFromCsv: 'CSV から追加…',
+    openModelDesign: 'ModelDesign を開く…',
     compare: '比較…',
     undo: '取り消す',
     redo: 'やり直す',
@@ -951,11 +1187,21 @@ const ja: Messages = {
     search: 'ノードを検索',
     modelInfo: 'モデル情報…',
     referenceNodeSets: '参照 NodeSet…',
+    cloudLibrary: 'UA Cloud Library で探す…',
+    validationOptions: '検証の設定…',
+    exportNodeIds: 'NodeId 一覧 CSV を書き出す…',
+    assignNodeIds: 'NodeId 一覧 CSV に合わせる…',
     help: 'NodeWeaver ヘルプ',
     openSample: 'サンプル NodeSet を開く',
+    clearRecent: 'メニューを消去',
   },
+  menuOpenRecent: '最近使ったファイルを開く',
   sampleOpened: (fileName) =>
     `サンプル ${fileName} を開きました。保存するときは保存先を選んでください`,
+  modelDesignOpened: (fileName, source, unresolved) =>
+    unresolved.length === 0
+      ? `${source} から ${fileName} を作りました。保存するときは保存先を選んでください`
+      : `${source} から ${fileName} を作りました。解決できなかった名前が ${unresolved.length} 件あります: ${unresolved.join(', ')}`,
   helpTitle: 'NodeWeaver ヘルプ',
   helpIntro:
     'NodeWeaver は OPC UA の情報モデル（NodeSet2.xml）を設計・編集するアプリです。まずはサンプル NodeSet を開いて試してみてください。',
@@ -963,7 +1209,7 @@ const ja: Messages = {
     {
       heading: 'はじめに',
       items: [
-        'ウインドウ上部のメニューと Mac のメニューバーには同じ操作があります。「ファイル」メニューの「NodeSet を開く…」で NodeSet2.xml を開くか、「新規作成…」で名前空間 URI を決めて空の NodeSet を作ります。',
+        'ウインドウ上部のメニューと Mac のメニューバーには同じ操作があります。「ファイル」メニューの「NodeSet を開く…」で NodeSet2.xml を開くか、「新規作成…」で名前空間 URI を決めて空の NodeSet を作ります。「最近使ったファイルを開く」に、最近開いた・保存したファイルが並びます。',
         'ヘルプメニューの「サンプル NodeSet を開く」で、小さなボイラープラントのモデルを開けます。保存するときは保存先を選びます。',
         '「保存」（⌘S）で変更を書き戻し、「別名で保存…」（⇧⌘S）で別のファイルに書き出します。',
       ],
@@ -981,7 +1227,9 @@ const ja: Messages = {
       heading: 'ノードの編集',
       items: [
         '「属性」タブで、DisplayName などの属性、Variable の DataType・ValueRank・Value、Method の引数、DataType の定義を編集します。',
-        '「子ノードを追加」で子を作ります。型を選ぶと、インスタンス宣言ごとその型のインスタンスを作ります。',
+        '型の下のインスタンス宣言では ModellingRule（Mandatory・Optional・Placeholder）を選べます。型では IsAbstract を、参照型ではさらに Symmetric と InverseName を編集します。',
+        'アナログ値（AnalogItemType など）では、EngineeringUnits を UNECE の単位から検索して選び、EURange・InstrumentRange を設定できます。',
+        '「子ノードを追加」で子を作ります。型を選ぶと、インスタンス宣言ごとその型のインスタンスを作ります。型が実装する Interface の Mandatory な子も作ります（型に Interface を実装させるには、型に HasInterface の参照を加えます）。',
         'ツリーの下のフォームで、型や Objects の下のオブジェクトなど最上位のノードを追加します。',
         '「参照を追加」で参照を加え、参照の一覧の「削除」で取り除きます。',
         '「NodeId の変更」でノードの NodeId を変えると、そのノードを指すものも書き換わります。「子孫ごと番号を振り直す」で、選んだノードと子孫に指定した NodeId から番号を振ります。',
@@ -999,11 +1247,14 @@ const ja: Messages = {
     {
       heading: '型とほかの NodeSet',
       items: [
-        '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。',
+        '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。「UA Cloud Library で探す…」では、OPC Foundation が公開している NodeSet を、UA Cloud Library の API キーを使って探し、参照用に読み込んだりノードを取り込んだりできます。「検証の設定…」では、実行する検証の項目と、問題をエラー・警告のどちらにするかを選べます。',
+        'ツリーの上の「型階層」タブで、NodeSet の型を上位の型の下に並べて表示します。型の詳細には、上位の型や Interface から継承した子ノードと、その継承元を表示します。',
         '「ファイル」メニューの「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
-        '「書き出し…」でノードの一覧を CSV・Markdown の表に書き出し、「CSV から追加…」で CSV の行からノードをまとめて作ります。',
+        '「書き出し…」でノードの一覧を CSV・Markdown の表に、選んだノードと依存するノードを新しい NodeSet2 XML に、その DataType を XML Schema・JSON Schema に、ノードを UA-ModelCompiler の ModelDesign XML に書き出し（Draft・Deprecated のノードは除くこともできます）、「CSV から追加…」で CSV の行からノードをまとめて作ります（ObjectType も、その Property・Variable・Method ごと作れます）。',
+        '「ModelDesign を開く…」で、UA-ModelCompiler の ModelDesign XML から新しい NodeSet を作ります。インスタンスには型の Mandatory な子を補い、解決できなかった名前はステータスバーに表示します。',
         '「比較…」で、開いている NodeSet と別のファイルの違いを一覧します。',
         '「モデル」メニューの「モデル情報…」で、名前空間 URI とモデル表を編集します。',
+        '「NodeId 一覧 CSV を書き出す…」は数値の NodeId を UA-ModelCompiler 形式の CSV（SymbolicName・番号・NodeClass）に書き出し、「NodeId 一覧 CSV に合わせる…」はその CSV に合わせて NodeId を変えます（以前のリリースの NodeId を引き継ぐときなど）。',
       ],
     },
     {

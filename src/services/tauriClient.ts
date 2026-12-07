@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, open, save } from '@tauri-apps/plugin-dialog';
 import type { ConfirmDialog, Language } from '../i18n/messages';
 import type {
+  CloudNodeSet,
   CsvRow,
   Edit,
   EditorView,
@@ -12,8 +13,15 @@ import type {
   NodeSetComparison,
   ParentLink,
   ReferenceGraph,
+  InheritedMember,
+  EuInformation,
+  NodeIdAssignment,
+  ReleaseStatus,
+  TypeTreeItem,
   RestoreReport,
   SampleNodeSet,
+  ImportedModelDesign,
+  ValidationOptions,
 } from '../types/nodeset';
 
 /** Frontend が処理するメニュー項目の操作（Rust 側 `menu::ACTIONS`） */
@@ -25,6 +33,7 @@ export const MENU_ACTIONS = [
   'importNodes',
   'exportNodes',
   'addFromCsv',
+  'openModelDesign',
   'compare',
   'undo',
   'redo',
@@ -35,8 +44,13 @@ export const MENU_ACTIONS = [
   'search',
   'modelInfo',
   'referenceNodeSets',
+  'cloudLibrary',
+  'validationOptions',
+  'exportNodeIds',
+  'assignNodeIds',
   'help',
   'openSample',
+  'clearRecent',
 ] as const;
 export type MenuAction = (typeof MENU_ACTIONS)[number];
 
@@ -125,23 +139,89 @@ export async function addCsvNodes(path: string): Promise<EditorView> {
   return invoke<EditorView>('add_csv_nodes', { path });
 }
 
+/** UA-ModelCompiler 形式の NodeId 一覧 CSV を `path` に書き出す */
+export async function exportNodeIdCsv(path: string): Promise<void> {
+  await invoke('export_node_id_csv_file', { path });
+}
+
+/** `path` の NodeId 一覧 CSV に合わせた NodeId の割り当てを調べる（NodeSet は変えない） */
+export async function previewNodeIdAssignment(path: string): Promise<NodeIdAssignment> {
+  return invoke<NodeIdAssignment>('preview_node_id_assignment', { path });
+}
+
+/** `path` の NodeId 一覧 CSV に合わせて NodeId を変える */
+export async function assignNodeIds(path: string): Promise<EditorView> {
+  return invoke<EditorView>('assign_node_ids', { path });
+}
+
 /** 開いている NodeSet と `path` の NodeSet2.xml のノードの違いを調べる */
 export async function compareNodeSet(path: string): Promise<NodeSetComparison> {
   return invoke<NodeSetComparison>('compare_nodeset', { path });
 }
 
-/** `nodeIds` のノードとその子孫（空ならすべて）の一覧を、表として `path` に書き出す */
+/**
+ * `nodeIds` のノードとその子孫（空ならすべて）の一覧を、`format` で `path` に書き出す。
+ * ReleaseStatus が `excluded` のノードと、それに依存するノードは書かない
+ */
 export async function exportNodesTable(
   nodeIds: string[],
   format: ExportFormat,
+  excluded: ReleaseStatus[],
   path: string,
 ): Promise<void> {
-  await invoke('export_nodes_table', { nodeIds, format, path });
+  await invoke('export_nodes_table', { nodeIds, format, excluded, path });
 }
 
 /** 指定ノードを中心とした参照関係グラフを取得する */
 export async function getReferenceGraph(nodeId: string): Promise<ReferenceGraph> {
   return invoke<ReferenceGraph>('get_reference_graph', { nodeId });
+}
+
+/** 型が上位の型・Interface から継承した子ノード */
+export async function getInheritedMembers(nodeId: string): Promise<InheritedMember[]> {
+  return invoke<InheritedMember[]>('get_inherited_members', { nodeId });
+}
+
+/** NodeSet の型と、その上位の型の継承関係 */
+export async function getTypeHierarchy(): Promise<TypeTreeItem[]> {
+  return invoke<TypeTreeItem[]>('get_type_hierarchy');
+}
+
+/** UA Cloud Library の API キーを設定してあるか */
+export async function hasCloudApiKey(): Promise<boolean> {
+  return invoke<boolean>('has_cloud_api_key');
+}
+
+/** UA Cloud Library の API キーをキーチェーンに覚える（空なら忘れる） */
+export async function setCloudApiKey(key: string): Promise<void> {
+  await invoke('set_cloud_api_key', { key });
+}
+
+/** UA Cloud Library で `query` の語を含む NodeSet を探す（`offset` 件目から） */
+export async function searchCloudLibrary(query: string, offset: number): Promise<CloudNodeSet[]> {
+  return invoke<CloudNodeSet[]>('search_cloud_library', { query, offset });
+}
+
+/** UA Cloud Library から NodeSet をダウンロードし、置いたファイルのパスを返す */
+export async function downloadCloudNodeSet(identifier: number): Promise<string> {
+  return invoke<string>('download_cloud_nodeset', { identifier });
+}
+
+/** 検証の設定 */
+export async function getValidationOptions(): Promise<ValidationOptions> {
+  return invoke<ValidationOptions>('get_validation_options');
+}
+
+/** 検証の設定を変えて覚える。開いている NodeSet があれば、検証し直した状態を返す */
+export async function setValidationOptions(
+  options: ValidationOptions,
+): Promise<EditorView | null> {
+  return invoke<EditorView | null>('set_validation_options', { options });
+}
+
+/** EngineeringUnits に選べる単位（UNECE） */
+export async function getUnits(): Promise<EuInformation[]> {
+  return invoke<EuInformation[]>('get_units');
 }
 
 /** ファイル選択ダイアログを開き、選択された NodeSet2.xml のパスを返す（キャンセル時は null） */
@@ -168,6 +248,10 @@ export async function pickSavePath(defaultPath?: string): Promise<string | null>
 const EXPORT_FILTERS: Record<ExportFormat, { name: string; extensions: string[] }> = {
   csv: { name: 'CSV', extensions: ['csv'] },
   markdown: { name: 'Markdown', extensions: ['md'] },
+  nodeSet: { name: 'NodeSet2 XML', extensions: ['xml'] },
+  xmlSchema: { name: 'XML Schema', extensions: ['xsd'] },
+  jsonSchema: { name: 'JSON Schema', extensions: ['json'] },
+  modelDesign: { name: 'ModelDesign XML', extensions: ['xml'] },
 };
 
 /** 書き出し先選択ダイアログを開き、選ばれたパスを返す（キャンセル時は null） */
@@ -205,6 +289,20 @@ export async function openSampleNodeSet(): Promise<SampleNodeSet> {
   return invoke<SampleNodeSet>('open_sample_nodeset');
 }
 
+/** UA-ModelCompiler の ModelDesign XML の選択ダイアログを開き、選ばれたパスを返す（キャンセル時は null） */
+export async function pickModelDesignFile(): Promise<string | null> {
+  return open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: 'ModelDesign XML', extensions: ['xml'] }],
+  });
+}
+
+/** ModelDesign XML から NodeSet を作り、保存先の無い新しいドキュメントとして開く */
+export async function openModelDesign(path: string): Promise<ImportedModelDesign> {
+  return invoke<ImportedModelDesign>('open_model_design', { path });
+}
+
 /** ヘルプなど、Frontend が処理するメニュー項目が選ばれるのを監視する。戻り値は監視を解除する関数 */
 export async function onMenuAction(handler: (action: MenuAction) => void): Promise<() => void> {
   return listen<string>('menu-action', ({ payload }) => {
@@ -212,6 +310,21 @@ export async function onMenuAction(handler: (action: MenuAction) => void): Promi
       handler(payload as MenuAction);
     }
   });
+}
+
+/** 最近使ったファイル（新しい順）。macOS のメニューの「最近使ったファイルを開く」もこの一覧にする */
+export async function getRecentFiles(): Promise<string[]> {
+  return invoke<string[]>('get_recent_files');
+}
+
+/** 最近使ったファイルを忘れる */
+export async function clearRecentFiles(): Promise<void> {
+  await invoke('clear_recent_files');
+}
+
+/** macOS のメニューの「最近使ったファイルを開く」で選ばれたファイルを受け取る */
+export async function onOpenRecent(handler: (path: string) => void): Promise<() => void> {
+  return listen<string>('menu-open-recent', ({ payload }) => handler(payload));
 }
 
 /** メニューバーの項目のうち、今使えるものを知らせる */
