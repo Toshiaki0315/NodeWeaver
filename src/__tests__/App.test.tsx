@@ -204,6 +204,34 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'Redo' })).toBeDisabled();
   });
 
+  describe('status bar', () => {
+    it('shows the status and the path of the open file below the workspace', async () => {
+      renderInEnglish(<App />);
+      const statusBar = screen.getByRole('contentinfo');
+      expect(within(statusBar).getByTestId('status-text')).toHaveTextContent('Ready');
+      expect(within(screen.getByRole('banner')).queryByTestId('status-text')).toBeNull();
+
+      await openFile();
+      expect(within(statusBar).getByTestId('status-text')).toHaveTextContent(
+        'Loaded 4 nodes from model.xml',
+      );
+      expect(within(statusBar).getByTestId('file-path')).toHaveTextContent('/models/model.xml');
+    });
+
+    it('says that a new NodeSet has not been saved yet', async () => {
+      renderInJapanese(<App />);
+      createMock.mockResolvedValueOnce(emptyView);
+      fireEvent.click(screen.getByRole('button', { name: '新規作成…' }));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.change(within(dialog).getByLabelText('名前空間 URI'), {
+        target: { value: 'urn:example:boiler' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: '作成' }));
+      const statusBar = screen.getByRole('contentinfo');
+      expect(await within(statusBar).findByTestId('file-path')).toHaveTextContent('未保存');
+    });
+  });
+
   it('opens the picked file and shows its node tree', async () => {
     renderInEnglish(<App />);
     await openFile();

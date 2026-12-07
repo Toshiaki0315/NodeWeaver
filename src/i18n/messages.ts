@@ -312,6 +312,7 @@ const en = {
   exportFormat: 'Format',
   exportButton: 'Export…',
   exported: (fileName: string) => `Exported to ${fileName}`,
+  notSavedYet: 'Not saved yet',
   importNodes: 'Import nodes…',
   importNodesTitle: 'Import nodes',
   importNodesHelp:
@@ -635,6 +636,7 @@ const ja: Messages = {
   exportFormat: '形式',
   exportButton: '書き出す…',
   exported: (fileName) => `${fileName} に書き出しました`,
+  notSavedYet: '未保存',
   importNodes: '取り込み…',
   importNodesTitle: 'ノードの取り込み',
   importNodesHelp:
