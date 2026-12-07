@@ -15,6 +15,8 @@ function renderActions(node: UANode = temperature) {
     onDelete: vi.fn(),
     onDuplicate: vi.fn(),
     onMove: vi.fn(),
+    onChangeNodeId: vi.fn(),
+    onRenumber: vi.fn(),
   };
   renderInEnglish(
     <NodeActions node={node} parentCandidates={sampleOverview.nodes} {...handlers} />,
@@ -27,6 +29,23 @@ function change(label: string, value: string) {
 }
 
 describe('NodeActions', () => {
+  it('changes the NodeId and renumbers the node with its children', () => {
+    const { onChangeNodeId, onRenumber } = renderActions();
+    const change = screen.getByRole('form', { name: 'Change NodeId' });
+    fireEvent.change(within(change).getByLabelText('New NodeId'), {
+      target: { value: 'ns=1;i=900' },
+    });
+    fireEvent.click(within(change).getByRole('button', { name: 'Change' }));
+    expect(onChangeNodeId).toHaveBeenCalledWith('ns=1;i=900');
+
+    const renumber = screen.getByRole('form', { name: 'Renumber with children' });
+    fireEvent.change(within(renumber).getByLabelText('First NodeId'), {
+      target: { value: 'ns=1;i=5000' },
+    });
+    fireEvent.click(within(renumber).getByRole('button', { name: 'Renumber' }));
+    expect(onRenumber).toHaveBeenCalledWith('ns=1;i=5000');
+  });
+
   it('prefills the edit form with the current attributes', () => {
     renderActions();
     expect(screen.getByLabelText('BrowseName')).toHaveValue('1:Temperature');
@@ -137,6 +156,8 @@ describe('NodeActions', () => {
         onDelete={vi.fn()}
         onDuplicate={vi.fn()}
         onMove={vi.fn()}
+        onChangeNodeId={vi.fn()}
+        onRenumber={vi.fn()}
       />,
     );
     expect(screen.getByRole('form', { name: '属性の編集' })).toBeInTheDocument();
@@ -158,6 +179,8 @@ describe('NodeActions', () => {
       onDelete: vi.fn(),
       onDuplicate: vi.fn(),
       onMove: vi.fn(),
+      onChangeNodeId: vi.fn(),
+      onRenumber: vi.fn(),
     };
     renderInEnglish(<NodeActions node={sampleOverview.nodes[0]} types={types} {...handlers} />);
     const select = screen.getByLabelText('TypeDefinition');

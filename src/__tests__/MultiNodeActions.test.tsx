@@ -9,7 +9,12 @@ import type { UANode } from '../types/nodeset';
 const [sampleDevice, temperature, unit, reset] = sampleOverview.nodes;
 
 function renderActions(nodes: UANode[] = [temperature, reset]) {
-  const handlers = { onDelete: vi.fn(), onDuplicate: vi.fn(), onMove: vi.fn() };
+  const handlers = {
+    onDelete: vi.fn(),
+    onDuplicate: vi.fn(),
+    onMove: vi.fn(),
+    onRenumber: vi.fn(),
+  };
   renderInEnglish(
     <MultiNodeActions nodes={nodes} parentCandidates={sampleOverview.nodes} {...handlers} />,
   );
@@ -27,6 +32,16 @@ describe('MultiNodeActions', () => {
         .map((item) => item.textContent),
     ).toEqual(['VariableTemperature', 'MethodReset']);
     expect(screen.getByText(/Shift-click/)).toBeInTheDocument();
+  });
+
+  it('renumbers the selected nodes with their children', () => {
+    const { onRenumber } = renderActions();
+    const form = screen.getByRole('form', { name: 'Renumber 2 nodes with children' });
+    fireEvent.change(within(form).getByLabelText('First NodeId'), {
+      target: { value: 'ns=1;i=7000' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Renumber' }));
+    expect(onRenumber).toHaveBeenCalledWith('ns=1;i=7000');
   });
 
   it('duplicates and deletes the selected nodes', () => {
@@ -58,7 +73,9 @@ describe('MultiNodeActions', () => {
 
   it('offers moving only when every selected node can be moved', () => {
     renderActions([temperature, types[0]]);
-    expect(screen.queryByRole('form')).toBeNull();
+    expect(screen.queryByRole('form', { name: 'Move 2 nodes to another parent' })).toBeNull();
+    // 番号の振り直しは型も含めてできる
+    expect(screen.getByRole('form', { name: 'Renumber 2 nodes with children' })).toBeInTheDocument();
     expect(
       screen.getByText('Only Objects, Variables and Methods can be moved together'),
     ).toBeInTheDocument();
@@ -73,6 +90,7 @@ describe('MultiNodeActions', () => {
         onDelete={vi.fn()}
         onDuplicate={vi.fn()}
         onMove={vi.fn()}
+        onRenumber={vi.fn()}
       />,
     );
     expect(screen.getByRole('heading', { name: '3 件のノードを選択中' })).toBeInTheDocument();

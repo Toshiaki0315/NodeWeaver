@@ -43,7 +43,10 @@ export type CommandError = { message: string } & (
         | 'targetNotFound'
         | 'cannotMove'
         | 'moveIntoOwnSubtree'
-        | 'cannotPasteInto';
+        | 'cannotPasteInto'
+        | 'nodeIdOutsideModel'
+        | 'notNumericNodeId'
+        | 'noFreeNumbers';
       nodeId: string;
     }
   | { code: 'menuFailed' | 'malformedXml'; detail: string }

@@ -227,6 +227,9 @@ fn edit_details(err: &EditError) -> Details {
         EditError::InvalidPublicationDate(value) => {
             ("invalidPublicationDate", vec![("value", value.clone())])
         }
+        EditError::NodeIdOutsideModel(id) => ("nodeIdOutsideModel", node(id)),
+        EditError::NotNumericNodeId(id) => ("notNumericNodeId", node(id)),
+        EditError::NoFreeNumbers(id) => ("noFreeNumbers", node(id)),
     }
 }
 
@@ -608,6 +611,21 @@ mod tests {
                 EditError::InvalidPublicationDate("soon".into()).into(),
                 "invalidPublicationDate",
                 json!({ "value": "soon" }),
+            ),
+            (
+                EditError::NodeIdOutsideModel(node()).into(),
+                "nodeIdOutsideModel",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NotNumericNodeId(node()).into(),
+                "notNumericNodeId",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NoFreeNumbers(node()).into(),
+                "noFreeNumbers",
+                json!({ "nodeId": "ns=1;i=7" }),
             ),
             (
                 NewNodeSetError::EmptyNamespaceUri.into(),

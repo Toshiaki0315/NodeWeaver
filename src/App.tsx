@@ -689,6 +689,13 @@ export function App() {
       }),
     );
 
+  const handleChangeNodeId = (node: UANode, newNodeId: string) =>
+    runEdit(() => applyEdit({ type: 'changeNodeId', nodeId: node.nodeId, newNodeId }));
+
+  /** 番号が変わるので、選択は最初のノード（編集で注目するノード）だけにする */
+  const handleRenumber = (selection: UANode[], first: string) =>
+    runEdit(() => applyEdit({ type: 'renumberNodes', nodeIds: nodeIds(selection), first }));
+
   const handleDuplicateNodes = (selection: UANode[]) =>
     runEdit(() => applyEdit({ type: 'duplicateNodes', nodeIds: nodeIds(selection) }), true);
 
@@ -922,6 +929,7 @@ export function App() {
                 parentCandidates={nodes}
                 onDuplicate={() => handleDuplicateNodes(multiSelection)}
                 onMove={(parent) => handleMoveNodes(multiSelection, parent)}
+                onRenumber={(first) => handleRenumber(multiSelection, first)}
                 onDelete={() => handleDeleteNodes(multiSelection)}
               />
             ) : selectedNode ? (
@@ -1000,6 +1008,8 @@ export function App() {
                       parentCandidates={nodes}
                       onDuplicate={() => handleDuplicate(selectedNode)}
                       onMove={(parent) => handleMove(selectedNode, parent)}
+                      onChangeNodeId={(newNodeId) => handleChangeNodeId(selectedNode, newNodeId)}
+                      onRenumber={(first) => handleRenumber([selectedNode], first)}
                     />
                   </div>
                 ) : (

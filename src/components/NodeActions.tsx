@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react';
 import type { LocalizedText, NodeClass, UANode } from '../types/nodeset';
 import { hasQualifiedName, namespacePrefix } from './format';
 import { MOVABLE_CLASSES, MoveNodeForm, type NewParent } from './MoveNodeForm';
+import { ChangeNodeIdForm, RenumberForm } from './NodeIdForms';
 import { TypeDefinitionSelect } from './TypeDefinitionSelect';
 import { useI18n } from '../i18n/I18nProvider';
 
@@ -32,6 +33,9 @@ interface NodeActionsProps {
   onDelete: () => void;
   onDuplicate: () => void;
   onMove: (parent: NewParent) => void;
+  onChangeNodeId: (newNodeId: string) => void;
+  /** ノードを子孫ごと、`first` から順に番号を振り直す */
+  onRenumber: (first: string) => void;
 }
 
 const NODE_CLASSES: NodeClass[] = [
@@ -62,6 +66,8 @@ export function NodeActions({
   onDelete,
   onDuplicate,
   onMove,
+  onChangeNodeId,
+  onRenumber,
 }: NodeActionsProps) {
   const id = useId();
   const { t } = useI18n();
@@ -187,6 +193,9 @@ export function NodeActions({
           {t.addChild}
         </button>
       </form>
+
+      <ChangeNodeIdForm nodeId={node.nodeId} onChange={onChangeNodeId} />
+      <RenumberForm count={1} onRenumber={onRenumber} />
 
       {MOVABLE_CLASSES.includes(node.nodeClass) && (
         <MoveNodeForm
