@@ -15,7 +15,7 @@ interface ExportDialogProps {
   onClose: () => void;
 }
 
-/** ノードの一覧を CSV・Markdown の表として書き出すダイアログ */
+/** ノードの一覧を CSV・Markdown の表として、または NodeSet2.xml として書き出すダイアログ */
 export function ExportDialog({ selectedCount, error, onExport, onClose }: ExportDialogProps) {
   const id = useId();
   const { t } = useI18n();
@@ -40,6 +40,7 @@ export function ExportDialog({ selectedCount, error, onExport, onClose }: Export
   const formats: { value: ExportFormat; label: string }[] = [
     { value: 'csv', label: 'CSV' },
     { value: 'markdown', label: 'Markdown' },
+    { value: 'nodeSet', label: 'NodeSet2 XML' },
   ];
 
   return (

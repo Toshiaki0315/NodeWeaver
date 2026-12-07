@@ -95,7 +95,7 @@ pub fn analog_view(set: &NodeSet, node: &UANode) -> Option<AnalogView> {
 }
 
 /// NodeSet に `id` の Alias があればその名前、無ければ NodeId の表記
-fn alias_or_node_id(set: &NodeSet, id: u32) -> String {
+pub(super) fn alias_or_node_id(set: &NodeSet, id: u32) -> String {
     let node_id = ns0(id);
     set.aliases
         .iter()

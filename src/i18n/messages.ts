@@ -369,7 +369,8 @@ const en = {
   referencesNotRestored: (reasons: string) =>
     `Could not reload these reference NodeSets, so they will no longer be loaded: ${reasons}`,
   exportNodesTitle: 'Export nodes',
-  exportNodesHelp: 'Write the nodes as a table to open in a spreadsheet or paste into a document.',
+  exportNodesHelp:
+    'Write the nodes as a table to open in a spreadsheet or paste into a document. NodeSet2 XML also writes the nodes they depend on (types, supertypes, DataTypes and ReferenceTypes), so the file can be opened on its own.',
   exportScope: 'Nodes',
   exportSelected: (count: number) => `Selected nodes and their descendants (${count})`,
   exportAll: 'All nodes',
@@ -522,7 +523,7 @@ const en = {
         '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app.',
         'The “Type hierarchy” tab above the tree shows the types of the NodeSet under their supertypes. The details of a type list the members it inherits from its supertypes and Interfaces, and which type each comes from.',
         'In the File menu, “Import nodes…” copies nodes with their children from another NodeSet.',
-        '“Export…” writes a table of the nodes as CSV or Markdown, and “Add from CSV…” creates nodes from the rows of a CSV file.',
+        '“Export…” writes a table of the nodes as CSV or Markdown, or the chosen nodes with the nodes they depend on as a new NodeSet2 XML, and “Add from CSV…” creates nodes from the rows of a CSV file.',
         '“Compare…” lists the differences between the open NodeSet and another file.',
         '“Model info…” in the Model menu edits the namespace URIs and the model table.',
       ],
@@ -917,7 +918,7 @@ const ja: Messages = {
     `次の参照用 NodeSet を読み込み直せなかったため、今後は読み込みません: ${reasons}`,
   exportNodesTitle: 'ノードの書き出し',
   exportNodesHelp:
-    'ノードの一覧を表として書き出します。表計算ソフトで開いたり、文書に貼り付けたりできます。',
+    'ノードの一覧を表として書き出します。表計算ソフトで開いたり、文書に貼り付けたりできます。NodeSet2 XML では、ノードが依存するノード（型・上位の型・DataType・参照型）も書き出すので、そのファイルだけで開けます。',
   exportScope: '書き出すノード',
   exportSelected: (count) => `選んだノードとその子孫（${count} 件）`,
   exportAll: 'すべてのノード',
@@ -1065,7 +1066,7 @@ const ja: Messages = {
         '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。',
         'ツリーの上の「型階層」タブで、NodeSet の型を上位の型の下に並べて表示します。型の詳細には、上位の型や Interface から継承した子ノードと、その継承元を表示します。',
         '「ファイル」メニューの「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
-        '「書き出し…」でノードの一覧を CSV・Markdown の表に書き出し、「CSV から追加…」で CSV の行からノードをまとめて作ります。',
+        '「書き出し…」でノードの一覧を CSV・Markdown の表に、または選んだノードと依存するノードを新しい NodeSet2 XML に書き出し、「CSV から追加…」で CSV の行からノードをまとめて作ります。',
         '「比較…」で、開いている NodeSet と別のファイルの違いを一覧します。',
         '「モデル」メニューの「モデル情報…」で、名前空間 URI とモデル表を編集します。',
       ],

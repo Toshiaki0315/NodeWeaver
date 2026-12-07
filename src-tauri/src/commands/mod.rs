@@ -1323,6 +1323,16 @@ mod tests {
         let markdown = std::fs::read_to_string(&path).unwrap();
         assert_eq!(markdown.lines().count(), 3, "header, rule and one node");
 
+        state
+            .export_nodes(
+                vec![NodeId::numeric(1, 1002)],
+                ExportFormat::NodeSet,
+                path_text.clone(),
+            )
+            .unwrap();
+        let subset = crate::xml::read_nodeset(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(subset.find_node(&NodeId::numeric(1, 1002)).is_some());
+
         assert!(matches!(
             state.export_nodes(vec![NodeId::numeric(1, 9)], ExportFormat::Csv, path_text),
             Err(CommandError::NodeNotFound(_))
