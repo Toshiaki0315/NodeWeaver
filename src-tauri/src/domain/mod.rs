@@ -14,6 +14,7 @@ pub mod hierarchy;
 pub mod import;
 pub mod instantiate;
 pub mod method_arguments;
+pub mod model_compiler;
 pub mod model_info;
 pub mod new_nodeset;
 pub mod node;
@@ -45,6 +46,9 @@ pub use export::{export_nodes, ExportFormat};
 pub use graph::{reference_graph, reference_type_name, GraphEdge, GraphNode, ReferenceGraph};
 pub use hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
 pub use method_arguments::{method_arguments, ArgumentDirection, MethodArguments};
+pub use model_compiler::{
+    export_node_id_csv, plan_node_id_assignment, AssignedNodeId, NodeIdAssignment, NodeIdConflict,
+};
 pub use new_nodeset::{new_nodeset, NewNodeSetError, OPC_UA_NAMESPACE_URI};
 pub use node::{
     LocalizedText, NodeBase, NodeClass, QualifiedName, Reference, ReleaseStatus, RolePermission,

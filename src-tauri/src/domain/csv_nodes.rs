@@ -514,7 +514,7 @@ fn browse_name(text: &str, default_namespace: u16) -> Option<QualifiedName> {
 }
 
 /// NodeSet 自身の名前空間の番号（名前空間が無ければ 0）
-fn own_namespace(set: &NodeSet) -> u16 {
+pub(super) fn own_namespace(set: &NodeSet) -> u16 {
     if set.namespace_uris.is_empty() {
         return 0;
     }

@@ -45,6 +45,9 @@ import {
   setCloudApiKey,
   searchCloudLibrary,
   downloadCloudNodeSet,
+  exportNodeIdCsv,
+  previewNodeIdAssignment,
+  assignNodeIds,
 } from '../services/tauriClient';
 import { messages } from '../i18n/messages';
 import { sampleGraph, sampleOverview, sampleView } from './fixtures';
@@ -94,6 +97,9 @@ vi.mock('../services/tauriClient', async (importOriginal) => ({
   setCloudApiKey: vi.fn(),
   searchCloudLibrary: vi.fn(),
   downloadCloudNodeSet: vi.fn(),
+  exportNodeIdCsv: vi.fn(),
+  previewNodeIdAssignment: vi.fn(),
+  assignNodeIds: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -155,6 +161,9 @@ const hasCloudKeyMock = vi.mocked(hasCloudApiKey);
 const setCloudKeyMock = vi.mocked(setCloudApiKey);
 const searchCloudMock = vi.mocked(searchCloudLibrary);
 const downloadCloudMock = vi.mocked(downloadCloudNodeSet);
+const exportNodeIdsMock = vi.mocked(exportNodeIdCsv);
+const previewNodeIdsMock = vi.mocked(previewNodeIdAssignment);
+const assignNodeIdsMock = vi.mocked(assignNodeIds);
 const unlistenMenu = vi.fn();
 const unlistenClose = vi.fn();
 
@@ -275,6 +284,8 @@ const MENU_OF: Record<string, string> = {
   'Reference NodeSets…': 'Model',
   'Validation settings…': 'Model',
   'Search UA Cloud Library…': 'Model',
+  'Export NodeId CSV…': 'Model',
+  'Assign NodeIds from CSV…': 'Model',
   'NodeWeaver Help': 'Help',
   'Open Sample NodeSet': 'Help',
   '新規作成…': 'ファイル',
@@ -1939,6 +1950,109 @@ describe('App', () => {
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
         'No row of the CSV file can be added',
       );
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  describe('ModelCompiler NodeId CSV', () => {
+    const plan = {
+      assigned: [{ symbolicName: 'SampleDevice_Unit', from: 'ns=1;i=1003', to: 'ns=1;i=7' }],
+      unmatched: [],
+      conflicts: [],
+      invalidLines: [],
+    };
+
+    it('exports the NodeIds next to the opened file', async () => {
+      renderInEnglish(<App />);
+      expect(menuItem('Export NodeId CSV…')).toBeDisabled();
+      await openFile();
+
+      // 選ぶのをやめたら何も書き出さない
+      pickExportMock.mockResolvedValueOnce(null);
+      fireEvent.click(menuItem('Export NodeId CSV…'));
+      await waitFor(() => expect(pickExportMock).toHaveBeenCalledTimes(1));
+      expect(exportNodeIdsMock).not.toHaveBeenCalled();
+
+      pickExportMock.mockResolvedValueOnce('/out/model.NodeIds.csv');
+      exportNodeIdsMock.mockResolvedValueOnce(undefined);
+      fireEvent.click(menuItem('Export NodeId CSV…'));
+      await waitFor(() =>
+        expect(screen.getByTestId('status-text')).toHaveTextContent(
+          'Exported to model.NodeIds.csv',
+        ),
+      );
+      expect(pickExportMock).toHaveBeenLastCalledWith('csv', '/models/model.NodeIds.csv');
+      expect(exportNodeIdsMock).toHaveBeenCalledWith('/out/model.NodeIds.csv');
+
+      pickExportMock.mockResolvedValueOnce('/out/model.NodeIds.csv');
+      exportNodeIdsMock.mockRejectedValueOnce(new Error('disk full'));
+      fireEvent.click(menuItem('Export NodeId CSV…'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('disk full');
+    });
+
+    it('names the CSV of a new NodeSet NodeIds.csv', async () => {
+      renderInEnglish(<App />);
+      await createNew();
+      pickExportMock.mockResolvedValueOnce(null);
+      fireEvent.click(menuItem('Export NodeId CSV…'));
+      await waitFor(() => expect(pickExportMock).toHaveBeenCalledWith('csv', 'NodeIds.csv'));
+    });
+
+    it('previews the CSV and changes the NodeIds', async () => {
+      renderInEnglish(<App />);
+      expect(menuItem('Assign NodeIds from CSV…')).toBeDisabled();
+      await openFile();
+
+      pickCsvMock.mockResolvedValueOnce(null);
+      fireEvent.click(menuItem('Assign NodeIds from CSV…'));
+      await waitFor(() => expect(pickCsvMock).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      pickCsvMock.mockResolvedValueOnce('/in/ids.csv');
+      previewNodeIdsMock.mockResolvedValueOnce(plan);
+      fireEvent.click(menuItem('Assign NodeIds from CSV…'));
+      const dialog = await screen.findByRole('dialog', { name: 'Assign NodeIds from CSV' });
+      expect(previewNodeIdsMock).toHaveBeenCalledWith('/in/ids.csv');
+      expect(dialog).toHaveTextContent('ids.csv');
+
+      assignNodeIdsMock.mockRejectedValueOnce({
+        code: 'noNodeIdsToAssign',
+        message: 'No node of the CSV file needs a new NodeId',
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Change 1 NodeId' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'No node of the CSV file needs a new NodeId',
+      );
+
+      assignNodeIdsMock.mockResolvedValueOnce(sampleView);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Change 1 NodeId' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(assignNodeIdsMock).toHaveBeenLastCalledWith('/in/ids.csv');
+      expect(screen.getByTestId('status-text')).toHaveTextContent(
+        'Changed 1 NodeId to match ids.csv',
+      );
+    });
+
+    it('shows why the CSV could not be chosen or read', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      pickCsvMock.mockRejectedValueOnce(new Error('dialog failed'));
+      fireEvent.click(menuItem('Assign NodeIds from CSV…'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('dialog failed');
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      pickCsvMock.mockResolvedValueOnce('/in/missing.csv');
+      previewNodeIdsMock.mockRejectedValueOnce(new Error('cannot read'));
+      fireEvent.click(menuItem('Assign NodeIds from CSV…'));
+      const dialog = await screen.findByRole('dialog', { name: 'Assign NodeIds from CSV' });
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('cannot read');
+
+      pickCsvMock.mockResolvedValueOnce('/in/ids.csv');
+      previewNodeIdsMock.mockResolvedValueOnce(plan);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Choose another file…' }));
+      expect(await within(dialog).findByRole('table')).toBeInTheDocument();
+      expect(within(dialog).queryByRole('alert')).toBeNull();
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('dialog')).toBeNull();
     });

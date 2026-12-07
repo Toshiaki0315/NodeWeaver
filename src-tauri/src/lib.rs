@@ -65,6 +65,9 @@ pub fn run() {
             commands::export_nodes_table,
             commands::preview_csv_nodes,
             commands::add_csv_nodes,
+            commands::export_node_id_csv_file,
+            commands::preview_node_id_assignment,
+            commands::assign_node_ids,
             commands::compare_nodeset
         ])
         .run(tauri::generate_context!())

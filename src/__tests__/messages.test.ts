@@ -45,6 +45,7 @@ describe('messages', () => {
       { code: 'nothingCopied', message: '' },
       { code: 'csvEmpty', message: '' },
       { code: 'noNodesToAdd', message: '' },
+      { code: 'noNodeIdsToAssign', message: '' },
       { code: 'csvMissingColumn', column: 'BrowseName', message: '' },
       { code: 'csvUnterminatedQuote', line: '4', message: '' },
       { code: 'notSavedYet', message: '' },

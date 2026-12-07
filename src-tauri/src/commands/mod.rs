@@ -8,11 +8,11 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::domain::{
-    build_tree, diff_nodesets, export_nodes, inherited_members, new_nodeset, plan_csv_nodes,
-    reference_graph, type_hierarchy, unece_units, CopiedNodes, CsvRow, Edit, EditError, EditorView,
-    EuInformation, ExportFormat, InheritedMember, NodeDiff, NodeId, NodeSet, NodeSetEditor,
-    ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, TreeItem, TypeTreeItem, UANode,
-    ValidationOptions,
+    build_tree, diff_nodesets, export_node_id_csv, export_nodes, inherited_members, new_nodeset,
+    plan_csv_nodes, plan_node_id_assignment, reference_graph, type_hierarchy, unece_units,
+    CopiedNodes, CsvRow, Edit, EditError, EditorView, EuInformation, ExportFormat, InheritedMember,
+    NodeDiff, NodeId, NodeIdAssignment, NodeSet, NodeSetEditor, ParentLink, ReferenceGraph,
+    ReferenceLibrary, ReferenceNodeSet, TreeItem, TypeTreeItem, UANode, ValidationOptions,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -393,6 +393,31 @@ impl AppState {
             let csv = read_file(&path)?;
             let focus = editor.add_csv_nodes(&csv)?;
             Ok(self.view(editor, focus))
+        })
+    }
+
+    /// UA-ModelCompiler 形式の NodeId 一覧 CSV を `path` に書き出す
+    pub fn export_node_id_csv(&self, path: String) -> Result<(), CommandError> {
+        self.with_editor(|editor| {
+            write_atomically(Path::new(&path), &export_node_id_csv(editor.set()))
+                .map_err(|source| CommandError::Write { path, source })
+        })
+    }
+
+    /// `path` の NodeId 一覧 CSV に合わせた NodeId の割り当て（NodeSet は変えない）
+    pub fn preview_node_id_assignment(
+        &self,
+        path: String,
+    ) -> Result<NodeIdAssignment, CommandError> {
+        self.with_editor(|editor| Ok(plan_node_id_assignment(editor.set(), &read_file(&path)?)))
+    }
+
+    /// `path` の NodeId 一覧 CSV に合わせて NodeId を変える
+    pub fn assign_node_ids(&self, path: String) -> Result<EditorView, CommandError> {
+        self.with_editor(|editor| {
+            let csv = read_file(&path)?;
+            editor.assign_node_ids(&csv)?;
+            Ok(self.view(editor, None))
         })
     }
 
@@ -813,6 +838,33 @@ pub fn preview_csv_nodes(
 #[tauri::command]
 pub fn add_csv_nodes(state: State<'_, AppState>, path: String) -> Result<EditorView, CommandError> {
     state.add_csv_nodes(path)
+}
+
+/// UA-ModelCompiler 形式の NodeId 一覧 CSV を書き出す
+#[tauri::command(async)]
+pub fn export_node_id_csv_file(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), CommandError> {
+    state.export_node_id_csv(path)
+}
+
+/// NodeId 一覧 CSV に合わせた NodeId の割り当て
+#[tauri::command(async)]
+pub fn preview_node_id_assignment(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<NodeIdAssignment, CommandError> {
+    state.preview_node_id_assignment(path)
+}
+
+/// NodeId 一覧 CSV に合わせて NodeId を変える
+#[tauri::command]
+pub fn assign_node_ids(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<EditorView, CommandError> {
+    state.assign_node_ids(path)
 }
 
 #[cfg(test)]
@@ -1446,6 +1498,60 @@ mod tests {
                 missing_dir.to_string_lossy().into_owned()
             ),
             Err(CommandError::Write { .. })
+        ));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn exports_and_assigns_model_compiler_node_ids() {
+        let dir = scratch_dir("node-ids");
+        let path = dir.join("Sample.NodeIds.csv");
+        let path_text = path.to_string_lossy().into_owned();
+        assert!(matches!(
+            AppState::default().export_node_id_csv(path_text.clone()),
+            Err(CommandError::NoDocument)
+        ));
+
+        let state = opened();
+        state.export_node_id_csv(path_text.clone()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "SampleDevice,1001,Object\r\nSampleDevice_Temperature,1002,Variable\r\n"
+        );
+        assert!(matches!(
+            state.export_node_id_csv(
+                dir.join("missing")
+                    .join("a.csv")
+                    .to_string_lossy()
+                    .into_owned()
+            ),
+            Err(CommandError::Write { .. })
+        ));
+
+        std::fs::write(
+            &path,
+            "SampleDevice_Temperature,7,Variable\nGone,8,Object\n",
+        )
+        .unwrap();
+        let plan = state.preview_node_id_assignment(path_text.clone()).unwrap();
+        assert_eq!(plan.assigned.len(), 1);
+        assert_eq!(plan.unmatched, ["Gone"]);
+
+        let view = state.assign_node_ids(path_text.clone()).unwrap();
+        assert_eq!(view.focus_node_id, None);
+        assert!(view
+            .overview
+            .nodes
+            .iter()
+            .any(|n| n.node_id() == &NodeId::numeric(1, 7)));
+        assert!(matches!(
+            state.assign_node_ids(path_text.clone()),
+            Err(CommandError::Edit(EditError::NoNodeIdsToAssign))
+        ));
+        assert!(matches!(
+            state
+                .preview_node_id_assignment(dir.join("missing.csv").to_string_lossy().into_owned()),
+            Err(CommandError::Io { .. })
         ));
         std::fs::remove_dir_all(&dir).unwrap();
     }

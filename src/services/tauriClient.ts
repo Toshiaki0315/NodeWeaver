@@ -15,6 +15,7 @@ import type {
   ReferenceGraph,
   InheritedMember,
   EuInformation,
+  NodeIdAssignment,
   TypeTreeItem,
   RestoreReport,
   SampleNodeSet,
@@ -42,6 +43,8 @@ export const MENU_ACTIONS = [
   'referenceNodeSets',
   'cloudLibrary',
   'validationOptions',
+  'exportNodeIds',
+  'assignNodeIds',
   'help',
   'openSample',
   'clearRecent',
@@ -131,6 +134,21 @@ export async function previewCsvNodes(path: string): Promise<CsvRow[]> {
 /** CSV の問題の無い行のノードを作る */
 export async function addCsvNodes(path: string): Promise<EditorView> {
   return invoke<EditorView>('add_csv_nodes', { path });
+}
+
+/** UA-ModelCompiler 形式の NodeId 一覧 CSV を `path` に書き出す */
+export async function exportNodeIdCsv(path: string): Promise<void> {
+  await invoke('export_node_id_csv_file', { path });
+}
+
+/** `path` の NodeId 一覧 CSV に合わせた NodeId の割り当てを調べる（NodeSet は変えない） */
+export async function previewNodeIdAssignment(path: string): Promise<NodeIdAssignment> {
+  return invoke<NodeIdAssignment>('preview_node_id_assignment', { path });
+}
+
+/** `path` の NodeId 一覧 CSV に合わせて NodeId を変える */
+export async function assignNodeIds(path: string): Promise<EditorView> {
+  return invoke<EditorView>('assign_node_ids', { path });
 }
 
 /** 開いている NodeSet と `path` の NodeSet2.xml のノードの違いを調べる */

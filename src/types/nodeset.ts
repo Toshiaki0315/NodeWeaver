@@ -509,6 +509,31 @@ export interface CsvRow {
   problems: CsvProblem[];
 }
 
+/** CSV に合わせて NodeId を変えるノード（Rust 側 `domain::AssignedNodeId`） */
+export interface AssignedNodeId {
+  symbolicName: string;
+  from: string;
+  to: string;
+}
+
+/** CSV の番号を、ほかのノードがすでに使っている（Rust 側 `domain::NodeIdConflict`） */
+export interface NodeIdConflict {
+  symbolicName: string;
+  /** 割り当てたい NodeId */
+  nodeId: string;
+}
+
+/** UA-ModelCompiler 形式の NodeId 一覧 CSV に合わせた NodeId の割り当て（Rust 側 `domain::NodeIdAssignment`） */
+export interface NodeIdAssignment {
+  /** NodeId を変えるノード */
+  assigned: AssignedNodeId[];
+  /** 同じ SymbolicName・NodeClass のノードが無い行の SymbolicName */
+  unmatched: string[];
+  conflicts: NodeIdConflict[];
+  /** 読めなかった行の番号（1 始まり） */
+  invalidLines: number[];
+}
+
 /** ノードの違いの種類（比べたファイルから見た、開いている NodeSet の変化。Rust 側 `domain::DiffKind`） */
 export type DiffKind = 'added' | 'removed' | 'changed';
 

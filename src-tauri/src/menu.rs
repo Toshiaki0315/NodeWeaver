@@ -311,6 +311,9 @@ pub const MODEL_ITEMS: &[Option<ActionItem>] = &[
     item("referenceNodeSets", None),
     item("cloudLibrary", None),
     item("validationOptions", None),
+    None,
+    item("exportNodeIds", None),
+    item("assignNodeIds", None),
 ];
 /// 「最近使ったファイルを開く」の、ファイルの一覧の後の項目
 pub const RECENT_ITEMS: &[Option<ActionItem>] = &[item("clearRecent", None)];
@@ -341,6 +344,8 @@ pub const ACTIONS: &[&str] = &[
     "referenceNodeSets",
     "cloudLibrary",
     "validationOptions",
+    "exportNodeIds",
+    "assignNodeIds",
     "help",
     "openSample",
     "clearRecent",
@@ -373,6 +378,8 @@ pub fn action_label(language: Language, app_name: &str, action: &str) -> String 
         "referenceNodeSets" => ("参照 NodeSet…", "Reference NodeSets…"),
         "cloudLibrary" => ("UA Cloud Library で探す…", "Search UA Cloud Library…"),
         "validationOptions" => ("検証の設定…", "Validation settings…"),
+        "exportNodeIds" => ("NodeId 一覧 CSV を書き出す…", "Export NodeId CSV…"),
+        "assignNodeIds" => ("NodeId 一覧 CSV に合わせる…", "Assign NodeIds from CSV…"),
         "help" => {
             return match language {
                 Language::Ja => format!("{app_name} ヘルプ"),
@@ -613,7 +620,10 @@ mod tests {
                 "modelInfo",
                 "referenceNodeSets",
                 "cloudLibrary",
-                "validationOptions"
+                "validationOptions",
+                "-",
+                "exportNodeIds",
+                "assignNodeIds"
             ]
         );
         // 「最近使ったファイルを開く」の、ファイルの一覧の後の項目
@@ -680,6 +690,10 @@ mod tests {
         assert_eq!(
             action_label(Language::Ja, "NodeWeaver", "validationOptions"),
             "検証の設定…"
+        );
+        assert_eq!(
+            action_label(Language::Ja, "NodeWeaver", "assignNodeIds"),
+            "NodeId 一覧 CSV に合わせる…"
         );
         let mut seen = std::collections::HashSet::new();
         for action in ACTIONS {

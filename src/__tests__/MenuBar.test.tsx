@@ -119,6 +119,9 @@ describe('MenuBar', () => {
       'Reference NodeSets…',
       'Search UA Cloud Library…',
       'Validation settings…',
+      '-',
+      'Export NodeId CSV…',
+      'Assign NodeIds from CSV…',
     ]);
     expect(itemsOf(open('Help'))).toEqual(['NodeWeaver Help⇧⌘/', 'Open Sample NodeSet']);
   });

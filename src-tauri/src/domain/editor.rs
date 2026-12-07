@@ -288,6 +288,8 @@ pub enum EditError {
     Csv(#[from] CsvError),
     #[error("No row of the CSV file can be added")]
     NoNodesToAdd,
+    #[error("No node of the CSV file needs a new NodeId")]
+    NoNodeIdsToAssign,
     #[error("Only Objects, Variables and Methods can be moved ({0})")]
     CannotMove(NodeId),
     #[error("{0} cannot be moved under itself or one of its children")]
@@ -437,6 +439,12 @@ impl NodeSetEditor {
                 None => Err(EditError::NoNodesToAdd),
             }
         })
+    }
+
+    /// UA-ModelCompiler 形式の NodeId 一覧 CSV に合わせて NodeId を変える。
+    /// 1 回の編集として元に戻せる。変えたノードの数を返す
+    pub fn assign_node_ids(&mut self, csv: &str) -> Result<usize, EditError> {
+        self.change(|set| super::model_compiler::assign_node_ids(set, csv))
     }
 
     /// NodeSet の写しを `edit` で変え、成功すれば元の内容を履歴に積んで差し替える
@@ -2246,6 +2254,22 @@ mod tests {
         );
         editor.undo().unwrap();
         assert_eq!(editor.set().nodes.len(), 2);
+    }
+
+    #[test]
+    fn assigns_node_ids_from_a_model_compiler_csv_and_can_undo_it() {
+        let mut editor = editor();
+        assert_eq!(
+            editor.assign_node_ids("SampleDevice_Temperature,5,Variable\n"),
+            Ok(1)
+        );
+        assert!(editor.set().find_node(&NodeId::numeric(1, 5)).is_some());
+        assert_eq!(
+            editor.assign_node_ids("SampleDevice_Temperature,5,Variable\n"),
+            Err(EditError::NoNodeIdsToAssign)
+        );
+        editor.undo().unwrap();
+        assert!(editor.set().find_node(&temperature()).is_some());
     }
 
     #[test]

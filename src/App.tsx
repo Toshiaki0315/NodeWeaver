@@ -12,6 +12,7 @@ import { ImportNodesDialog } from './components/ImportNodesDialog';
 import { ExportDialog, type ExportScope } from './components/ExportDialog';
 import { HelpDialog } from './components/HelpDialog';
 import { CsvNodesDialog } from './components/CsvNodesDialog';
+import { NodeIdAssignmentDialog } from './components/NodeIdAssignmentDialog';
 import { ComparisonPane } from './components/ComparisonPane';
 import {
   NodeActions,
@@ -33,6 +34,9 @@ import { ReferenceGraphView } from './components/ReferenceGraphView';
 import { nodeLabel } from './components/format';
 import {
   addCsvNodes,
+  assignNodeIds,
+  exportNodeIdCsv,
+  previewNodeIdAssignment,
   applyEdit,
   compareNodeSet,
   confirm,
@@ -84,6 +88,7 @@ import type {
   Argument,
   ArgumentDirection,
   CsvRow,
+  NodeIdAssignment,
   DataTypeField,
   EditorView,
   ExportFormat,
@@ -162,9 +167,16 @@ function baseName(path: string): string {
 function exportPathFor(path: string | null, format: ExportFormat): string {
   // NodeSet2.xml は開いているファイルを上書きしないよう、別の名前にする
   const extension = { csv: 'csv', markdown: 'md', nodeSet: 'subset.xml' }[format];
-  if (path === null) {
-    return `nodes.${extension}`;
-  }
+  return path === null ? `nodes.${extension}` : withExtension(path, extension);
+}
+
+/** 開いているファイルの隣に置く NodeId 一覧 CSV のパス（未保存なら NodeIds.csv） */
+function nodeIdCsvPathFor(path: string | null): string {
+  return path === null ? 'NodeIds.csv' : withExtension(path, 'NodeIds.csv');
+}
+
+/** `path` の拡張子を `extension` に替えたパス */
+function withExtension(path: string, extension: string): string {
   const name = baseName(path);
   const dot = name.lastIndexOf('.');
   const stem = dot > 0 ? name.slice(0, dot) : name;
@@ -271,6 +283,12 @@ export function App() {
   const [csvDialog, setCsvDialog] = useState<{
     path: string;
     rows: CsvRow[] | null;
+    error?: Localized;
+  } | null>(null);
+  /** NodeId 一覧 CSV に合わせるダイアログの状態（閉じていれば null） */
+  const [nodeIdDialog, setNodeIdDialog] = useState<{
+    path: string;
+    plan: NodeIdAssignment | null;
     error?: Localized;
   } | null>(null);
   /** ノードの書き出しダイアログの状態（閉じていれば null） */
@@ -641,6 +659,53 @@ export function App() {
     }
   };
 
+  /** 書き出し先を選んで、UA-ModelCompiler 形式の NodeId 一覧 CSV を書き出す */
+  const handleExportNodeIds = async () => {
+    try {
+      const path = await pickExportPath('csv', nodeIdCsvPathFor(file?.path ?? null));
+      if (path === null) {
+        return;
+      }
+      await exportNodeIdCsv(path);
+      const name = baseName(path);
+      setStatus((m) => m.exported(name));
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** NodeId 一覧 CSV を選び、変える NodeId を確かめるダイアログを開く（選ぶのをやめたら何もしない） */
+  const handleChooseNodeIdCsv = async () => {
+    let path: string | null = null;
+    try {
+      path = await pickCsvFile();
+      if (path === null) {
+        return;
+      }
+      setNodeIdDialog({ path, plan: await previewNodeIdAssignment(path) });
+    } catch (err) {
+      if (path === null) {
+        showError(err);
+      } else {
+        setNodeIdDialog({ path, plan: null, error: describeError(err) });
+      }
+    }
+  };
+
+  /** NodeId 一覧 CSV に合わせて NodeId を変える。失敗したらダイアログを開いたまま理由を表示する */
+  const handleAssignNodeIds = async (path: string, plan: NodeIdAssignment | null) => {
+    try {
+      const next = await assignNodeIds(path);
+      setNodeIdDialog(null);
+      showView(next);
+      const count = plan?.assigned.length ?? 0;
+      const name = baseName(path);
+      setStatus((m) => m.nodeIdsAssigned(count, name));
+    } catch (err) {
+      setNodeIdDialog({ path, plan, error: describeError(err) });
+    }
+  };
+
   /** 書き出し先を選んで、ノードの一覧を書き出す。失敗したらダイアログを開いたまま理由を表示する */
   const handleExport = async (scope: ExportScope, format: ExportFormat) => {
     try {
@@ -1008,6 +1073,8 @@ export function App() {
     referenceNodeSets: view ? () => setReferenceDialog({}) : null,
     cloudLibrary: view ? () => void handleOpenCloudLibrary() : null,
     validationOptions: () => void handleOpenValidationOptions(),
+    exportNodeIds: view ? () => void handleExportNodeIds() : null,
+    assignNodeIds: view ? () => void handleChooseNodeIdCsv() : null,
     help: () => setHelpOpen(true),
     openSample: () => void handleOpenSample(),
     clearRecent: recentFiles.length > 0 ? () => void handleClearRecent() : null,
@@ -1459,6 +1526,17 @@ export function App() {
           onPick={handleChooseCsv}
           onAdd={() => handleAddCsv(csvDialog.path, csvDialog.rows)}
           onClose={() => setCsvDialog(null)}
+        />
+      )}
+
+      {nodeIdDialog && view && (
+        <NodeIdAssignmentDialog
+          fileName={baseName(nodeIdDialog.path)}
+          plan={nodeIdDialog.plan}
+          error={nodeIdDialog.error?.(t)}
+          onPick={handleChooseNodeIdCsv}
+          onAssign={() => handleAssignNodeIds(nodeIdDialog.path, nodeIdDialog.plan)}
+          onClose={() => setNodeIdDialog(null)}
         />
       )}
 
