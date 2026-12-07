@@ -25,7 +25,7 @@ describe('ExportDialog', () => {
     ).toBeChecked();
     expect(within(dialog).getByRole('radio', { name: 'CSV' })).toBeChecked();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
-    expect(onExport).toHaveBeenCalledWith('selected', 'csv');
+    expect(onExport).toHaveBeenCalledWith('selected', 'csv', []);
   });
 
   it('exports every node when nothing is selected', () => {
@@ -36,7 +36,7 @@ describe('ExportDialog', () => {
     expect(within(dialog).getByRole('radio', { name: 'All nodes' })).toBeChecked();
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Markdown' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
-    expect(onExport).toHaveBeenCalledWith('all', 'markdown');
+    expect(onExport).toHaveBeenCalledWith('all', 'markdown', []);
   });
 
   it('exports the selected nodes with their dependencies as a NodeSet', () => {
@@ -44,7 +44,7 @@ describe('ExportDialog', () => {
     expect(within(dialog).getByText(/NodeSet2 XML also writes the nodes they depend on/)).toBeVisible();
     fireEvent.click(within(dialog).getByRole('radio', { name: 'NodeSet2 XML' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
-    expect(onExport).toHaveBeenCalledWith('selected', 'nodeSet');
+    expect(onExport).toHaveBeenCalledWith('selected', 'nodeSet', []);
   });
 
   it('can switch between the selected nodes and all nodes', () => {
@@ -57,8 +57,36 @@ describe('ExportDialog', () => {
     fireEvent.click(within(dialog).getByRole('radio', { name: 'CSV' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
     expect(onExport.mock.calls).toEqual([
-      ['all', 'csv'],
-      ['selected', 'csv'],
+      ['all', 'csv', []],
+      ['selected', 'csv', []],
+    ]);
+  });
+
+  it('leaves out Draft or Deprecated nodes', () => {
+    const onExport = vi.fn();
+    renderInEnglish(
+      <ExportDialog
+        selectedCount={0}
+        releaseCounts={{ Draft: 2, Deprecated: 1 }}
+        onExport={onExport}
+        onClose={vi.fn()}
+      />,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
+    const draft = within(dialog).getByRole('checkbox', { name: 'Include Draft nodes (2)' });
+    const deprecated = within(dialog).getByRole('checkbox', {
+      name: 'Include Deprecated nodes (1)',
+    });
+    expect(draft).toBeChecked();
+    expect(deprecated).toBeChecked();
+    fireEvent.click(deprecated);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+    fireEvent.click(draft);
+    fireEvent.click(deprecated);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+    expect(onExport.mock.calls).toEqual([
+      ['all', 'csv', ['Deprecated']],
+      ['all', 'csv', ['Draft']],
     ]);
   });
 
@@ -77,5 +105,6 @@ describe('ExportDialog', () => {
       within(dialog).getByRole('radio', { name: '選んだノードとその子孫（3 件）' }),
     ).toBeChecked();
     expect(within(dialog).getByRole('button', { name: '書き出す…' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('checkbox', { name: 'Draft のノードを含める（0 件）' })).toBeChecked();
   });
 });

@@ -17,6 +17,9 @@ export interface Reference {
   target: string;
 }
 
+/** ノードの公開状態（Rust 側 `domain::ReleaseStatus`） */
+export type ReleaseStatus = 'Released' | 'Draft' | 'Deprecated';
+
 interface NodeBase {
   nodeId: string;
   /** QualifiedName 文字列（例: "1:SampleDevice"） */
@@ -24,6 +27,8 @@ interface NodeBase {
   displayName: LocalizedText;
   description?: LocalizedText;
   references: Reference[];
+  /** 公開状態（Released なら無い） */
+  releaseStatus?: ReleaseStatus;
 }
 
 export type UANode = NodeBase &

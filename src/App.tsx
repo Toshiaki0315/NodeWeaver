@@ -89,6 +89,7 @@ import type {
   ArgumentDirection,
   CsvRow,
   NodeIdAssignment,
+  ReleaseStatus,
   DataTypeField,
   EditorView,
   ExportFormat,
@@ -168,6 +169,13 @@ function exportPathFor(path: string | null, format: ExportFormat): string {
   // NodeSet2.xml は開いているファイルを上書きしないよう、別の名前にする
   const extension = { csv: 'csv', markdown: 'md', nodeSet: 'subset.xml' }[format];
   return path === null ? `nodes.${extension}` : withExtension(path, extension);
+}
+
+/** ReleaseStatus が Draft・Deprecated のノードの数 */
+function releaseCountsOf(nodes: UANode[]): { Draft: number; Deprecated: number } {
+  const count = (status: ReleaseStatus) =>
+    nodes.filter((node) => node.releaseStatus === status).length;
+  return { Draft: count('Draft'), Deprecated: count('Deprecated') };
 }
 
 /** 開いているファイルの隣に置く NodeId 一覧 CSV のパス（未保存なら NodeIds.csv） */
@@ -707,13 +715,17 @@ export function App() {
   };
 
   /** 書き出し先を選んで、ノードの一覧を書き出す。失敗したらダイアログを開いたまま理由を表示する */
-  const handleExport = async (scope: ExportScope, format: ExportFormat) => {
+  const handleExport = async (
+    scope: ExportScope,
+    format: ExportFormat,
+    excluded: ReleaseStatus[],
+  ) => {
     try {
       const path = await pickExportPath(format, exportPathFor(file?.path ?? null, format));
       if (path === null) {
         return;
       }
-      await exportNodesTable(scope === 'selected' ? selectedNodeIds : [], format, path);
+      await exportNodesTable(scope === 'selected' ? selectedNodeIds : [], format, excluded, path);
       setExportDialog(null);
       const name = baseName(path);
       setStatus((m) => m.exported(name));
@@ -1547,6 +1559,7 @@ export function App() {
       {exportDialog && view && (
         <ExportDialog
           selectedCount={selectedNodeIds.length}
+          releaseCounts={releaseCountsOf(view.overview.nodes)}
           error={exportDialog.error?.(t)}
           onExport={handleExport}
           onClose={() => setExportDialog(null)}
