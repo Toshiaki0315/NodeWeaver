@@ -1,4 +1,4 @@
-//! ノードの一覧を CSV・Markdown の表に書き出す
+//! ノードの一覧を CSV・Markdown の表に、または選んだノードを部分的な NodeSet2.xml に書き出す
 
 use std::collections::HashSet;
 
@@ -6,6 +6,7 @@ use serde::Deserialize;
 
 use super::editor::same_reference_type;
 use super::hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
+use super::subset::subset_nodeset;
 use super::{NodeId, NodeSet, UANode};
 
 /// 書き出す表の形式
@@ -14,6 +15,8 @@ use super::{NodeId, NodeSet, UANode};
 pub enum ExportFormat {
     Csv,
     Markdown,
+    /// 選んだノードとその依存先だけの NodeSet2.xml
+    NodeSet,
 }
 
 const COLUMNS: [&str; 8] = [
@@ -28,7 +31,8 @@ const COLUMNS: [&str; 8] = [
 ];
 
 /// `node_ids` のノードとその子孫（空ならすべてのノード）を、ツリーの順に表にする。
-/// Parent はツリーの親（無ければ NodeSet の外の親）。NodeSet に無いノードを選んでいれば、その NodeId を返す
+/// Parent はツリーの親（無ければ NodeSet の外の親）。NodeSet2.xml では依存するノードも書く。
+/// NodeSet に無いノードを選んでいれば、その NodeId を返す
 pub fn export_nodes(
     set: &NodeSet,
     node_ids: &[NodeId],
@@ -37,18 +41,23 @@ pub fn export_nodes(
     if let Some(missing) = node_ids.iter().find(|id| set.find_node(id).is_none()) {
         return Err(missing.clone());
     }
+    Ok(match format {
+        ExportFormat::Csv => csv(table_rows(set, node_ids)),
+        ExportFormat::Markdown => markdown(table_rows(set, node_ids)),
+        ExportFormat::NodeSet if node_ids.is_empty() => crate::xml::write_nodeset(set),
+        ExportFormat::NodeSet => crate::xml::write_nodeset(&subset_nodeset(set, node_ids)),
+    })
+}
+
+/// 表に書く行を、ツリーの順に
+fn table_rows<'a>(set: &'a NodeSet, node_ids: &[NodeId]) -> impl Iterator<Item = [String; 8]> + 'a {
     let chosen: HashSet<&NodeId> = node_ids.iter().collect();
     let mut rows = Vec::new();
     for item in build_tree(set) {
         collect(set, &item, None, chosen.is_empty(), &chosen, &mut rows);
     }
-    let rows = rows
-        .into_iter()
-        .map(|(index, parent)| row(set, &set.nodes[index], parent.map(|p| &set.nodes[p])));
-    Ok(match format {
-        ExportFormat::Csv => csv(rows),
-        ExportFormat::Markdown => markdown(rows),
-    })
+    rows.into_iter()
+        .map(|(index, parent)| row(set, &set.nodes[index], parent.map(|p| &set.nodes[p])))
 }
 
 /// 書き出すノードの番号と、そのツリーの親の番号を、ツリーの順に集める
@@ -247,7 +256,33 @@ in degrees</Description>
     #[test]
     fn reads_the_format_from_its_name() {
         let formats: Vec<ExportFormat> =
-            serde_json::from_value(serde_json::json!(["csv", "markdown"])).unwrap();
-        assert_eq!(formats, [ExportFormat::Csv, ExportFormat::Markdown]);
+            serde_json::from_value(serde_json::json!(["csv", "markdown", "nodeSet"])).unwrap();
+        assert_eq!(
+            formats,
+            [
+                ExportFormat::Csv,
+                ExportFormat::Markdown,
+                ExportFormat::NodeSet
+            ]
+        );
+    }
+
+    #[test]
+    fn writes_the_chosen_nodes_with_their_dependencies_as_a_nodeset() {
+        let xml = export_nodes(&plant(), &ids(&["ns=1;i=2"]), ExportFormat::NodeSet).unwrap();
+        let subset = crate::xml::read_nodeset(&xml).unwrap();
+        let written: Vec<String> = subset
+            .nodes
+            .iter()
+            .map(|n| n.node_id().to_string())
+            .collect();
+        assert_eq!(written, ["ns=1;i=2", "ns=1;i=3", "ns=1;i=10"]);
+        assert_eq!(subset.namespace_uris, plant().namespace_uris);
+    }
+
+    #[test]
+    fn writes_every_node_as_a_nodeset() {
+        let xml = export_nodes(&plant(), &[], ExportFormat::NodeSet).unwrap();
+        assert_eq!(xml, crate::xml::write_nodeset(&plant()));
     }
 }

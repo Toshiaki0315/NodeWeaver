@@ -39,6 +39,14 @@ describe('ExportDialog', () => {
     expect(onExport).toHaveBeenCalledWith('all', 'markdown');
   });
 
+  it('exports the selected nodes with their dependencies as a NodeSet', () => {
+    const { dialog, onExport } = renderDialog(1);
+    expect(within(dialog).getByText(/NodeSet2 XML also writes the nodes they depend on/)).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'NodeSet2 XML' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+    expect(onExport).toHaveBeenCalledWith('selected', 'nodeSet');
+  });
+
   it('can switch between the selected nodes and all nodes', () => {
     const { dialog, onExport } = renderDialog(1);
     fireEvent.click(within(dialog).getByRole('radio', { name: 'All nodes' }));

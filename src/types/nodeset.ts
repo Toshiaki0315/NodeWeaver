@@ -494,7 +494,7 @@ export interface NodeSetComparison {
 }
 
 /** 書き出す表の形式（Rust 側 `domain::ExportFormat`） */
-export type ExportFormat = 'csv' | 'markdown';
+export type ExportFormat = 'csv' | 'markdown' | 'nodeSet';
 
 export interface RestoreReport {
   /** 読み込み直した NodeSet のファイル名 */

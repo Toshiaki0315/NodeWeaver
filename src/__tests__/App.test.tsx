@@ -1599,6 +1599,21 @@ describe('App', () => {
       expect(screen.getByTestId('status-text')).toHaveTextContent('Exported to temperature.md');
     });
 
+    it('exports the selected nodes as a NodeSet without overwriting the opened file', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      select('Temperature');
+      fireEvent.click(menuItem('Export…'));
+      const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'NodeSet2 XML' }));
+      pickExportMock.mockResolvedValueOnce('/out/temperature.xml');
+      exportMock.mockResolvedValueOnce(undefined);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+      await waitFor(() => expect(exportMock).toHaveBeenCalled());
+      expect(pickExportMock).toHaveBeenCalledWith('nodeSet', '/models/model.subset.xml');
+      expect(exportMock).toHaveBeenCalledWith(['ns=1;i=1002'], 'nodeSet', '/out/temperature.xml');
+    });
+
     it('exports every node of a new NodeSet and keeps the dialog open on failure', async () => {
       renderInEnglish(<App />);
       await createNew();

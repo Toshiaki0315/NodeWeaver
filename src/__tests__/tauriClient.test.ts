@@ -349,6 +349,12 @@ describe('tauriClient', () => {
       defaultPath: undefined,
       filters: [{ name: 'Markdown', extensions: ['md'] }],
     });
+    saveDialogMock.mockResolvedValueOnce(null);
+    await expect(pickExportPath('nodeSet', '/out/model.subset.xml')).resolves.toBeNull();
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: '/out/model.subset.xml',
+      filters: [{ name: 'NodeSet2 XML', extensions: ['xml'] }],
+    });
   });
 
   it('restoreReferenceNodeSets invokes restore_reference_nodesets', async () => {
