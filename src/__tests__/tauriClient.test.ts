@@ -125,6 +125,18 @@ describe('tauriClient', () => {
       defaultPath: '/tmp/model.xml',
       filters: [{ name: 'NodeSet2 XML', extensions: ['xml'] }],
     });
+    saveDialogMock.mockResolvedValueOnce(null);
+    await pickExportPath('xmlSchema', '/out/model.xsd');
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: '/out/model.xsd',
+      filters: [{ name: 'XML Schema', extensions: ['xsd'] }],
+    });
+    saveDialogMock.mockResolvedValueOnce(null);
+    await pickExportPath('jsonSchema', '/out/model.schema.json');
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: '/out/model.schema.json',
+      filters: [{ name: 'JSON Schema', extensions: ['json'] }],
+    });
   });
 
   it('confirm shows a warning dialog with the given text', async () => {

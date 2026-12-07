@@ -1,5 +1,7 @@
-//! ノードの一覧を CSV・Markdown の表に、または選んだノードを部分的な NodeSet2.xml に書き出す
+//! ノードの一覧を CSV・Markdown の表に、選んだノードを部分的な NodeSet2.xml に、
+//! または DataType の定義を XML Schema・JSON Schema に書き出す
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use serde::Deserialize;
@@ -7,6 +9,7 @@ use serde::Deserialize;
 use super::editor::same_reference_type;
 use super::hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
 use super::release_filter::without_release_status;
+use super::schema::{json_schema, xml_schema};
 use super::subset::subset_nodeset;
 use super::{NodeId, NodeSet, ReleaseStatus, UANode};
 
@@ -18,6 +21,10 @@ pub enum ExportFormat {
     Markdown,
     /// 選んだノードとその依存先だけの NodeSet2.xml
     NodeSet,
+    /// 選んだノードが使う DataType の XML Schema（OPC UA の XML エンコーディング）
+    XmlSchema,
+    /// 選んだノードが使う DataType の JSON Schema（OPC UA の JSON エンコーディング）
+    JsonSchema,
 }
 
 const COLUMNS: [&str; 8] = [
@@ -52,11 +59,20 @@ pub fn export_nodes(
         filtered = without_release_status(set, excluded);
         &filtered
     };
+    // 選んだノードとその依存先（空ならすべて）
+    let chosen = || {
+        if node_ids.is_empty() {
+            Cow::Borrowed(set)
+        } else {
+            Cow::Owned(subset_nodeset(set, node_ids))
+        }
+    };
     Ok(match format {
         ExportFormat::Csv => csv(table_rows(set, node_ids)),
         ExportFormat::Markdown => markdown(table_rows(set, node_ids)),
-        ExportFormat::NodeSet if node_ids.is_empty() => crate::xml::write_nodeset(set),
-        ExportFormat::NodeSet => crate::xml::write_nodeset(&subset_nodeset(set, node_ids)),
+        ExportFormat::NodeSet => crate::xml::write_nodeset(&chosen()),
+        ExportFormat::XmlSchema => xml_schema(&chosen()),
+        ExportFormat::JsonSchema => json_schema(&chosen()),
     })
 }
 
@@ -269,14 +285,22 @@ in degrees</Description>
 
     #[test]
     fn reads_the_format_from_its_name() {
-        let formats: Vec<ExportFormat> =
-            serde_json::from_value(serde_json::json!(["csv", "markdown", "nodeSet"])).unwrap();
+        let formats: Vec<ExportFormat> = serde_json::from_value(serde_json::json!([
+            "csv",
+            "markdown",
+            "nodeSet",
+            "xmlSchema",
+            "jsonSchema"
+        ]))
+        .unwrap();
         assert_eq!(
             formats,
             [
                 ExportFormat::Csv,
                 ExportFormat::Markdown,
-                ExportFormat::NodeSet
+                ExportFormat::NodeSet,
+                ExportFormat::XmlSchema,
+                ExportFormat::JsonSchema
             ]
         );
     }
@@ -328,6 +352,42 @@ in degrees</Description>
         )
         .unwrap();
         assert!(crate::xml::read_nodeset(&xml).unwrap().nodes.is_empty());
+    }
+
+    #[test]
+    fn writes_schemas_of_the_data_types_the_chosen_nodes_use() {
+        let xml = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:boiler</Uri></NamespaceUris>
+  <UADataType NodeId="ns=1;i=1" BrowseName="1:Mode">
+    <DisplayName>Mode</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=29</Reference></References>
+    <Definition Name="1:Mode"><Field Name="Off" Value="0"/></Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=2" BrowseName="1:Settings">
+    <DisplayName>Settings</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Settings"><Field Name="Mode" DataType="ns=1;i=1"/></Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=3" BrowseName="1:Other">
+    <DisplayName>Other</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=29</Reference></References>
+    <Definition Name="1:Other"><Field Name="A" Value="0"/></Definition>
+  </UADataType>
+</UANodeSet>"#;
+        let set = crate::xml::read_nodeset(xml).unwrap();
+        let xsd = export_nodes(&set, &[], ExportFormat::XmlSchema, &[]).unwrap();
+        assert_eq!(xsd, crate::domain::schema::xml_schema(&set));
+        // 選んだ DataType と、そのフィールドの DataType だけ
+        let json = export_nodes(&set, &ids(&["ns=1;i=2"]), ExportFormat::JsonSchema, &[]).unwrap();
+        let schema: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            schema["$defs"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .collect::<Vec<_>>(),
+            ["Mode", "Settings"]
+        );
     }
 
     #[test]

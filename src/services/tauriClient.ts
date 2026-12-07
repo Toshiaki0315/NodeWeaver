@@ -247,6 +247,8 @@ const EXPORT_FILTERS: Record<ExportFormat, { name: string; extensions: string[] 
   csv: { name: 'CSV', extensions: ['csv'] },
   markdown: { name: 'Markdown', extensions: ['md'] },
   nodeSet: { name: 'NodeSet2 XML', extensions: ['xml'] },
+  xmlSchema: { name: 'XML Schema', extensions: ['xsd'] },
+  jsonSchema: { name: 'JSON Schema', extensions: ['json'] },
 };
 
 /** 書き出し先選択ダイアログを開き、選ばれたパスを返す（キャンセル時は null） */

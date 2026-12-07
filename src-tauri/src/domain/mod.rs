@@ -25,6 +25,7 @@ pub mod property;
 pub mod references;
 pub mod release_filter;
 pub mod renumber;
+pub mod schema;
 pub mod subset;
 pub mod subtree;
 pub mod type_attributes;

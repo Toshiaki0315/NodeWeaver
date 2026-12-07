@@ -21,7 +21,7 @@ interface ExportDialogProps {
   onClose: () => void;
 }
 
-/** ノードの一覧を CSV・Markdown の表として、または NodeSet2.xml として書き出すダイアログ */
+/** ノードの一覧を CSV・Markdown の表として、NodeSet2.xml として、または DataType を XML Schema・JSON Schema として書き出すダイアログ */
 export function ExportDialog({
   selectedCount,
   releaseCounts = { Draft: 0, Deprecated: 0 },
@@ -59,6 +59,8 @@ export function ExportDialog({
     { value: 'csv', label: 'CSV' },
     { value: 'markdown', label: 'Markdown' },
     { value: 'nodeSet', label: 'NodeSet2 XML' },
+    { value: 'xmlSchema', label: 'XML Schema (XSD)' },
+    { value: 'jsonSchema', label: 'JSON Schema' },
   ];
 
   return (
