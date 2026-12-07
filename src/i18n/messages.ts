@@ -414,6 +414,83 @@ const en = {
       ? 'Imported 1 node with its children'
       : `Imported ${count} nodes with their children`,
   close: 'Close',
+  help: 'Help',
+  openSample: 'Open sample NodeSet',
+  sampleOpened: (fileName: string) => `Opened the sample ${fileName}. Choose where to save it`,
+  helpTitle: 'NodeWeaver Help',
+  helpIntro:
+    'NodeWeaver designs and edits OPC UA information models (NodeSet2.xml). To try it out, open the sample NodeSet.',
+  helpSections: [
+    {
+      heading: 'Getting started',
+      items: [
+        'Open a NodeSet2.xml with “Open NodeSet…”, or create an empty NodeSet for a namespace URI with “New…”.',
+        'Help ▸ Open Sample NodeSet opens a small boiler plant model. Saving it asks where to save it.',
+        '“Save” (⌘S) writes your changes back; “Save As…” (⇧⌘S) writes them to another file.',
+      ],
+    },
+    {
+      heading: 'Tree and search',
+      items: [
+        'The tree on the left shows the nodes along their hierarchical references. Click ▸ to expand and a label to select.',
+        '⌘-click adds or removes a node from the selection, and Shift-click selects a range.',
+        'Type part of a BrowseName, DisplayName or NodeId in the search box (⌘F) to filter the tree. Enter selects the first match.',
+        '↑ and ↓ move to the previous and next node, → expands or goes to the first child, and ← collapses or goes to the parent.',
+      ],
+    },
+    {
+      heading: 'Editing nodes',
+      items: [
+        'The Attributes tab edits attributes such as the DisplayName, the DataType, ValueRank and Value of Variables, the arguments of Methods and the definition of DataTypes.',
+        '“Add child” creates a child. Choosing a type creates an instance of it with its instance declarations.',
+        'The form under the tree adds top-level nodes, such as types and objects under Objects.',
+        '“Add reference” adds a reference, and “Remove” in the reference list removes one.',
+        'The Graph tab draws the references of the selected node.',
+      ],
+    },
+    {
+      heading: 'Moving, copying and deleting',
+      items: [
+        'Drag a node onto another node to move it there with its children.',
+        '⌘C copies the selected nodes, and ⌘V pastes them under the selected node, or at the top level if nothing is selected. You can open another NodeSet and paste there.',
+        '⌘D duplicates and Delete deletes after asking. ⌘Z undoes any of these.',
+      ],
+    },
+    {
+      heading: 'Types and other NodeSets',
+      items: [
+        '“Reference NodeSets…” loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app.',
+        '“Import nodes…” copies nodes with their children from another NodeSet.',
+        '“Export…” writes a table of the nodes as CSV or Markdown, and “Add from CSV…” creates nodes from the rows of a CSV file.',
+        '“Compare…” lists the differences between the open NodeSet and another file.',
+        '“Model info…” edits the namespace URIs and the model table.',
+      ],
+    },
+    {
+      heading: 'Validation',
+      items: [
+        'The model is checked after every change, and problems are listed at the bottom. Click one to select its node.',
+      ],
+    },
+  ],
+  helpShortcutsTitle: 'Keyboard shortcuts',
+  helpShortcutKeys: 'Keys',
+  helpShortcutAction: 'Action',
+  helpShortcuts: [
+    { keys: '⌘S', action: 'Save' },
+    { keys: '⇧⌘S', action: 'Save As' },
+    { keys: '⌘Z', action: 'Undo' },
+    { keys: '⇧⌘Z', action: 'Redo' },
+    { keys: '⌘C', action: 'Copy the selected nodes' },
+    { keys: '⌘V', action: 'Paste under the selected node' },
+    { keys: '⌘D', action: 'Duplicate the selected nodes' },
+    { keys: 'Delete / ⌫', action: 'Delete the selected nodes' },
+    { keys: '⌘F', action: 'Search nodes' },
+    { keys: '↑ ↓', action: 'Previous or next node' },
+    { keys: '→ ←', action: 'Expand or collapse, child or parent' },
+    { keys: 'Home / End', action: 'First or last node' },
+    { keys: '⇧⌘/', action: 'Open this help' },
+  ],
   deleteDialog: (label: string): ConfirmDialog => ({
     title: 'Delete node',
     message: `Delete "${label}"? References to this node will also be removed.`,
@@ -820,6 +897,84 @@ const ja: Messages = {
   importButton: '取り込む',
   nodesImported: (count) => `${count} 件のノードを子孫ごと取り込みました`,
   close: '閉じる',
+  help: 'ヘルプ',
+  openSample: 'サンプル NodeSet を開く',
+  sampleOpened: (fileName) =>
+    `サンプル ${fileName} を開きました。保存するときは保存先を選んでください`,
+  helpTitle: 'NodeWeaver ヘルプ',
+  helpIntro:
+    'NodeWeaver は OPC UA の情報モデル（NodeSet2.xml）を設計・編集するアプリです。まずはサンプル NodeSet を開いて試してみてください。',
+  helpSections: [
+    {
+      heading: 'はじめに',
+      items: [
+        '「NodeSet を開く…」で NodeSet2.xml を開くか、「新規作成…」で名前空間 URI を決めて空の NodeSet を作ります。',
+        'ヘルプメニューの「サンプル NodeSet を開く」で、小さなボイラープラントのモデルを開けます。保存するときは保存先を選びます。',
+        '「保存」（⌘S）で変更を書き戻し、「別名で保存…」（⇧⌘S）で別のファイルに書き出します。',
+      ],
+    },
+    {
+      heading: 'ツリーと検索',
+      items: [
+        '左のツリーは、階層参照に沿ったノードの一覧です。▸ で開閉し、名前をクリックして選びます。',
+        '⌘ クリックで選択に加えたり外したりし、Shift クリックで範囲を選びます。',
+        '検索欄（⌘F）に BrowseName・DisplayName・NodeId の一部を入れるとツリーを絞り込みます。Enter で最初の一致を選びます。',
+        '↑ ↓ で前後のノード、→ で開くか最初の子、← で閉じるか親へ移ります。',
+      ],
+    },
+    {
+      heading: 'ノードの編集',
+      items: [
+        '「属性」タブで、DisplayName などの属性、Variable の DataType・ValueRank・Value、Method の引数、DataType の定義を編集します。',
+        '「子ノードを追加」で子を作ります。型を選ぶと、インスタンス宣言ごとその型のインスタンスを作ります。',
+        'ツリーの下のフォームで、型や Objects の下のオブジェクトなど最上位のノードを追加します。',
+        '「参照を追加」で参照を加え、参照の一覧の「削除」で取り除きます。',
+        '「グラフ」タブで、選んだノードの参照関係を図で見られます。',
+      ],
+    },
+    {
+      heading: '移動・コピー・削除',
+      items: [
+        'ノードをドラッグして別のノードの上で離すと、子孫ごとその下へ移ります。',
+        '⌘C で選んだノードをコピーし、⌘V で選んだノードの下（何も選んでいなければ最上位）に貼り付けます。別の NodeSet を開いてから貼り付けることもできます。',
+        '⌘D で複製し、Delete で確認してから削除します。どの操作も ⌘Z で取り消せます。',
+      ],
+    },
+    {
+      heading: '型とほかの NodeSet',
+      items: [
+        '「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。',
+        '「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
+        '「書き出し…」でノードの一覧を CSV・Markdown の表に書き出し、「CSV から追加…」で CSV の行からノードをまとめて作ります。',
+        '「比較…」で、開いている NodeSet と別のファイルの違いを一覧します。',
+        '「モデル情報…」で、名前空間 URI とモデル表を編集します。',
+      ],
+    },
+    {
+      heading: '検証',
+      items: [
+        '編集のたびにモデルを検証し、問題を画面の下に一覧します。項目をクリックすると、そのノードを選びます。',
+      ],
+    },
+  ],
+  helpShortcutsTitle: 'キーボードショートカット',
+  helpShortcutKeys: 'キー',
+  helpShortcutAction: '操作',
+  helpShortcuts: [
+    { keys: '⌘S', action: '保存' },
+    { keys: '⇧⌘S', action: '別名で保存' },
+    { keys: '⌘Z', action: '取り消す' },
+    { keys: '⇧⌘Z', action: 'やり直す' },
+    { keys: '⌘C', action: '選んだノードをコピー' },
+    { keys: '⌘V', action: '選んだノードの下に貼り付け' },
+    { keys: '⌘D', action: '選んだノードを複製' },
+    { keys: 'Delete / ⌫', action: '選んだノードを削除' },
+    { keys: '⌘F', action: 'ノードを検索' },
+    { keys: '↑ ↓', action: '前・次のノード' },
+    { keys: '→ ←', action: '開く・閉じる、子へ・親へ' },
+    { keys: 'Home / End', action: '最初・最後のノード' },
+    { keys: '⇧⌘/', action: 'このヘルプを開く' },
+  ],
   deleteDialog: (label) => ({
     title: 'ノードの削除',
     message: `「${label}」を削除しますか？このノードへの参照も削除されます。`,

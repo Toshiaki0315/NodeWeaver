@@ -5,9 +5,14 @@ const openDialogMock = vi.fn();
 const askMock = vi.fn();
 const saveDialogMock = vi.fn();
 const onCloseRequestedMock = vi.fn();
+const listenMock = vi.fn();
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
+}));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: (...args: unknown[]) => listenMock(...args),
 }));
 
 vi.mock('@tauri-apps/api/window', () => ({
@@ -34,6 +39,8 @@ import {
   importNodes,
   copyNodes,
   pasteNodes,
+  onMenuAction,
+  openSampleNodeSet,
   loadReferenceNodeSet,
   onCloseRequested,
   openImportSource,
@@ -217,6 +224,26 @@ describe('tauriClient', () => {
       nodeIds: ['ns=1;i=1'],
       parent,
     });
+  });
+
+  it('openSampleNodeSet invokes its command', async () => {
+    const sample = { name: 'BoilerPlant.NodeSet2.xml', view: sampleView };
+    invokeMock.mockResolvedValueOnce(sample);
+    await expect(openSampleNodeSet()).resolves.toBe(sample);
+    expect(invokeMock).toHaveBeenLastCalledWith('open_sample_nodeset');
+  });
+
+  it('onMenuAction passes the menu items the frontend handles', async () => {
+    const unlisten = vi.fn();
+    listenMock.mockResolvedValueOnce(unlisten);
+    const handler = vi.fn();
+    await expect(onMenuAction(handler)).resolves.toBe(unlisten);
+    expect(listenMock.mock.calls[0][0]).toBe('menu-action');
+    const listener = listenMock.mock.calls[0][1] as (event: { payload: string }) => void;
+    listener({ payload: 'help' });
+    listener({ payload: 'openSample' });
+    listener({ payload: 'somethingElse' });
+    expect(handler.mock.calls).toEqual([['help'], ['openSample']]);
   });
 
   it('copyNodes and pasteNodes invoke their commands', async () => {

@@ -4,10 +4,16 @@ use tauri::menu::{
     AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID,
     WINDOW_SUBMENU_ID,
 };
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Emitter, Runtime};
 
 /// 未保存の確認を経てから終了する「終了」メニュー項目の ID
 pub const QUIT_ID: &str = "nodeweaver-quit";
+/// アプリ内のヘルプ（操作ガイド）を開くメニュー項目の ID
+pub const HELP_ID: &str = "nodeweaver-help";
+/// 同梱のサンプル NodeSet を開くメニュー項目の ID
+pub const OPEN_SAMPLE_ID: &str = "nodeweaver-open-sample";
+/// Frontend に処理を任せるメニュー項目が選ばれたことを知らせるイベントの名前（値は操作の名前）
+pub const MENU_ACTION_EVENT: &str = "menu-action";
 
 /// 指定した言語のメニュー。
 /// 「終了」(Cmd+Q) は標準の項目ではなく、ウィンドウを閉じる要求を送る独自の項目にする。
@@ -81,7 +87,22 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Resul
             &PredefinedMenuItem::close_window(app, Some(&labels.close_window))?,
         ],
     )?;
-    let help_menu = Submenu::with_id_and_items(app, HELP_SUBMENU_ID, &labels.help, true, &[])?;
+    let help_menu = Submenu::with_id_and_items(
+        app,
+        HELP_SUBMENU_ID,
+        &labels.help,
+        true,
+        &[
+            &MenuItem::with_id(
+                app,
+                HELP_ID,
+                &labels.help_guide,
+                true,
+                Some("CmdOrCtrl+Shift+Slash"),
+            )?,
+            &MenuItem::with_id(app, OPEN_SAMPLE_ID, &labels.open_sample, true, None::<&str>)?,
+        ],
+    )?;
 
     Menu::with_items(
         app,
@@ -104,9 +125,22 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Resul
 
 /// 「終了」が選ばれたら各ウィンドウに閉じる要求を送る（Frontend が未保存なら確認する）。
 /// 最後のウィンドウが閉じるとアプリは終了する
+/// ヘルプやサンプルを開く項目は Frontend に知らせる
 pub fn handle_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
-    if event.id() == QUIT_ID {
+    let id = event.id().as_ref();
+    if id == QUIT_ID {
         crate::quit_guard::request_close_all_windows(app);
+    } else if let Some(action) = frontend_action(id) {
+        let _ = app.emit(MENU_ACTION_EVENT, action);
+    }
+}
+
+/// Frontend に処理を任せるメニュー項目の、操作の名前
+pub fn frontend_action(id: &str) -> Option<&'static str> {
+    match id {
+        HELP_ID => Some("help"),
+        OPEN_SAMPLE_ID => Some("openSample"),
+        _ => None,
     }
 }
 
@@ -142,6 +176,8 @@ pub struct MenuLabels {
     pub minimize: String,
     pub maximize: String,
     pub help: String,
+    pub help_guide: String,
+    pub open_sample: String,
 }
 
 /// 言語ごとのメニュー文字列（日本語は macOS 標準の表記に合わせる）
@@ -174,6 +210,8 @@ pub fn menu_labels(language: Language, app_name: &str) -> MenuLabels {
         minimize: text("しまう", "Minimize"),
         maximize: text("拡大/縮小", "Zoom"),
         help: text("ヘルプ", "Help"),
+        help_guide: text(&format!("{app_name} ヘルプ"), &format!("{app_name} Help")),
+        open_sample: text("サンプル NodeSet を開く", "Open Sample NodeSet"),
     }
 }
 
@@ -206,6 +244,8 @@ mod tests {
         assert_eq!(labels.select_all, "すべてを選択");
         assert_eq!(labels.window, "ウインドウ");
         assert_eq!(labels.help, "ヘルプ");
+        assert_eq!(labels.help_guide, "NodeWeaver ヘルプ");
+        assert_eq!(labels.open_sample, "サンプル NodeSet を開く");
     }
 
     #[test]
@@ -218,6 +258,16 @@ mod tests {
         assert_eq!(labels.close_window, "Close Window");
         assert_eq!(labels.fullscreen, "Enter Full Screen");
         assert_eq!(labels.help, "Help");
+        assert_eq!(labels.help_guide, "NodeWeaver Help");
+        assert_eq!(labels.open_sample, "Open Sample NodeSet");
+    }
+
+    #[test]
+    fn help_menu_items_are_passed_to_the_frontend() {
+        assert_eq!(frontend_action(HELP_ID), Some("help"));
+        assert_eq!(frontend_action(OPEN_SAMPLE_ID), Some("openSample"));
+        assert_eq!(frontend_action(QUIT_ID), None);
+        assert_eq!(frontend_action("other"), None);
     }
 
     #[test]
@@ -246,6 +296,8 @@ mod tests {
                 l.minimize.clone(),
                 l.maximize.clone(),
                 l.help.clone(),
+                l.help_guide.clone(),
+                l.open_sample.clone(),
             ]
         };
         for (ja, en) in fields(&ja).iter().zip(fields(&en).iter()) {

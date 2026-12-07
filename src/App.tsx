@@ -7,6 +7,7 @@ import { MultiNodeActions } from './components/MultiNodeActions';
 import { ReferenceNodeSetsDialog } from './components/ReferenceNodeSetsDialog';
 import { ImportNodesDialog } from './components/ImportNodesDialog';
 import { ExportDialog, type ExportScope } from './components/ExportDialog';
+import { HelpDialog } from './components/HelpDialog';
 import { CsvNodesDialog } from './components/CsvNodesDialog';
 import { ComparisonPane } from './components/ComparisonPane';
 import {
@@ -38,7 +39,9 @@ import {
   pickCsvFile,
   pickExportPath,
   onCloseRequested,
+  onMenuAction,
   openNodeSet,
+  openSampleNodeSet,
   pasteNodes,
   pickNodeSetFile,
   pickSavePath,
@@ -49,6 +52,7 @@ import {
   saveNodeSetAs,
   setMenuLanguage,
   undo,
+  type MenuAction,
 } from './services/tauriClient';
 import { useI18n } from './i18n/I18nProvider';
 import { describeError, type Localized } from './i18n/describeError';
@@ -88,6 +92,30 @@ interface GraphResult {
 
 function nodeIds(nodes: UANode[]): string[] {
   return nodes.map((node) => node.nodeId);
+}
+
+/**
+ * Tauri のイベントの監視を登録し、解除する関数を返す（useEffect の後始末に使う）。
+ * 登録が終わる前に解除されたら、登録が終わったところで解除する。
+ * Tauri 外（ブラウザでの表示確認など）では登録できないが、編集機能はそのまま使える
+ */
+function listenWhileMounted(registration: Promise<() => void>): () => void {
+  let disposed = false;
+  let unlisten: (() => void) | undefined;
+  registration.then(
+    (stop) => {
+      if (disposed) {
+        stop();
+      } else {
+        unlisten = stop;
+      }
+    },
+    () => {},
+  );
+  return () => {
+    disposed = true;
+    unlisten?.();
+  };
 }
 
 function baseName(path: string): string {
@@ -199,6 +227,8 @@ export function App() {
   } | null>(null);
   /** コピーしたノードの数（コピーしていなければ 0）。別の NodeSet を開いても貼り付けられる */
   const [copiedCount, setCopiedCount] = useState(0);
+  /** ヘルプを開いているか */
+  const [helpOpen, setHelpOpen] = useState(false);
   /** ノードを取り込む元の NodeSet（ダイアログを閉じても覚えておく） */
   const [importSource, setImportSource] = useState<ImportSource | null>(null);
   /** ファイル名（未保存の新規 NodeSet は「無題」） */
@@ -275,6 +305,39 @@ export function App() {
       showError(err);
     }
   };
+
+  /** 同梱のサンプル NodeSet を、保存先の無い新しいドキュメントとして開く */
+  const handleOpenSample = async () => {
+    try {
+      if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
+        return;
+      }
+      const { name, view: next } = await openSampleNodeSet();
+      setHelpOpen(false);
+      setFile((previous) => ({
+        path: null,
+        fileName: name,
+        revision: (previous?.revision ?? 0) + 1,
+      }));
+      showView(next);
+      setSelectedNodeId(null);
+      setComparison(null);
+      setStatus((m) => m.sampleOpened(name));
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** メニューから選ばれたときの操作（登録は一度だけで、最新の状態の操作をここから読む） */
+  const menuActions = useRef<Record<MenuAction, () => void> | null>(null);
+  menuActions.current = {
+    help: () => setHelpOpen(true),
+    openSample: () => void handleOpenSample(),
+  };
+  useEffect(
+    () => listenWhileMounted(onMenuAction((action) => menuActions.current?.[action]())),
+    [],
+  );
 
   /** 新規作成する。失敗したらダイアログを開いたまま理由を表示する */
   const handleCreate = async (namespaceUri: string) => {
@@ -466,7 +529,9 @@ export function App() {
       const droppedContent = view?.droppedContent ?? [];
       const choosePath = asNewFile || !file?.path;
       try {
-        const path = choosePath ? await pickSavePath(file?.path ?? undefined) : file?.path;
+        const path = choosePath
+          ? await pickSavePath(file?.path ?? file?.fileName ?? undefined)
+          : file?.path;
         if (!path) {
           return;
         }
@@ -483,7 +548,7 @@ export function App() {
         showError(err);
       }
     },
-    [file?.path, view?.droppedContent, t, setError, setStatus, showError],
+    [file?.path, file?.fileName, view?.droppedContent, t, setError, setStatus, showError],
   );
 
   /** クローズ要求のハンドラは一度だけ登録し、最新の未保存状態と文言はここから読む */
@@ -495,28 +560,16 @@ export function App() {
     closeGuard.current = { unsavedFileName: canSave ? fileLabel : null, t };
   }, [canSave, fileLabel, t]);
 
-  useEffect(() => {
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    onCloseRequested(async () => {
-      const { unsavedFileName, t: messages } = closeGuard.current;
-      return unsavedFileName === null || confirm(messages.quitDialog(unsavedFileName));
-    }).then(
-      (stop) => {
-        if (disposed) {
-          stop();
-        } else {
-          unlisten = stop;
-        }
-      },
-      // Tauri 外（ブラウザでの表示確認など）では登録できないが、編集機能はそのまま使える
-      () => {},
-    );
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
+  useEffect(
+    () =>
+      listenWhileMounted(
+        onCloseRequested(async () => {
+          const { unsavedFileName, t: messages } = closeGuard.current;
+          return unsavedFileName === null || confirm(messages.quitDialog(unsavedFileName));
+        }),
+      ),
+    [],
+  );
 
   const nodes = useMemo(() => view?.overview.nodes ?? [], [view]);
   /** NodeSet のノードと、参照用 NodeSet から使える型（選択肢と表示名に使う） */
@@ -973,7 +1026,17 @@ export function App() {
         </main>
       ) : (
         <main className="empty-state">
-          <p>{t.emptyState}</p>
+          <div className="empty-state-content">
+            <p>{t.emptyState}</p>
+            <div className="empty-state-actions">
+              <button type="button" onClick={handleOpenSample}>
+                {t.openSample}
+              </button>
+              <button type="button" onClick={() => setHelpOpen(true)}>
+                {t.help}
+              </button>
+            </div>
+          </div>
         </main>
       )}
 
@@ -1070,6 +1133,10 @@ export function App() {
           onAdd={() => handleAddCsv(csvDialog.path, csvDialog.rows)}
           onClose={() => setCsvDialog(null)}
         />
+      )}
+
+      {helpOpen && (
+        <HelpDialog onOpenSample={handleOpenSample} onClose={() => setHelpOpen(false)} />
       )}
 
       {exportDialog && view && (

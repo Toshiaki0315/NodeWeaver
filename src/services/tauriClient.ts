@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, open, save } from '@tauri-apps/plugin-dialog';
 import type { ConfirmDialog, Language } from '../i18n/messages';
@@ -12,7 +13,12 @@ import type {
   ParentLink,
   ReferenceGraph,
   RestoreReport,
+  SampleNodeSet,
 } from '../types/nodeset';
+
+/** Frontend が処理するメニュー項目（Rust 側 `menu::frontend_action`） */
+export type MenuAction = 'help' | 'openSample';
+const MENU_ACTIONS: readonly string[] = ['help', 'openSample'] satisfies MenuAction[];
 
 export async function getAppVersion(): Promise<string> {
   return invoke<string>('get_app_version');
@@ -172,6 +178,20 @@ export async function confirm({
   cancelLabel,
 }: ConfirmDialog): Promise<boolean> {
   return ask(message, { title, kind: 'warning', okLabel, cancelLabel });
+}
+
+/** 同梱のサンプル NodeSet を、保存先の無い新しいドキュメントとして開く */
+export async function openSampleNodeSet(): Promise<SampleNodeSet> {
+  return invoke<SampleNodeSet>('open_sample_nodeset');
+}
+
+/** ヘルプなど、Frontend が処理するメニュー項目が選ばれるのを監視する。戻り値は監視を解除する関数 */
+export async function onMenuAction(handler: (action: MenuAction) => void): Promise<() => void> {
+  return listen<string>('menu-action', ({ payload }) => {
+    if (MENU_ACTIONS.includes(payload)) {
+      handler(payload as MenuAction);
+    }
+  });
 }
 
 /** メニューバーの表示言語を切り替える */
