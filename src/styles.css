@@ -26,8 +26,9 @@ button {
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 8px 16px;
   border-bottom: 1px solid #d9e2ec;
   background: #ffffff;
@@ -38,21 +39,16 @@ button {
   font-size: 16px;
 }
 
-/* ウィンドウが狭くても 1 行に収め、長いファイル名やステータスは末尾を省略する */
+/* ボタンは折り返さずに並べ、入りきらなければ次の行へ送る */
 .toolbar > * {
   flex-shrink: 0;
   white-space: nowrap;
 }
 
-.toolbar > .file-name,
-.toolbar > .status {
-  flex-shrink: 1;
-  min-width: 0;
-}
-
-/* 狭いときはステータスから先に省略し、ファイル名をなるべく残す */
-.toolbar > .status {
-  flex-shrink: 4;
+/* ファイル名は残りの幅を使い、長ければ末尾を省略する（狭すぎれば次の行へ送る） */
+.toolbar > .file-name {
+  flex: 1 1 6em;
+  min-width: 6em;
 }
 
 .file-name {
@@ -64,8 +60,10 @@ button {
 }
 
 .file-name-text,
-.status {
+.status,
+.file-path {
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
 
@@ -74,13 +72,35 @@ button {
   font-size: 10px;
 }
 
-.status {
+.file-name-text {
+  min-width: 0;
+}
+
+.toolbar > .language-select {
   margin-left: auto;
+}
+
+/* 画面下のステータスバー（左に操作の結果、右に開いているファイルのパス） */
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 16px;
+  border-top: 1px solid #d9e2ec;
+  background: #ffffff;
+  font-size: 12px;
   color: #627d98;
 }
 
-.file-name-text {
+.status {
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.file-path {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
 }
 
 .language-select {

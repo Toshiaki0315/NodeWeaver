@@ -621,9 +621,6 @@ export function App() {
             )}
           </span>
         )}
-        <span className="status" data-testid="status-text" title={status(t)}>
-          {status(t)}
-        </span>
         <select
           className="language-select"
           aria-label={t.language}
@@ -807,6 +804,17 @@ export function App() {
           </ul>
         </section>
       )}
+
+      <footer className="status-bar">
+        <span className="status" data-testid="status-text" aria-live="polite" title={status(t)}>
+          {status(t)}
+        </span>
+        {file && (
+          <span className="file-path" data-testid="file-path" title={file.path ?? undefined}>
+            {file.path ?? t.notSavedYet}
+          </span>
+        )}
+      </footer>
 
       {modelDialog && view && (
         <ModelInfoDialog
