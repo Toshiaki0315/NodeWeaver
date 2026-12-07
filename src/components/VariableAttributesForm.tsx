@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type {
-  FieldValue,
   UANode,
+  Value,
   ValueEdit,
   ValueView,
   VariableNode,
@@ -9,7 +9,8 @@ import type {
 } from '../types/nodeset';
 import { ACCESS_LEVEL_BITS } from './format';
 import { DataTypeOptions, ValueRankOptions } from './rowEditing';
-import { ValueItemsEditor } from './ValueItemsEditor';
+import { TypedValueEditor } from './TypedValueEditor';
+import { startingValue } from './typedValue';
 import { useI18n } from '../i18n/I18nProvider';
 
 interface VariableAttributesFormProps {
@@ -39,29 +40,21 @@ export function VariableAttributesForm({
   const [historizing, setHistorizing] = useState(isVariable && node.historizing);
   const initialValue = view?.kind === 'scalar' ? view.text : '';
   const [value, setValue] = useState(initialValue);
-  // 配列・Structure の値（null は値なし）
-  const initialItems = view?.kind === 'array' ? (view.items ?? null) : null;
-  const [items, setItems] = useState<string[] | null>(initialItems);
-  const initialFields = view?.kind === 'structure' ? (view.values ?? null) : null;
-  const [fields, setFields] = useState<FieldValue[] | null>(initialFields);
+  // DataType の定義に沿った値（null は値なし）
+  const initialTyped = view?.kind === 'typed' ? (view.value ?? null) : null;
+  const [typed, setTyped] = useState<Value | null>(initialTyped);
 
-  // 配列・Structure は保存済みの DataType・ValueRank の形で編集する（変えたら先に適用してもらう）
+  // 型に沿った値は保存済みの DataType・ValueRank の形で編集する（変えたら先に適用してもらう）
   const typeChanged = dataType.trim() !== node.dataType || valueRank !== node.valueRank;
   // 扱えない値（多次元配列・構造体の配列など）は XML のまま表示し、変更しない
   const valueEditable = node.value === undefined || view?.kind === 'scalar';
   const canApply = dataType.trim() !== '';
   const valueEdit = (): ValueEdit => {
-    if (view?.kind === 'array') {
-      if (typeChanged || sameValue(items, initialItems)) {
+    if (view?.kind === 'typed') {
+      if (typeChanged || sameValue(typed, initialTyped)) {
         return { kind: 'keep' };
       }
-      return items === null ? { kind: 'clear' } : { kind: 'array', items };
-    }
-    if (view?.kind === 'structure') {
-      if (typeChanged || sameValue(fields, initialFields)) {
-        return { kind: 'keep' };
-      }
-      return fields === null ? { kind: 'clear' } : { kind: 'structure', fields };
+      return typed === null ? { kind: 'clear' } : { kind: 'typed', value: typed };
     }
     if (!valueEditable || value === initialValue) {
       return { kind: 'keep' };
@@ -69,22 +62,14 @@ export function VariableAttributesForm({
     return value === '' ? { kind: 'clear' } : { kind: 'scalar', text: value };
   };
 
-  /** 値を設定する・しないを切り替える（設定するときは空の値から始める） */
+  /** 値を設定する・しないを切り替える（設定するときは新しい値から始める） */
   const toggleValue = (on: boolean) => {
-    if (view?.kind === 'array') {
-      setItems(on ? [] : null);
-    } else if (view?.kind === 'structure') {
-      setFields(
-        on
-          ? view.fields.map(({ name, isArray }) =>
-              isArray ? { name, items: [] } : { name, text: '' },
-            )
-          : null,
+    if (view?.kind === 'typed') {
+      setTyped(
+        on ? startingValue(view.layout, view.rank, node.valueRank, node.arrayDimensions) : null,
       );
     }
   };
-  const replaceField = (index: number, field: FieldValue) =>
-    setFields((current) => current && current.map((f, i) => (i === index ? field : f)));
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -145,14 +130,14 @@ export function VariableAttributesForm({
           </label>
         </>
       )}
-      {view?.kind === 'array' || view?.kind === 'structure' ? (
+      {view?.kind === 'typed' ? (
         <>
           <span className="field-caption">Value</span>
           <div className="structured-value">
             <label className="checkbox">
               <input
                 type="checkbox"
-                checked={(view.kind === 'array' ? items : fields) !== null}
+                checked={typed !== null}
                 disabled={typeChanged}
                 onChange={(e) => toggleValue(e.target.checked)}
               />
@@ -160,42 +145,8 @@ export function VariableAttributesForm({
             </label>
             {typeChanged ? (
               <p className="hint">{t.applyTypeFirst}</p>
-            ) : view.kind === 'array' ? (
-              items && (
-                <ValueItemsEditor
-                  legend={`Value (${view.typeName}[])`}
-                  items={items}
-                  onChange={setItems}
-                />
-              )
             ) : (
-              fields && (
-                <div className="structure-fields">
-                  {view.fields.map((field, index) =>
-                    field.isArray ? (
-                      <ValueItemsEditor
-                        key={field.name}
-                        legend={`${field.name} (${field.typeName}[])`}
-                        items={fields[index]?.items ?? []}
-                        onChange={(items) => replaceField(index, { name: field.name, items })}
-                      />
-                    ) : (
-                      <div key={field.name} className="structure-field">
-                        <label htmlFor={`${id}-field-${index}`}>
-                          {`${field.name} (${field.typeName})`}
-                        </label>
-                        <input
-                          id={`${id}-field-${index}`}
-                          value={fields[index]?.text ?? ''}
-                          onChange={(e) =>
-                            replaceField(index, { name: field.name, text: e.target.value })
-                          }
-                        />
-                      </div>
-                    ),
-                  )}
-                </div>
-              )
+              typed && <TypedValueEditor layout={view.layout} value={typed} onChange={setTyped} />
             )}
           </div>
         </>
@@ -246,7 +197,7 @@ function AccessLevelField({
   );
 }
 
-/** 配列・Structure の値が同じか */
+/** 型に沿った値が同じか */
 function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }

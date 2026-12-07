@@ -14,14 +14,14 @@ use super::method_arguments::{update_method_arguments, ArgumentDirection};
 use super::model_info::update_model_info;
 use super::references::{ReferenceLibrary, ReferenceView};
 use super::subtree::{duplicate_node, duplicate_nodes, move_node, move_nodes};
-use super::value::{scalar_type_name, structure_layout};
+use super::value::type_layout;
 use super::{
     defaults, Argument, DataTypeField, Identifier, LocalizedText, ModelTableEntry, NewNodeSetError,
     NodeBase, NodeClass, NodeId, NodeSet, NodeSetOverview, QualifiedName, Reference, UADataType,
     UAMethod, UANode, UAObject, UAObjectType, UAReferenceType, UAVariable, UAVariableType,
 };
-use crate::xml::structure::{structure_xml, FieldValue};
-use crate::xml::variant::{array_value_xml, scalar_value_xml, VariantError};
+use crate::xml::typed_value::{write_value, TypeLayout, Value};
+use crate::xml::variant::{scalar_value_xml, VariantError};
 
 /// HasTypeDefinition / HasProperty と、新規インスタンスの既定 TypeDefinition（すべて ns=0）
 const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
@@ -56,12 +56,10 @@ pub enum ValueEdit {
     Keep,
     /// Value を取り除く
     Clear,
-    /// DataType の組み込みスカラー型の値として設定する
+    /// DataType の組み込みスカラー型の値として、文字列から設定する
     Scalar { text: String },
-    /// DataType の組み込みスカラー型の 1 次元配列として設定する
-    Array { items: Vec<String> },
-    /// DataType の Structure の値として、定義のフィールドの順に設定する
-    Structure { fields: Vec<FieldValue> },
+    /// DataType の定義に沿った値（列挙型・Structure・配列・多次元配列）として設定する
+    Typed { value: Value },
 }
 
 /// Frontend から送られる編集コマンド
@@ -449,7 +447,7 @@ fn apply_edit(
                 historizing,
                 value,
             };
-            update_variable(set, &node_id, update)?;
+            update_variable(set, library, &node_id, update)?;
             Ok(Some(node_id))
         }
         Edit::Instantiate {
@@ -551,6 +549,7 @@ pub(super) const MIN_VALUE_RANK: i32 = -3;
 
 fn update_variable(
     set: &mut NodeSet,
+    library: &ReferenceLibrary,
     node_id: &NodeId,
     update: VariableUpdate,
 ) -> Result<(), EditError> {
@@ -577,21 +576,17 @@ fn update_variable(
         ValueEdit::Clear => Some(None),
         ValueEdit::Scalar { text } => Some(Some(scalar_value(
             set,
+            library,
             &update.data_type,
             update.value_rank,
             &text,
         )?)),
-        ValueEdit::Array { items } => Some(Some(array_value(
+        ValueEdit::Typed { value } => Some(Some(typed_value(
             set,
+            library,
             &update.data_type,
             update.value_rank,
-            &items,
-        )?)),
-        ValueEdit::Structure { fields } => Some(Some(structure_value(
-            set,
-            &update.data_type,
-            update.value_rank,
-            &fields,
+            &value,
         )?)),
     };
 
@@ -634,9 +629,10 @@ pub(super) fn normalize_array_dimensions(raw: Option<String>) -> Result<Option<S
         .ok_or(EditError::InvalidArrayDimensions(raw))
 }
 
-/// DataType の組み込みスカラー型の値として Variant の XML を作る
+/// DataType の組み込みスカラー型（またはその派生型）の値として、文字列から Variant の XML を作る
 fn scalar_value(
     set: &NodeSet,
+    library: &ReferenceLibrary,
     data_type: &str,
     value_rank: i32,
     text: &str,
@@ -646,39 +642,38 @@ fn scalar_value(
     if !(MIN_VALUE_RANK..=-1).contains(&value_rank) {
         return Err(unsupported());
     }
-    let type_name = scalar_type_name(set, data_type).ok_or_else(unsupported)?;
+    let Some(TypeLayout::Scalar { type_name }) = type_layout(set, library, data_type) else {
+        return Err(unsupported());
+    };
     scalar_value_xml(type_name, text).map_err(EditError::InvalidValue)
 }
 
-/// DataType の組み込みスカラー型の 1 次元配列として Variant の XML を作る
-fn array_value(
+/// DataType の定義に沿った値として Variant の XML を作る。値の次元は ValueRank に合っていなければならない
+fn typed_value(
     set: &NodeSet,
+    library: &ReferenceLibrary,
     data_type: &str,
     value_rank: i32,
-    items: &[String],
+    value: &Value,
 ) -> Result<String, EditError> {
     let unsupported = || EditError::UnsupportedValue(data_type.to_string());
-    // Scalar(-1) と多次元配列（2 以上）には 1 次元配列を入れられない
-    if value_rank == -1 || value_rank > 1 {
+    let fits = match value {
+        // Scalar(-1) と多次元配列（2 以上）には 1 次元配列を入れられない
+        Value::Array { .. } => value_rank != -1 && value_rank <= 1,
+        // OneOrMoreDimensions(0) と Any(-2) は 2 次元以上、多次元配列は ValueRank と同じ次元の数
+        Value::Matrix { dimensions, .. } => match value_rank {
+            0 | -2 => dimensions.len() >= 2,
+            rank => usize::try_from(rank).is_ok_and(|rank| rank >= 2 && rank == dimensions.len()),
+        },
+        Value::Scalar { .. } | Value::Structure { .. } => {
+            (MIN_VALUE_RANK..=-1).contains(&value_rank)
+        }
+    };
+    if !fits {
         return Err(unsupported());
     }
-    let type_name = scalar_type_name(set, data_type).ok_or_else(unsupported)?;
-    array_value_xml(type_name, items).map_err(EditError::InvalidValue)
-}
-
-/// DataType の Structure の値として ExtensionObject の XML を作る
-fn structure_value(
-    set: &NodeSet,
-    data_type: &str,
-    value_rank: i32,
-    fields: &[FieldValue],
-) -> Result<String, EditError> {
-    let unsupported = || EditError::UnsupportedValue(data_type.to_string());
-    if !(MIN_VALUE_RANK..=-1).contains(&value_rank) {
-        return Err(unsupported());
-    }
-    let layout = structure_layout(set, data_type).ok_or_else(unsupported)?;
-    structure_xml(&layout, fields).map_err(|err| match err {
+    let layout = type_layout(set, library, data_type).ok_or_else(unsupported)?;
+    write_value(&layout, value).map_err(|err| match err {
         VariantError::UnsupportedType(_) => unsupported(),
         err => EditError::InvalidValue(err),
     })
@@ -2409,15 +2404,26 @@ mod tests {
         edit
     }
 
+    fn typed(value: Value) -> ValueEdit {
+        ValueEdit::Typed { value }
+    }
+
+    fn text(text: &str) -> Value {
+        Value::Scalar { text: text.into() }
+    }
+
+    fn texts(items: &[&str]) -> Value {
+        Value::Array {
+            items: items.iter().map(|item| text(item)).collect(),
+        }
+    }
+
     #[test]
-    fn sets_an_array_value() {
+    fn sets_array_and_matrix_values() {
         let mut editor = editor();
-        let items = |items: &[&str]| ValueEdit::Array {
-            items: items.iter().map(|s| s.to_string()).collect(),
-        };
         editor
             .apply(with_value_rank(
-                update_variable(&temperature(), "Double", items(&["1.5", " 2 "])),
+                update_variable(&temperature(), "Double", typed(texts(&["1.5", " 2 "]))),
                 1,
             ))
             .unwrap();
@@ -2428,23 +2434,74 @@ mod tests {
                     .as_str()
             )
         );
+        let matrix = |dimensions: Vec<u32>| {
+            typed(Value::Matrix {
+                items: vec![text("1"); dimensions.iter().product::<u32>() as usize],
+                dimensions,
+            })
+        };
+        editor
+            .apply(with_value_rank(
+                update_variable(&temperature(), "Double", matrix(vec![1, 2])),
+                2,
+            ))
+            .unwrap();
+        assert!(variable(&editor, &temperature())
+            .value
+            .unwrap()
+            .starts_with("<Matrix"));
 
+        let unsupported = |data_type: &str| EditError::UnsupportedValue(data_type.into());
         let cases = [
-            // スカラー・多次元配列の ValueRank には配列を入れない
+            // スカラーの ValueRank には配列を、1 次元の ValueRank には多次元配列を入れない
             (
-                with_value_rank(update_variable(&temperature(), "Double", items(&[])), -1),
-                EditError::UnsupportedValue("Double".into()),
+                with_value_rank(
+                    update_variable(&temperature(), "Double", typed(texts(&[]))),
+                    -1,
+                ),
+                unsupported("Double"),
             ),
             (
-                with_value_rank(update_variable(&temperature(), "Double", items(&[])), 2),
-                EditError::UnsupportedValue("Double".into()),
+                with_value_rank(
+                    update_variable(&temperature(), "Double", typed(texts(&[]))),
+                    2,
+                ),
+                unsupported("Double"),
             ),
             (
-                with_value_rank(update_variable(&temperature(), "i=24", items(&[])), 1),
-                EditError::UnsupportedValue("i=24".into()),
+                with_value_rank(
+                    update_variable(&temperature(), "Double", matrix(vec![1, 1])),
+                    1,
+                ),
+                unsupported("Double"),
+            ),
+            // ValueRank と次元の数が合わない
+            (
+                with_value_rank(
+                    update_variable(&temperature(), "Double", matrix(vec![1])),
+                    2,
+                ),
+                unsupported("Double"),
             ),
             (
-                with_value_rank(update_variable(&temperature(), "Byte", items(&["300"])), 0),
+                with_value_rank(
+                    update_variable(&temperature(), "i=24", typed(texts(&[]))),
+                    1,
+                ),
+                unsupported("i=24"),
+            ),
+            (
+                with_value_rank(
+                    update_variable(&temperature(), "Double", typed(text("1"))),
+                    1,
+                ),
+                unsupported("Double"),
+            ),
+            (
+                with_value_rank(
+                    update_variable(&temperature(), "Byte", typed(texts(&["300"]))),
+                    0,
+                ),
                 EditError::InvalidValue(crate::xml::variant::VariantError::InvalidValue {
                     type_name: "Byte".into(),
                     value: "300".into(),
@@ -2454,67 +2511,109 @@ mod tests {
         for (edit, expected) in cases {
             assert_eq!(editor.apply(edit.clone()), Err(expected), "{edit:?}");
         }
+        // 次元を問わない ValueRank には多次元配列も入れられる
+        for rank in [0, -2] {
+            assert!(editor
+                .apply(with_value_rank(
+                    update_variable(&temperature(), "Double", matrix(vec![2, 1])),
+                    rank,
+                ))
+                .is_ok());
+        }
+    }
+
+    const SETPOINT_MODEL: &str = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:boiler</Uri><Uri>urn:di</Uri></NamespaceUris>
+  <UADataType NodeId="ns=1;i=3001" BrowseName="1:Setpoint">
+    <DisplayName>Setpoint</DisplayName>
+    <Definition Name="1:Setpoint">
+      <Field Name="Target" DataType="i=11"/>
+      <Field Name="Steps" DataType="i=6" ValueRank="1"/>
+      <Field Name="Mode" DataType="ns=1;i=3002" IsOptional="true"/>
+    </Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=3002" BrowseName="1:Mode">
+    <DisplayName>Mode</DisplayName>
+    <Definition Name="1:Mode"><Field Name="Manual" Value="0"/><Field Name="Auto" Value="1"/></Definition>
+  </UADataType>
+  <UAVariable NodeId="ns=1;i=1" BrowseName="1:Goal" DataType="ns=1;i=3001"><DisplayName>Goal</DisplayName></UAVariable>
+</UANodeSet>"#;
+
+    fn setpoint(target: &str, mode: Option<&str>) -> ValueEdit {
+        typed(Value::Structure {
+            fields: vec![Some(text(target)), Some(texts(&["3"])), mode.map(text)],
+        })
     }
 
     #[test]
-    fn sets_a_structure_value() {
-        let set = crate::xml::read_nodeset(
-            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
-  <NamespaceUris><Uri>urn:boiler</Uri></NamespaceUris>
-  <UADataType NodeId="ns=1;i=3001" BrowseName="1:Setpoint">
-    <DisplayName>Setpoint</DisplayName>
-    <Definition Name="1:Setpoint"><Field Name="Target" DataType="i=11"/><Field Name="Steps" DataType="i=6" ValueRank="1"/></Definition>
-  </UADataType>
-  <UAVariable NodeId="ns=1;i=1" BrowseName="1:Goal" DataType="ns=1;i=3001"><DisplayName>Goal</DisplayName></UAVariable>
-</UANodeSet>"#,
-        )
-        .unwrap();
-        let mut editor = NodeSetEditor::new(set);
+    fn sets_structure_and_enum_values() {
+        let mut editor = NodeSetEditor::new(crate::xml::read_nodeset(SETPOINT_MODEL).unwrap());
         let goal = NodeId::numeric(1, 1);
-        let fields = |target: &str| ValueEdit::Structure {
-            fields: vec![
-                FieldValue::scalar("Target", target),
-                FieldValue::array("Steps", vec!["3".into()]),
-            ],
-        };
         editor
-            .apply(update_variable(&goal, "ns=1;i=3001", fields("21.5")))
+            .apply(update_variable(
+                &goal,
+                "ns=1;i=3001",
+                setpoint("21.5", Some("1")),
+            ))
             .unwrap();
         assert_eq!(
             variable(&editor, &goal).value.as_deref(),
             Some(
                 format!(
-                    r#"<ExtensionObject xmlns="{TYPES_NS}"><TypeId><Identifier>ns=1;i=3001</Identifier></TypeId><Body><Setpoint xmlns="urn:boiler"><Target>21.5</Target><Steps><Int32>3</Int32></Steps></Setpoint></Body></ExtensionObject>"#
+                    r#"<ExtensionObject xmlns="{TYPES_NS}"><TypeId><Identifier>ns=1;i=3001</Identifier></TypeId><Body><Setpoint xmlns="urn:boiler"><EncodingMask>1</EncodingMask><Target>21.5</Target><Steps><Int32 xmlns="{TYPES_NS}">3</Int32></Steps><Mode>Auto_1</Mode></Setpoint></Body></ExtensionObject>"#
                 )
                 .as_str()
             )
         );
+        editor
+            .apply(update_variable(&goal, "ns=1;i=3002", typed(text("0"))))
+            .unwrap();
+        assert_eq!(
+            variable(&editor, &goal).value.as_deref(),
+            Some(format!(r#"<Int32 xmlns="{TYPES_NS}">0</Int32>"#).as_str())
+        );
 
+        let unsupported = |data_type: &str| EditError::UnsupportedValue(data_type.into());
         let cases = [
             (
-                update_variable(&goal, "ns=1;i=3001", fields("warm")),
+                update_variable(&goal, "ns=1;i=3001", setpoint("warm", None)),
                 EditError::InvalidValue(crate::xml::variant::VariantError::InvalidValue {
                     type_name: "Double".into(),
                     value: "warm".into(),
                 }),
             ),
             (
-                update_variable(&goal, "Double", fields("1")),
-                EditError::UnsupportedValue("Double".into()),
+                update_variable(&goal, "ns=1;i=3002", typed(text("5"))),
+                EditError::InvalidValue(crate::xml::variant::VariantError::InvalidValue {
+                    type_name: "Mode".into(),
+                    value: "5".into(),
+                }),
             ),
             (
-                with_value_rank(update_variable(&goal, "ns=1;i=3001", fields("1")), 1),
-                EditError::UnsupportedValue("ns=1;i=3001".into()),
+                update_variable(&goal, "Double", setpoint("1", None)),
+                unsupported("Double"),
+            ),
+            (
+                with_value_rank(
+                    update_variable(&goal, "ns=1;i=3001", setpoint("1", None)),
+                    1,
+                ),
+                unsupported("ns=1;i=3001"),
             ),
             (
                 update_variable(
                     &goal,
                     "ns=1;i=3001",
-                    ValueEdit::Structure {
-                        fields: vec![FieldValue::scalar("Target", "1")],
-                    },
+                    typed(Value::Structure {
+                        fields: vec![Some(text("1"))],
+                    }),
                 ),
-                EditError::UnsupportedValue("ns=1;i=3001".into()),
+                unsupported("ns=1;i=3001"),
+            ),
+            // 参照用 NodeSet を読み込んでいなければ、そこにある型は分からない
+            (
+                update_variable(&goal, "ns=2;i=6001", typed(text("x"))),
+                unsupported("ns=2;i=6001"),
             ),
         ];
         for (edit, expected) in cases {
@@ -2523,25 +2622,53 @@ mod tests {
     }
 
     #[test]
-    fn reads_array_and_structure_edits_from_the_frontend() {
-        let array: ValueEdit =
-            serde_json::from_value(serde_json::json!({ "kind": "array", "items": ["1"] })).unwrap();
+    fn sets_values_of_types_from_reference_nodesets() {
+        let mut editor = NodeSetEditor::new(crate::xml::read_nodeset(SETPOINT_MODEL).unwrap());
+        let mut library = ReferenceLibrary::default();
+        library.add(crate::domain::ReferenceNodeSet {
+            name: "di.xml".into(),
+            path: "/di.xml".into(),
+            set: crate::xml::read_nodeset(
+                r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:di</Uri></NamespaceUris>
+  <UADataType NodeId="ns=1;i=6001" BrowseName="1:Address">
+    <DisplayName>Address</DisplayName>
+    <Definition Name="1:Address"><Field Name="Street" DataType="i=12"/></Definition>
+  </UADataType>
+</UANodeSet>"#,
+            )
+            .unwrap(),
+        });
+        let goal = NodeId::numeric(1, 1);
+        let address = typed(Value::Structure {
+            fields: vec![Some(text("Main"))],
+        });
+        editor
+            .apply_with_references(update_variable(&goal, "ns=2;i=6001", address), &library)
+            .unwrap();
         assert_eq!(
-            array,
-            ValueEdit::Array {
-                items: vec!["1".into()]
-            }
+            variable(&editor, &goal).value.as_deref(),
+            Some(
+                format!(
+                    r#"<ExtensionObject xmlns="{TYPES_NS}"><TypeId><Identifier>ns=2;i=6001</Identifier></TypeId><Body><Address xmlns="urn:di"><Street>Main</Street></Address></Body></ExtensionObject>"#
+                )
+                .as_str()
+            )
         );
-        let structure: ValueEdit = serde_json::from_value(serde_json::json!({
-            "kind": "structure",
-            "fields": [{ "name": "Target", "text": "1" }],
+    }
+
+    #[test]
+    fn reads_typed_value_edits_from_the_frontend() {
+        let edit: ValueEdit = serde_json::from_value(serde_json::json!({
+            "kind": "typed",
+            "value": { "kind": "structure", "fields": [{ "kind": "scalar", "text": "1" }, null] },
         }))
         .unwrap();
         assert_eq!(
-            structure,
-            ValueEdit::Structure {
-                fields: vec![FieldValue::scalar("Target", "1")]
-            }
+            edit,
+            typed(Value::Structure {
+                fields: vec![Some(text("1")), None]
+            })
         );
     }
 

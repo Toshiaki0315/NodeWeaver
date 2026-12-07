@@ -315,7 +315,7 @@ impl<'a> NamespaceMapping<'a> {
         u16::try_from(position + 1).ok()
     }
 
-    fn node_id(&self, node_id: &NodeId) -> Option<NodeId> {
+    pub(super) fn node_id(&self, node_id: &NodeId) -> Option<NodeId> {
         Some(NodeId {
             namespace_index: self.index(node_id.namespace_index)?,
             identifier: node_id.identifier.clone(),

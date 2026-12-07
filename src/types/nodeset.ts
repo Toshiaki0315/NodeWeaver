@@ -219,37 +219,54 @@ export interface EditorView {
   references: ReferenceView;
 }
 
-/** Structure のフィールド 1 つの型（Rust 側 `xml::structure::FieldLayout`） */
-export interface FieldLayout {
+/** 値の型（Rust 側 `xml::typed_value::TypeLayout`） */
+export type TypeLayout =
+  /** 組み込みスカラー型 */
+  | { kind: 'scalar'; typeName: string }
+  /** 列挙型（値は Int32 の文字列） */
+  | { kind: 'enum'; name: string; choices: EnumChoice[] }
+  | { kind: 'structure'; name: string; fields: FieldLayout[] };
+
+export interface EnumChoice {
   name: string;
-  /** 組み込みスカラー型の名前 */
-  typeName: string;
-  /** 1 次元配列か */
-  isArray: boolean;
+  value: number;
 }
 
-/** Structure のフィールド 1 つの値（スカラーなら `text`、配列なら `items`） */
-export interface FieldValue {
+/** Structure のフィールド 1 つの型 */
+export interface FieldLayout {
   name: string;
-  text?: string;
-  items?: string[];
+  /** 省略できるか */
+  optional: boolean;
+  /** 1 次元配列か */
+  isArray: boolean;
+  layout: TypeLayout;
 }
+
+/** 型に沿った値（Rust 側 `xml::typed_value::Value`） */
+export type Value =
+  | { kind: 'scalar'; text: string }
+  | { kind: 'array'; items: Value[] }
+  /** フィールドの値（定義の順。省略したフィールドは null） */
+  | { kind: 'structure'; fields: (Value | null)[] }
+  /** 多次元配列（要素は最後の次元が最も速く変わる順） */
+  | { kind: 'matrix'; dimensions: number[]; items: Value[] };
+
+/** 値の次元 */
+export type Rank = 'scalar' | 'array' | 'matrix';
 
 /** 値を表示・編集できる形（Rust 側 `domain::ValueView`） */
 export type ValueView =
+  /** 組み込み型のスカラー値（文字列で入力する） */
   | { kind: 'scalar'; text: string }
-  /** 組み込み型の 1 次元配列（値がまだ無ければ `items` は無い） */
-  | { kind: 'array'; typeName: string; items?: string[] }
-  /** フィールドが組み込み型の Structure（値がまだ無ければ `values` は無い） */
-  | { kind: 'structure'; fields: FieldLayout[]; values?: FieldValue[] };
+  /** DataType の定義に沿って編集する値（値がまだ無ければ `value` は無い） */
+  | { kind: 'typed'; layout: TypeLayout; rank: Rank; value?: Value };
 
 /** Rust 側 `domain::ValueEdit`（Value の変更方法） */
 export type ValueEdit =
   | { kind: 'keep' }
   | { kind: 'clear' }
   | { kind: 'scalar'; text: string }
-  | { kind: 'array'; items: string[] }
-  | { kind: 'structure'; fields: FieldValue[] };
+  | { kind: 'typed'; value: Value };
 
 /** 値と DataType を持つノード */
 export type VariableNode = Extract<UANode, { nodeClass: 'Variable' | 'VariableType' }>;
