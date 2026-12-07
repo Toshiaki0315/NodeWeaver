@@ -12,6 +12,7 @@ export type CommandError = { message: string } & (
   | {
       code:
         | 'noDocument'
+        | 'noImportSource'
         | 'notSavedYet'
         | 'emptyContent'
         | 'nothingToUndo'

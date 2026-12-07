@@ -7,10 +7,14 @@ import {
   applyEdit,
   confirm,
   createNodeSet,
+  exportNodesTable,
   getReferenceGraph,
+  importNodes,
   loadReferenceNodeSet,
   onCloseRequested,
+  openImportSource,
   openNodeSet,
+  pickExportPath,
   pickNodeSetFile,
   pickSavePath,
   redo,
@@ -43,6 +47,10 @@ vi.mock('../services/tauriClient', () => ({
   loadReferenceNodeSet: vi.fn(),
   removeReferenceNodeSet: vi.fn(),
   restoreReferenceNodeSets: vi.fn(),
+  openImportSource: vi.fn(),
+  importNodes: vi.fn(),
+  exportNodesTable: vi.fn(),
+  pickExportPath: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -79,6 +87,10 @@ const onCloseMock = vi.mocked(onCloseRequested);
 const loadReferenceMock = vi.mocked(loadReferenceNodeSet);
 const removeReferenceMock = vi.mocked(removeReferenceNodeSet);
 const restoreMock = vi.mocked(restoreReferenceNodeSets);
+const openImportMock = vi.mocked(openImportSource);
+const importMock = vi.mocked(importNodes);
+const exportMock = vi.mocked(exportNodesTable);
+const pickExportMock = vi.mocked(pickExportPath);
 const unlistenClose = vi.fn();
 
 /** App が登録したウィンドウクローズ要求のハンドラ */
@@ -864,6 +876,142 @@ describe('App', () => {
       select('Reset');
       addToSelection('Reset');
       expect(screen.getByText('Select a node to see its attributes')).toBeInTheDocument();
+    });
+  });
+
+  describe('importing nodes', () => {
+    const source = {
+      name: 'Boilers.NodeSet2.xml',
+      nodes: sampleOverview.nodes,
+      tree: sampleOverview.tree,
+    };
+
+    async function openImportDialog() {
+      renderInEnglish(<App />);
+      expect(screen.getByRole('button', { name: 'Import nodes…' })).toBeDisabled();
+      await openFile();
+      fireEvent.click(screen.getByRole('button', { name: 'Import nodes…' }));
+      const dialog = screen.getByRole('dialog', { name: 'Import nodes' });
+      pickMock.mockResolvedValueOnce('/models/Boilers.NodeSet2.xml');
+      openImportMock.mockResolvedValueOnce(source);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Choose NodeSet…' }));
+      await within(dialog).findByRole('tree');
+      return dialog;
+    }
+
+    it('imports the chosen nodes of another NodeSet', async () => {
+      const dialog = await openImportDialog();
+      expect(openImportMock).toHaveBeenCalledWith('/models/Boilers.NodeSet2.xml');
+      expect(dialog).toHaveTextContent('Boilers.NodeSet2.xml');
+
+      importMock.mockResolvedValueOnce({ ...sampleView, focusNodeId: 'ns=1;i=1003' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Select Temperature' }));
+      fireEvent.change(within(dialog).getByLabelText('Parent'), {
+        target: { value: 'ns=1;i=1001' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Import nodes' })).not.toBeInTheDocument(),
+      );
+      expect(importMock).toHaveBeenCalledWith(['ns=1;i=1002'], {
+        nodeId: 'ns=1;i=1001',
+        referenceType: 'Organizes',
+      });
+      expect(screen.getByTestId('status-text')).toHaveTextContent(
+        'Imported 1 node with its children',
+      );
+      expect(screen.getByRole('treeitem', { name: 'Unit' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+
+      // 取り込み元は開き直しても覚えている
+      fireEvent.click(screen.getByRole('button', { name: 'Import nodes…' }));
+      expect(
+        within(screen.getByRole('dialog', { name: 'Import nodes' })).getByRole('tree'),
+      ).toBeInTheDocument();
+    });
+
+    it('keeps the dialog open to show why importing failed', async () => {
+      const dialog = await openImportDialog();
+      importMock.mockRejectedValueOnce({
+        code: 'nodeNotFound',
+        nodeId: 'ns=1;i=1001',
+        message: 'Node ns=1;i=1001 was not found',
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Select SampleDevice' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'Node ns=1;i=1001 was not found',
+      );
+      expect(importMock).toHaveBeenCalledWith(['ns=1;i=1001'], null);
+
+      pickMock.mockResolvedValueOnce('/models/broken.xml');
+      openImportMock.mockRejectedValueOnce({
+        code: 'emptyContent',
+        message: 'The file is empty',
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Choose NodeSet…' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('The file is empty');
+
+      // 選ぶのをやめても何も変えない
+      pickMock.mockResolvedValueOnce(null);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Choose NodeSet…' }));
+      await waitFor(() => expect(pickMock).toHaveBeenCalledTimes(4));
+      expect(openImportMock).toHaveBeenCalledTimes(2);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog', { name: 'Import nodes' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('exporting nodes', () => {
+    it('exports the selected nodes next to the opened file', async () => {
+      renderInEnglish(<App />);
+      expect(screen.getByRole('button', { name: 'Export…' })).toBeDisabled();
+      await openFile();
+      select('Temperature');
+      fireEvent.click(screen.getByRole('button', { name: 'Export…' }));
+      const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'Markdown' }));
+
+      pickExportMock.mockResolvedValueOnce('/out/temperature.md');
+      exportMock.mockResolvedValueOnce(undefined);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Export nodes' })).not.toBeInTheDocument(),
+      );
+      expect(pickExportMock).toHaveBeenCalledWith('markdown', '/models/model.md');
+      expect(exportMock).toHaveBeenCalledWith(['ns=1;i=1002'], 'markdown', '/out/temperature.md');
+      expect(screen.getByTestId('status-text')).toHaveTextContent('Exported to temperature.md');
+    });
+
+    it('exports every node of a new NodeSet and keeps the dialog open on failure', async () => {
+      renderInEnglish(<App />);
+      await createNew();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Export…' }));
+      const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
+      // 保存先を選ぶのをやめたら何もしない
+      pickExportMock.mockResolvedValueOnce(null);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+      await waitFor(() => expect(pickExportMock).toHaveBeenCalledWith('csv', 'nodes.csv'));
+      expect(exportMock).not.toHaveBeenCalled();
+
+      pickExportMock.mockResolvedValueOnce('/out/nodes.csv');
+      exportMock.mockRejectedValueOnce({
+        code: 'writeFailed',
+        path: '/out/nodes.csv',
+        reason: 'permissionDenied',
+        detail: 'denied',
+        message: 'Failed to write /out/nodes.csv: denied',
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'You do not have permission to write /out/nodes.csv',
+      );
+      expect(exportMock).toHaveBeenCalledWith([], 'csv', '/out/nodes.csv');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog', { name: 'Export nodes' })).not.toBeInTheDocument();
     });
   });
 

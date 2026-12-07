@@ -296,6 +296,24 @@ export interface ReferenceGraph {
 }
 
 /** Rust 側 `commands::RestoreReport`（前回読み込んでいた参照用 NodeSet を読み込み直した結果） */
+/** Rust 側 `commands::ImportSource`（ノードを選んで取り込む元の NodeSet） */
+export interface ImportSource {
+  /** ファイル名 */
+  name: string;
+  nodes: UANode[];
+  tree: TreeItem[];
+}
+
+/** 新規ノードを親に結び付ける階層参照（Rust 側 `domain::ParentLink`） */
+export interface ParentLink {
+  nodeId: string;
+  /** 親 → 子の階層参照型 */
+  referenceType: string;
+}
+
+/** 書き出す表の形式（Rust 側 `domain::ExportFormat`） */
+export type ExportFormat = 'csv' | 'markdown';
+
 export interface RestoreReport {
   /** 読み込み直した NodeSet のファイル名 */
   loaded: string[];

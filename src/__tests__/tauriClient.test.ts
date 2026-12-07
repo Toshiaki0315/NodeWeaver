@@ -26,11 +26,15 @@ import {
   applyEdit,
   confirm,
   createNodeSet,
+  exportNodesTable,
   getAppVersion,
   getReferenceGraph,
+  importNodes,
   loadReferenceNodeSet,
   onCloseRequested,
+  openImportSource,
   openNodeSet,
+  pickExportPath,
   pickNodeSetFile,
   pickSavePath,
   redo,
@@ -190,6 +194,47 @@ describe('tauriClient', () => {
     );
     expect(invokeMock).toHaveBeenLastCalledWith('remove_reference_nodeset', {
       namespaceUri: 'http://opcfoundation.org/UA/DI/',
+    });
+  });
+
+  it('openImportSource and importNodes invoke their commands', async () => {
+    const source = { name: 'Boilers.xml', nodes: [], tree: [] };
+    invokeMock.mockResolvedValueOnce(source);
+    await expect(openImportSource('/models/Boilers.xml')).resolves.toBe(source);
+    expect(invokeMock).toHaveBeenLastCalledWith('open_import_source', {
+      path: '/models/Boilers.xml',
+    });
+    invokeMock.mockResolvedValueOnce(sampleView);
+    const parent = { nodeId: 'ns=1;i=5', referenceType: 'Organizes' };
+    await expect(importNodes(['ns=1;i=1'], parent)).resolves.toBe(sampleView);
+    expect(invokeMock).toHaveBeenLastCalledWith('import_nodes', {
+      nodeIds: ['ns=1;i=1'],
+      parent,
+    });
+  });
+
+  it('exportNodesTable invokes export_nodes_table', async () => {
+    invokeMock.mockResolvedValueOnce(undefined);
+    await exportNodesTable(['ns=1;i=1'], 'markdown', '/out/nodes.md');
+    expect(invokeMock).toHaveBeenLastCalledWith('export_nodes_table', {
+      nodeIds: ['ns=1;i=1'],
+      format: 'markdown',
+      path: '/out/nodes.md',
+    });
+  });
+
+  it('pickExportPath opens a save dialog for the chosen format', async () => {
+    saveDialogMock.mockResolvedValueOnce('/out/nodes.csv');
+    await expect(pickExportPath('csv', '/out/model.csv')).resolves.toBe('/out/nodes.csv');
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: '/out/model.csv',
+      filters: [{ name: 'CSV', extensions: ['csv'] }],
+    });
+    saveDialogMock.mockResolvedValueOnce(null);
+    await expect(pickExportPath('markdown')).resolves.toBeNull();
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: undefined,
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
     });
   });
 

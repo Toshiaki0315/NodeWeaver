@@ -38,6 +38,8 @@ pub enum CommandError {
     NotSavedYet,
     #[error("No reference NodeSet defines {0}")]
     ReferenceNotLoaded(String),
+    #[error("Open the NodeSet to import nodes from first")]
+    NoImportSource,
 }
 
 /// エラーの種類と、文に埋め込む値（名前と文字列）
@@ -69,6 +71,7 @@ impl CommandError {
             Self::NewNodeSet(err) => new_nodeset_details(err),
             Self::NotSavedYet => ("notSavedYet", vec![]),
             Self::ReferenceNotLoaded(uri) => ("referenceNotLoaded", vec![("uri", uri.clone())]),
+            Self::NoImportSource => ("noImportSource", vec![]),
         }
     }
 }
@@ -312,6 +315,7 @@ mod tests {
         let node = || id("ns=1;i=7");
         let cases: Vec<(CommandError, &str, Value)> = vec![
             (CommandError::NotSavedYet, "notSavedYet", json!({})),
+            (CommandError::NoImportSource, "noImportSource", json!({})),
             (
                 CommandError::ReferenceNotLoaded("urn:x".into()),
                 "referenceNotLoaded",

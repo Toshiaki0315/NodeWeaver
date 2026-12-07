@@ -35,7 +35,10 @@ pub fn run() {
             commands::get_reference_graph,
             commands::restore_reference_nodesets,
             commands::load_reference_nodeset,
-            commands::remove_reference_nodeset
+            commands::remove_reference_nodeset,
+            commands::open_import_source,
+            commands::import_nodes,
+            commands::export_nodes_table
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
