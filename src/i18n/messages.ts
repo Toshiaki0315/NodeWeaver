@@ -40,6 +40,13 @@ const en = {
   saveAs: 'Save As…',
   undo: 'Undo',
   redo: 'Redo',
+  copy: 'Copy',
+  paste: 'Paste',
+  copyTitle: 'Copy the selected nodes with their children (⌘C)',
+  pasteUnder: (label: string) => `Paste under ${label} (⌘V)`,
+  pasteAtTopLevel: 'Paste at the top level (⌘V)',
+  nodesCopied: (count: number) => (count === 1 ? 'Copied 1 node' : `Copied ${count} nodes`),
+  nodesPasted: (count: number) => (count === 1 ? 'Pasted 1 node' : `Pasted ${count} nodes`),
   unsavedChanges: 'Unsaved changes',
   ready: 'Ready',
   loading: (fileName: string) => `Loading ${fileName}…`,
@@ -195,6 +202,8 @@ const en = {
         return `Only Objects, Variables and Methods can be moved (${error.nodeId})`;
       case 'moveIntoOwnSubtree':
         return `${error.nodeId} cannot be moved under itself or one of its children`;
+      case 'cannotPasteInto':
+        return `Nodes cannot be pasted under ${error.nodeId}`;
       case 'menuFailed':
         return `Failed to update the menu: ${error.detail}`;
       case 'malformedXml':
@@ -217,6 +226,8 @@ const en = {
         return `No reference NodeSet defines ${error.uri}`;
       case 'noImportSource':
         return 'Open the NodeSet to import nodes from first';
+      case 'nothingCopied':
+        return 'Copy nodes first';
       case 'csvEmpty':
         return 'The CSV file has no header row';
       case 'csvMissingColumn':
@@ -444,6 +455,13 @@ const ja: Messages = {
   saveAs: '別名で保存…',
   undo: '取り消す',
   redo: 'やり直す',
+  copy: 'コピー',
+  paste: '貼り付け',
+  copyTitle: '選んだノードを子孫ごとコピー（⌘C）',
+  pasteUnder: (label) => `${label} の下に貼り付け（⌘V）`,
+  pasteAtTopLevel: '最上位に貼り付け（⌘V）',
+  nodesCopied: (count) => `${count} 件のノードをコピーしました`,
+  nodesPasted: (count) => `${count} 件のノードを貼り付けました`,
   unsavedChanges: '未保存の変更',
   ready: '準備完了',
   loading: (fileName) => `${fileName} を読み込み中…`,
@@ -598,6 +616,8 @@ const ja: Messages = {
         return `移動できるのは Object・Variable・Method だけです（${error.nodeId}）`;
       case 'moveIntoOwnSubtree':
         return `${error.nodeId} を自分自身やその子孫の下へは移動できません`;
+      case 'cannotPasteInto':
+        return `${error.nodeId} の下にはノードを貼り付けられません`;
       case 'menuFailed':
         return `メニューを更新できませんでした: ${error.detail}`;
       case 'malformedXml':
@@ -620,6 +640,8 @@ const ja: Messages = {
         return `${error.uri} を定義する参照 NodeSet は読み込まれていません`;
       case 'noImportSource':
         return '先にノードを取り込む NodeSet を開いてください';
+      case 'nothingCopied':
+        return '先にノードをコピーしてください';
       case 'csvEmpty':
         return 'CSV ファイルに見出しの行がありません';
       case 'csvMissingColumn':

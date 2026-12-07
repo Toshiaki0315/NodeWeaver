@@ -8,9 +8,10 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::domain::{
-    build_tree, diff_nodesets, export_nodes, new_nodeset, plan_csv_nodes, reference_graph, CsvRow,
-    Edit, EditError, EditorView, ExportFormat, NodeDiff, NodeId, NodeSet, NodeSetEditor,
-    ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, TreeItem, UANode,
+    build_tree, diff_nodesets, export_nodes, new_nodeset, plan_csv_nodes, reference_graph,
+    CopiedNodes, CsvRow, Edit, EditError, EditorView, ExportFormat, NodeDiff, NodeId, NodeSet,
+    NodeSetEditor, ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, TreeItem,
+    UANode,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -27,7 +28,7 @@ struct Document {
 }
 
 /// アプリ全体で共有する状態（現在開いている NodeSet のエディタと、参照用・取り込み元に読み込んだ NodeSet）。
-/// いくつかをロックするときは `document`、`references`、`import_source` の順にする
+/// いくつかをロックするときは `document`、`references`、`import_source`、`clipboard` の順にする
 #[derive(Debug, Default)]
 pub struct AppState {
     document: Mutex<Option<Document>>,
@@ -37,6 +38,8 @@ pub struct AppState {
     reference_store: OnceLock<PathBuf>,
     /// ノードを取り込む元の NodeSet
     import_source: Mutex<Option<NodeSet>>,
+    /// コピーしたノード（別の NodeSet を開いても残す）
+    clipboard: Mutex<Option<CopiedNodes>>,
 }
 
 /// ノードを選んで取り込むための、取り込み元の NodeSet の内容
@@ -225,6 +228,26 @@ impl AppState {
         })
     }
 
+    /// 開いている NodeSet の `node_ids` のノードを子孫ごとコピーし、コピーした最上位のノードの数を返す
+    pub fn copy_nodes(&self, node_ids: Vec<NodeId>) -> Result<usize, CommandError> {
+        self.with_editor(|editor| {
+            let copied = CopiedNodes::new(editor.set(), &node_ids)?;
+            let count = copied.count();
+            *self.lock_clipboard() = Some(copied);
+            Ok(count)
+        })
+    }
+
+    /// コピーしたノードを `parent` の下（無ければ最上位）に貼り付ける
+    pub fn paste_nodes(&self, parent: Option<NodeId>) -> Result<EditorView, CommandError> {
+        self.with_editor(|editor| {
+            let clipboard = self.lock_clipboard();
+            let copied = clipboard.as_ref().ok_or(CommandError::NothingCopied)?;
+            let focus = editor.paste_nodes(copied, parent.as_ref())?;
+            Ok(self.view(editor, focus))
+        })
+    }
+
     /// `node_ids` のノードとその子孫（空ならすべて）の一覧を、表として `path` に書き出す
     pub fn export_nodes(
         &self,
@@ -327,6 +350,12 @@ impl AppState {
 
     fn lock_import_source(&self) -> MutexGuard<'_, Option<NodeSet>> {
         self.import_source
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lock_clipboard(&self) -> MutexGuard<'_, Option<CopiedNodes>> {
+        self.clipboard
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
@@ -489,6 +518,24 @@ pub fn import_nodes(
     parent: Option<ParentLink>,
 ) -> Result<EditorView, CommandError> {
     state.import_nodes(node_ids, parent)
+}
+
+/// ノードを子孫ごとコピーする
+#[tauri::command]
+pub fn copy_nodes(
+    state: State<'_, AppState>,
+    node_ids: Vec<NodeId>,
+) -> Result<usize, CommandError> {
+    state.copy_nodes(node_ids)
+}
+
+/// コピーしたノードを貼り付ける
+#[tauri::command]
+pub fn paste_nodes(
+    state: State<'_, AppState>,
+    parent: Option<NodeId>,
+) -> Result<EditorView, CommandError> {
+    state.paste_nodes(parent)
 }
 
 /// ノードの一覧を CSV・Markdown の表として書き出す
@@ -943,6 +990,38 @@ mod tests {
             state.import_nodes(vec![], None),
             Err(CommandError::Edit(EditError::EmptySelection))
         ));
+    }
+
+    #[test]
+    fn copies_and_pastes_nodes_between_nodesets() {
+        let state = AppState::default();
+        assert!(matches!(
+            state.copy_nodes(vec![NodeId::numeric(1, 5001)]),
+            Err(CommandError::NoDocument)
+        ));
+        state.open(fixture("rich_nodeset2.xml")).unwrap();
+        assert!(matches!(
+            state.paste_nodes(None),
+            Err(CommandError::NothingCopied)
+        ));
+        assert!(matches!(
+            state.copy_nodes(vec![]),
+            Err(CommandError::Edit(EditError::EmptySelection))
+        ));
+        assert_eq!(state.copy_nodes(vec![NodeId::numeric(1, 5001)]).unwrap(), 1);
+
+        // 別の NodeSet を開いても、コピーしたノードを貼り付けられる
+        state.open(fixture("minimal_nodeset2.xml")).unwrap();
+        let view = state.paste_nodes(None).unwrap();
+        assert_eq!(view.focus_node_id, Some(NodeId::numeric(1, 1003)));
+        assert!(view.can_undo);
+        assert!(view
+            .overview
+            .nodes
+            .iter()
+            .any(|n| n.base().browse_name.to_string() == "1:Pump1"));
+        let again = state.paste_nodes(Some(NodeId::numeric(0, 85))).unwrap();
+        assert_ne!(again.focus_node_id, view.focus_node_id);
     }
 
     #[test]

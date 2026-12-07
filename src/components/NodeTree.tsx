@@ -27,12 +27,19 @@ interface NodeTreeProps {
    * 最後の要素が操作の対象になる。省略すると複数選択できない
    */
   onSelectMany?: (indexes: number[]) => void;
+  /**
+   * ノードをドラッグして別のノードの上に落としたとき。選んだノードをドラッグすれば選んだノードすべて、
+   * そうでなければドラッグしたノードだけを `parentIndex` のノードの下へ移す。省略するとドラッグできない
+   */
+  onDropNodes?: (indexes: number[], parentIndex: number) => void;
 }
 
 /** ツリーの 1 行の高さ（px）。CSS の `.tree-row` と合わせる */
 export const ROW_HEIGHT = 22;
 /** 見えている範囲の前後に余分に描く行数 */
 const OVERSCAN = 20;
+/** マウスを押したままこれだけ（px）動かすとドラッグになる */
+const DRAG_DISTANCE = 5;
 /** 表示領域の高さが分からないとき（レイアウト前など）に仮に使う高さ（px） */
 const FALLBACK_HEIGHT = 600;
 
@@ -103,6 +110,7 @@ export function NodeTree({
   selectedIndexes,
   onSelect,
   onSelectMany,
+  onDropNodes,
 }: NodeTreeProps) {
   const { t } = useI18n();
   const id = useId();
@@ -117,6 +125,15 @@ export function NodeTree({
   const scrollRef = useRef<HTMLDivElement>(null);
   /** 選択が変わってから、その行をまだスクロールして見せていない */
   const revealPending = useRef(false);
+  /** キーボードで選んだ行に、まだフォーカスを移していない */
+  const focusPending = useRef(false);
+  /**
+   * 押した行と位置、動かし始めていれば動かすノード（押していなければ null）。
+   * WKWebView では HTML5 のドラッグ＆ドロップが始まらないため、マウスの押下・移動・離すで扱う
+   */
+  const drag = useRef<{ from: number; x: number; y: number; moving: number[] | null } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [dropTarget, setDropTarget] = useState<number | null>(null);
 
   const filtered = useMemo(
     () => filterTree(nodes, tree, deferredQuery),
@@ -173,6 +190,10 @@ export function NodeTree({
     if (row) {
       revealPending.current = false;
       row.scrollIntoView({ block: 'nearest' });
+      if (focusPending.current) {
+        focusPending.current = false;
+        row.querySelector<HTMLElement>('.tree-label')?.focus();
+      }
       return;
     }
     const position = rows.findIndex((r) => r.item.index === selectedIndex);
@@ -183,6 +204,19 @@ export function NodeTree({
       setViewport((current) => ({ ...current, top }));
     }
   });
+
+  // ツリーの外で離したらドラッグをやめる（行の上で離したときは行のハンドラが先に処理する）
+  useEffect(() => {
+    const cancel = () => {
+      if (drag.current) {
+        drag.current = null;
+        setDragging(false);
+        setDropTarget(null);
+      }
+    };
+    window.addEventListener('mouseup', cancel);
+    return () => window.removeEventListener('mouseup', cancel);
+  }, []);
 
   if (tree.length === 0) {
     return <p className="placeholder">{t.noNodes}</p>;
@@ -210,6 +244,94 @@ export function NodeTree({
     } else {
       onSelect(index);
     }
+  };
+
+  /** ↑↓ で前後の行、→ で開くか最初の子、← で閉じるか親、Home / End で最初・最後の行を選ぶ */
+  const handleTreeKey = (event: KeyboardEvent<HTMLUListElement>) => {
+    const position = rows.findIndex((row) => row.item.index === selectedIndex);
+    const current = position >= 0 ? rows[position] : null;
+    let next: number | null = null;
+    switch (event.key) {
+      case 'ArrowDown':
+        next = rows[current ? Math.min(position + 1, rows.length - 1) : 0].item.index;
+        break;
+      case 'ArrowUp':
+        next = rows[current ? Math.max(position - 1, 0) : rows.length - 1].item.index;
+        break;
+      case 'Home':
+        next = rows[0].item.index;
+        break;
+      case 'End':
+        next = rows[rows.length - 1].item.index;
+        break;
+      case 'ArrowRight':
+        if (current && current.item.children.length > 0) {
+          if (shownExpanded.has(current.item.index)) {
+            next = current.item.children[0].index;
+          } else {
+            toggle(current.item.index);
+          }
+        }
+        break;
+      case 'ArrowLeft':
+        if (current) {
+          if (!searching && current.item.children.length > 0 && expanded.has(current.item.index)) {
+            toggle(current.item.index);
+          } else {
+            const path = pathTo(filtered.tree, current.item.index);
+            next = path.length > 1 ? path[path.length - 2] : null;
+          }
+        }
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    if (next !== null && next !== selectedIndex) {
+      focusPending.current = true;
+      onSelect(next);
+    }
+  };
+
+  /** `index` のノードを `moving` の新しい親にできるか（自分自身とその子孫は親にできない） */
+  const canDropOn = (moving: number[], index: number) =>
+    !pathTo(tree, index).some((ancestor) => moving.includes(ancestor));
+
+  const handleMouseDown = (event: MouseEvent, index: number) => {
+    if (event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey)) {
+      drag.current = { from: index, x: event.clientX, y: event.clientY, moving: null };
+    }
+  };
+
+  const handleMouseMove = (event: MouseEvent, index: number) => {
+    const current = drag.current;
+    if (!current) {
+      return;
+    }
+    if (!current.moving) {
+      // 少し動かしただけならクリックとして扱う
+      const distance = Math.abs(event.clientX - current.x) + Math.abs(event.clientY - current.y);
+      if (distance < DRAG_DISTANCE) {
+        return;
+      }
+      current.moving = selectedSet.has(current.from) ? [...selected] : [current.from];
+      setDragging(true);
+    }
+    setDropTarget(canDropOn(current.moving, index) ? index : null);
+  };
+
+  const handleMouseUp = (index: number) => {
+    const moving = drag.current?.moving;
+    endDrag();
+    if (moving && canDropOn(moving, index)) {
+      onDropNodes?.(moving, index);
+    }
+  };
+
+  const endDrag = () => {
+    drag.current = null;
+    setDragging(false);
+    setDropTarget(null);
   };
 
   const toggle = (index: number) => {
@@ -246,7 +368,16 @@ export function NodeTree({
         aria-selected={selectedSet.has(item.index)}
         aria-expanded={hasChildren ? isExpanded : undefined}
       >
-        <div className="tree-row" style={{ paddingLeft: `${(level - 1) * 16}px` }}>
+        <div
+          className={dropTarget === item.index ? 'tree-row drop-target' : 'tree-row'}
+          style={{ paddingLeft: `${(level - 1) * 16}px` }}
+          {...(onDropNodes && {
+            onMouseDown: (event: MouseEvent) => handleMouseDown(event, item.index),
+            onMouseMove: (event: MouseEvent) => handleMouseMove(event, item.index),
+            onMouseLeave: () => setDropTarget((target) => (target === item.index ? null : target)),
+            onMouseUp: () => handleMouseUp(item.index),
+          })}
+        >
           {hasChildren ? (
             <button
               type="button"
@@ -304,7 +435,9 @@ export function NodeTree({
             role="tree"
             aria-label={t.nodes}
             aria-multiselectable={onSelectMany ? true : undefined}
-            className="node-tree"
+            className={dragging ? 'node-tree dragging' : 'node-tree'}
+            tabIndex={-1}
+            onKeyDown={handleTreeKey}
             style={{
               height: `${rows.length * ROW_HEIGHT}px`,
               paddingTop: `${first * ROW_HEIGHT}px`,

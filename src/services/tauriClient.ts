@@ -79,6 +79,16 @@ export async function importNodes(
   return invoke<EditorView>('import_nodes', { nodeIds, parent });
 }
 
+/** ノードを子孫ごとコピーし、コピーした（最上位の）ノードの数を返す */
+export async function copyNodes(nodeIds: string[]): Promise<number> {
+  return invoke<number>('copy_nodes', { nodeIds });
+}
+
+/** コピーしたノードを `parent` の下（null なら最上位）に貼り付ける。別の NodeSet にも貼り付けられる */
+export async function pasteNodes(parent: string | null): Promise<EditorView> {
+  return invoke<EditorView>('paste_nodes', { parent });
+}
+
 /** CSV の各行から作るノードと、作れない理由を調べる（NodeSet は変えない） */
 export async function previewCsvNodes(path: string): Promise<CsvRow[]> {
   return invoke<CsvRow[]>('preview_csv_nodes', { path });

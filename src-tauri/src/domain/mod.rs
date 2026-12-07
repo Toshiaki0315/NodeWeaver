@@ -1,4 +1,5 @@
 pub mod argument;
+pub mod clipboard;
 pub mod csv_nodes;
 pub mod data_type;
 pub mod defaults;
@@ -26,6 +27,7 @@ pub mod value;
 use thiserror::Error;
 
 pub use argument::Argument;
+pub use clipboard::CopiedNodes;
 pub use csv_nodes::{plan_csv_nodes, CsvError, CsvProblem, CsvRow};
 pub use data_type::{DataTypeDefinition, DataTypeField};
 pub use definition::{definition_kind, definition_kinds, DefinitionKind};

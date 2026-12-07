@@ -38,6 +38,8 @@ pub fn run() {
             commands::remove_reference_nodeset,
             commands::open_import_source,
             commands::import_nodes,
+            commands::copy_nodes,
+            commands::paste_nodes,
             commands::export_nodes_table,
             commands::preview_csv_nodes,
             commands::add_csv_nodes,

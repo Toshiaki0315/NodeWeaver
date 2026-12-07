@@ -32,6 +32,8 @@ import {
   getAppVersion,
   getReferenceGraph,
   importNodes,
+  copyNodes,
+  pasteNodes,
   loadReferenceNodeSet,
   onCloseRequested,
   openImportSource,
@@ -215,6 +217,20 @@ describe('tauriClient', () => {
       nodeIds: ['ns=1;i=1'],
       parent,
     });
+  });
+
+  it('copyNodes and pasteNodes invoke their commands', async () => {
+    invokeMock.mockResolvedValueOnce(2);
+    await expect(copyNodes(['ns=1;i=1', 'ns=1;i=2'])).resolves.toBe(2);
+    expect(invokeMock).toHaveBeenLastCalledWith('copy_nodes', {
+      nodeIds: ['ns=1;i=1', 'ns=1;i=2'],
+    });
+    invokeMock.mockResolvedValueOnce(sampleView);
+    await expect(pasteNodes('ns=1;i=5')).resolves.toBe(sampleView);
+    expect(invokeMock).toHaveBeenLastCalledWith('paste_nodes', { parent: 'ns=1;i=5' });
+    invokeMock.mockResolvedValueOnce(sampleView);
+    await pasteNodes(null);
+    expect(invokeMock).toHaveBeenLastCalledWith('paste_nodes', { parent: null });
   });
 
   it('previewCsvNodes and addCsvNodes invoke their commands', async () => {

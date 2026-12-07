@@ -8,6 +8,7 @@ import {
   applyEdit,
   compareNodeSet,
   confirm,
+  copyNodes,
   createNodeSet,
   exportNodesTable,
   getReferenceGraph,
@@ -16,6 +17,7 @@ import {
   onCloseRequested,
   openImportSource,
   openNodeSet,
+  pasteNodes,
   previewCsvNodes,
   pickCsvFile,
   pickExportPath,
@@ -59,6 +61,8 @@ vi.mock('../services/tauriClient', () => ({
   previewCsvNodes: vi.fn(),
   addCsvNodes: vi.fn(),
   compareNodeSet: vi.fn(),
+  copyNodes: vi.fn(),
+  pasteNodes: vi.fn(),
 }));
 
 vi.mock('../components/ReferenceGraphView', () => ({
@@ -103,6 +107,8 @@ const pickCsvMock = vi.mocked(pickCsvFile);
 const previewCsvMock = vi.mocked(previewCsvNodes);
 const addCsvMock = vi.mocked(addCsvNodes);
 const compareMock = vi.mocked(compareNodeSet);
+const copyMock = vi.mocked(copyNodes);
+const pasteMock = vi.mocked(pasteNodes);
 const unlistenClose = vi.fn();
 
 /** App が登録したウィンドウクローズ要求のハンドラ */
@@ -918,6 +924,180 @@ describe('App', () => {
       select('Reset');
       addToSelection('Reset');
       expect(screen.getByText('Select a node to see its attributes')).toBeInTheDocument();
+    });
+  });
+
+  describe('copy, paste, keyboard and drag and drop', () => {
+    function addToSelection(name: string) {
+      fireEvent.click(screen.getByRole('button', { name: `Select ${name}` }), { metaKey: true });
+    }
+    const status = () => screen.getByTestId('status-text');
+    const edited = (extra: Partial<EditorView> = {}) => ({
+      ...sampleView,
+      canUndo: true,
+      dirty: true,
+      ...extra,
+    });
+
+    it('copies and pastes nodes with the toolbar and the keyboard', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      const copyButton = screen.getByRole('button', { name: 'Copy' });
+      const pasteButton = screen.getByRole('button', { name: 'Paste' });
+      expect(copyButton).toBeDisabled();
+      expect(pasteButton).toBeDisabled();
+
+      select('Temperature');
+      copyMock.mockResolvedValueOnce(1);
+      fireEvent.keyDown(window, { key: 'c', metaKey: true });
+      await waitFor(() => expect(status()).toHaveTextContent('Copied 1 node'));
+      expect(copyMock).toHaveBeenLastCalledWith(['ns=1;i=1002']);
+      expect(pasteButton).toBeEnabled();
+      expect(pasteButton).toHaveAttribute('title', 'Paste under Temperature (⌘V)');
+
+      pasteMock.mockResolvedValueOnce(edited({ focusNodeId: 'ns=1;i=2000' }));
+      fireEvent.keyDown(window, { key: 'v', metaKey: true });
+      await waitFor(() => expect(status()).toHaveTextContent('Pasted 1 node'));
+      expect(pasteMock).toHaveBeenLastCalledWith('ns=1;i=1002');
+      // 貼り付けたノードを選ぶ
+      expect(detailsHeading()).toHaveTextContent('Reset');
+
+      // 何も選んでいなければ最上位に貼り付ける
+      addToSelection('Reset');
+      expect(copyButton).toBeDisabled();
+      expect(pasteButton).toHaveAttribute('title', 'Paste at the top level (⌘V)');
+      pasteMock.mockResolvedValueOnce(edited());
+      fireEvent.click(pasteButton);
+      await waitFor(() => expect(pasteMock).toHaveBeenLastCalledWith(null));
+
+      // ツールバーのボタンでも複数のノードをコピーできる
+      select('SampleDevice');
+      addToSelection('Reset');
+      copyMock.mockResolvedValueOnce(2);
+      fireEvent.click(copyButton);
+      await waitFor(() => expect(status()).toHaveTextContent('Copied 2 nodes'));
+      expect(copyMock).toHaveBeenLastCalledWith(['ns=1;i=1001', 'ns=1;i=2000']);
+    });
+
+    it('leaves copy and paste of text to the text fields', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      select('SampleDevice');
+      fireEvent.keyDown(screen.getByDisplayValue('1:SampleDevice'), { key: 'c', metaKey: true });
+      fireEvent.keyDown(screen.getByDisplayValue('1:SampleDevice'), { key: 'v', metaKey: true });
+      const selection = vi
+        .spyOn(window, 'getSelection')
+        .mockReturnValue({ isCollapsed: false } as Selection);
+      fireEvent.keyDown(window, { key: 'c', metaKey: true });
+      selection.mockRestore();
+      // 何もコピーしていなければ貼り付けない
+      fireEvent.keyDown(window, { key: 'v', metaKey: true });
+      expect(copyMock).not.toHaveBeenCalled();
+      expect(pasteMock).not.toHaveBeenCalled();
+    });
+
+    it('shows why nodes could not be copied or pasted', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      select('Reset');
+      copyMock.mockRejectedValueOnce({ code: 'nodeNotFound', nodeId: 'ns=1;i=2000', message: '' });
+      fireEvent.keyDown(window, { key: 'c', metaKey: true });
+      expect(await screen.findByRole('alert')).toHaveTextContent('ns=1;i=2000');
+
+      copyMock.mockResolvedValueOnce(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      pasteMock.mockRejectedValueOnce({
+        code: 'cannotPasteInto',
+        nodeId: 'ns=1;i=2000',
+        message: '',
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Nodes cannot be pasted under ns=1;i=2000',
+      );
+    });
+
+    it('duplicates, deletes and searches with the keyboard', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      // 選んでいなければ何もしない
+      fireEvent.keyDown(window, { key: 'd', metaKey: true });
+      fireEvent.keyDown(window, { key: 'Delete' });
+      expect(applyMock).not.toHaveBeenCalled();
+      expect(confirmMock).not.toHaveBeenCalled();
+
+      select('Temperature');
+      expect(screen.getByRole('button', { name: 'Duplicate node' })).toHaveAttribute(
+        'aria-keyshortcuts',
+        'Meta+D',
+      );
+      expect(screen.getByRole('button', { name: 'Delete node' })).toHaveAttribute(
+        'aria-keyshortcuts',
+        'Delete',
+      );
+      applyMock.mockResolvedValueOnce(edited());
+      fireEvent.keyDown(window, { key: 'd', metaKey: true });
+      await waitFor(() =>
+        expect(applyMock).toHaveBeenLastCalledWith({
+          type: 'duplicateNode',
+          nodeId: 'ns=1;i=1002',
+        }),
+      );
+
+      // 入力欄の中の Backspace は文字を消すだけ
+      fireEvent.keyDown(screen.getByDisplayValue('1:Temperature'), { key: 'Backspace' });
+      expect(confirmMock).not.toHaveBeenCalled();
+      confirmMock.mockResolvedValueOnce(true);
+      applyMock.mockResolvedValueOnce(edited());
+      fireEvent.keyDown(window, { key: 'Backspace' });
+      await waitFor(() =>
+        expect(applyMock).toHaveBeenLastCalledWith({ type: 'deleteNode', nodeId: 'ns=1;i=1002' }),
+      );
+      expect(confirmMock).toHaveBeenCalledWith(messages.en.deleteDialog('Temperature'));
+
+      select('SampleDevice');
+      addToSelection('Reset');
+      expect(screen.getByRole('button', { name: 'Duplicate 2 nodes' })).toHaveAttribute(
+        'title',
+        '⌘D',
+      );
+      expect(screen.getByRole('button', { name: 'Delete 2 nodes' })).toHaveAttribute('title', '⌫');
+      applyMock.mockResolvedValueOnce(edited());
+      fireEvent.keyDown(window, { key: 'D', ctrlKey: true });
+      await waitFor(() =>
+        expect(applyMock).toHaveBeenLastCalledWith({
+          type: 'duplicateNodes',
+          nodeIds: ['ns=1;i=1001', 'ns=1;i=2000'],
+        }),
+      );
+      confirmMock.mockResolvedValueOnce(false);
+      fireEvent.keyDown(window, { key: 'Delete' });
+      await waitFor(() =>
+        expect(confirmMock).toHaveBeenLastCalledWith(messages.en.deleteNodesDialog(2)),
+      );
+
+      fireEvent.keyDown(window, { key: 'f', metaKey: true });
+      expect(screen.getByRole('searchbox', { name: 'Search nodes' })).toHaveFocus();
+    });
+
+    it('moves nodes by dragging them onto another node', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      select('Reset');
+      const row = (name: string) =>
+        screen.getByRole('button', { name: `Select ${name}` }).parentElement as HTMLElement;
+      applyMock.mockResolvedValueOnce(edited({ focusNodeId: 'ns=1;i=2000' }));
+      fireEvent.mouseDown(row('Reset'), { button: 0, clientX: 10, clientY: 60 });
+      fireEvent.mouseMove(row('SampleDevice'), { clientX: 10, clientY: 10 });
+      fireEvent.mouseUp(row('SampleDevice'));
+      await waitFor(() =>
+        expect(applyMock).toHaveBeenLastCalledWith({
+          type: 'moveNodesInto',
+          nodeIds: ['ns=1;i=2000'],
+          parent: 'ns=1;i=1001',
+        }),
+      );
     });
   });
 
