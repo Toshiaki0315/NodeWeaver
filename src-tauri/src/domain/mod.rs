@@ -1,4 +1,5 @@
 pub mod argument;
+pub mod csv_nodes;
 pub mod data_type;
 pub mod defaults;
 pub mod definition;
@@ -23,6 +24,7 @@ pub mod validation;
 use thiserror::Error;
 
 pub use argument::Argument;
+pub use csv_nodes::{plan_csv_nodes, CsvError, CsvProblem, CsvRow};
 pub use data_type::{DataTypeDefinition, DataTypeField};
 pub use definition::{definition_kind, definition_kinds, DefinitionKind};
 pub use editor::{Edit, EditError, EditorView, NodeSetEditor, ParentLink, ValueEdit};

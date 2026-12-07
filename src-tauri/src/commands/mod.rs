@@ -8,9 +8,9 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::domain::{
-    build_tree, export_nodes, new_nodeset, reference_graph, Edit, EditorView, ExportFormat, NodeId,
-    NodeSet, NodeSetEditor, ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet,
-    TreeItem, UANode,
+    build_tree, export_nodes, new_nodeset, plan_csv_nodes, reference_graph, CsvRow, Edit,
+    EditError, EditorView, ExportFormat, NodeId, NodeSet, NodeSetEditor, ParentLink,
+    ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, TreeItem, UANode,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -229,6 +229,23 @@ impl AppState {
                 .map_err(CommandError::NodeNotFound)?;
             write_atomically(Path::new(&path), &table)
                 .map_err(|source| CommandError::Write { path, source })
+        })
+    }
+
+    /// CSV の各行から作るノードと、作れない理由（NodeSet は変えない）
+    pub fn preview_csv_nodes(&self, path: String) -> Result<Vec<CsvRow>, CommandError> {
+        self.with_editor(|editor| {
+            let csv = read_file(&path)?;
+            plan_csv_nodes(editor.set(), &csv).map_err(|err| EditError::from(err).into())
+        })
+    }
+
+    /// CSV の問題の無い行のノードを作る
+    pub fn add_csv_nodes(&self, path: String) -> Result<EditorView, CommandError> {
+        self.with_editor(|editor| {
+            let csv = read_file(&path)?;
+            let focus = editor.add_csv_nodes(&csv)?;
+            Ok(self.view(editor, focus))
         })
     }
 
@@ -466,10 +483,24 @@ pub fn export_nodes_table(
     state.export_nodes(node_ids, format, path)
 }
 
+/// CSV の各行から作るノードと、作れない理由
+#[tauri::command(async)]
+pub fn preview_csv_nodes(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Vec<CsvRow>, CommandError> {
+    state.preview_csv_nodes(path)
+}
+
+/// CSV の問題の無い行のノードを作る
+#[tauri::command]
+pub fn add_csv_nodes(state: State<'_, AppState>, path: String) -> Result<EditorView, CommandError> {
+    state.add_csv_nodes(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::EditError;
     use crate::xml::XmlError;
     use std::path::PathBuf;
 
@@ -941,6 +972,43 @@ mod tests {
                 missing_dir.to_string_lossy().into_owned()
             ),
             Err(CommandError::Write { .. })
+        ));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn previews_and_adds_nodes_from_csv() {
+        let dir = scratch_dir("csv-nodes");
+        let path = dir.join("nodes.csv");
+        let path_text = path.to_string_lossy().into_owned();
+        std::fs::write(
+            &path,
+            "NodeClass,BrowseName,Parent\nVariable,1:Pressure,ns=1;i=1001\nMethod,1:Lonely,\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            AppState::default().preview_csv_nodes(path_text.clone()),
+            Err(CommandError::NoDocument)
+        ));
+
+        let state = opened();
+        let rows = state.preview_csv_nodes(path_text.clone()).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].node_id, Some(NodeId::numeric(1, 1003)));
+        assert!(!rows[1].problems.is_empty());
+
+        let view = state.add_csv_nodes(path_text.clone()).unwrap();
+        assert_eq!(view.focus_node_id, Some(NodeId::numeric(1, 1003)));
+        assert_eq!(view.overview.nodes.len(), 3);
+
+        std::fs::write(&path, "NodeClass\nObject\n").unwrap();
+        assert!(matches!(
+            state.preview_csv_nodes(path_text.clone()),
+            Err(CommandError::Edit(EditError::Csv(_)))
+        ));
+        assert!(matches!(
+            state.add_csv_nodes(dir.join("missing.csv").to_string_lossy().into_owned()),
+            Err(CommandError::Io { .. })
         ));
         std::fs::remove_dir_all(&dir).unwrap();
     }

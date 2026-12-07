@@ -5,6 +5,7 @@ use std::collections::{HashSet, VecDeque};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::csv_nodes::CsvError;
 use super::definition::update_definition;
 use super::graph::OTHER_REFERENCE_TYPES;
 use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
@@ -220,6 +221,10 @@ pub enum EditError {
     EmptyReferenceType,
     #[error("No nodes are selected")]
     EmptySelection,
+    #[error(transparent)]
+    Csv(#[from] CsvError),
+    #[error("No row of the CSV file can be added")]
+    NoNodesToAdd,
     #[error("Only Objects, Variables and Methods can be moved ({0})")]
     CannotMove(NodeId),
     #[error("{0} cannot be moved under itself or one of its children")]
@@ -336,6 +341,18 @@ impl NodeSetEditor {
         self.change(|set| {
             super::import::import_nodes(set, source, node_ids, parent)
                 .map(|roots| roots.into_iter().next())
+        })
+    }
+
+    /// CSV（書き出しと同じ列）の問題の無い行のノードを作る。
+    /// 1 回の編集として元に戻せる。最初に作ったノードの NodeId を返す
+    pub fn add_csv_nodes(&mut self, csv: &str) -> Result<Option<NodeId>, EditError> {
+        self.change(|set| {
+            let added = super::csv_nodes::add_csv_nodes(set, csv)?;
+            match added.first() {
+                Some(first) => Ok(Some(first.clone())),
+                None => Err(EditError::NoNodesToAdd),
+            }
         })
     }
 
@@ -818,7 +835,7 @@ fn add_node(
 }
 
 /// 最上位ノードの親（参照型, ns=0 の数値 NodeId）
-fn top_level_parent(node_class: NodeClass) -> Option<(&'static str, u32)> {
+pub(super) fn top_level_parent(node_class: NodeClass) -> Option<(&'static str, u32)> {
     match node_class {
         NodeClass::Object | NodeClass::Variable => Some((ORGANIZES, OBJECTS_FOLDER_ID)),
         NodeClass::ObjectType => Some((HAS_SUBTYPE, BASE_OBJECT_TYPE_ID)),
@@ -853,7 +870,7 @@ fn add_top_level_node(
 }
 
 /// 親への逆方向参照と既定の TypeDefinition を付けてノードを追加する（NodeId の重複は呼び出し側で確認済み）
-fn insert_node(
+pub(super) fn insert_node(
     set: &mut NodeSet,
     node_class: NodeClass,
     browse_name: QualifiedName,
@@ -1996,6 +2013,28 @@ mod tests {
             .references
             .iter()
             .any(|r| !r.is_forward && r.target == device()));
+        editor.undo().unwrap();
+        assert_eq!(editor.set().nodes.len(), 2);
+    }
+
+    #[test]
+    fn adds_nodes_from_csv_and_can_undo_it() {
+        let mut editor = editor();
+        let csv =
+            "NodeClass,BrowseName,Parent\nVariable,1:Pressure,ns=1;i=1001\nMethod,1:Lonely,\n";
+        assert_eq!(
+            editor.add_csv_nodes(csv).unwrap(),
+            Some(NodeId::numeric(1, 1003))
+        );
+        assert_eq!(editor.set().nodes.len(), 3);
+        assert_eq!(
+            editor.add_csv_nodes("NodeClass,BrowseName\nMethod,1:Lonely\n"),
+            Err(EditError::NoNodesToAdd)
+        );
+        assert_eq!(
+            editor.add_csv_nodes("NodeClass\nObject\n"),
+            Err(EditError::Csv(CsvError::MissingColumn("BrowseName")))
+        );
         editor.undo().unwrap();
         assert_eq!(editor.set().nodes.len(), 2);
     }

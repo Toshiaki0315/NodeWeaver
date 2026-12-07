@@ -1,0 +1,732 @@
+//! CSV（書き出しと同じ列）からノードを一括作成する
+
+use std::collections::{HashMap, HashSet};
+
+use serde::Serialize;
+use thiserror::Error;
+
+use super::editor::{insert_node, ns0, top_level_parent, ParentLink};
+use super::references::defining_namespace;
+use super::subtree::NodeIdAllocator;
+use super::{LocalizedText, NodeClass, NodeId, NodeSet, QualifiedName, UANode};
+
+/// CSV の 1 行から作るノードと、作れない理由
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CsvRow {
+    /// CSV の行番号（1 始まり、見出しを含む）
+    pub line: usize,
+    pub node_class: String,
+    /// 作るノードの NodeId（問題があって作らない行は None）
+    pub node_id: Option<NodeId>,
+    pub browse_name: String,
+    /// 親（型なら上位の型）
+    pub parent: Option<NodeId>,
+    pub problems: Vec<CsvProblem>,
+}
+
+/// 行のノードを作れない理由
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum CsvProblem {
+    UnknownNodeClass {
+        value: String,
+    },
+    EmptyBrowseName,
+    InvalidBrowseName {
+        value: String,
+    },
+    InvalidNodeId {
+        value: String,
+    },
+    DuplicateNodeId {
+        node_id: NodeId,
+    },
+    InvalidParent {
+        value: String,
+    },
+    ParentNotFound {
+        node_id: NodeId,
+    },
+    /// Method は親が要る
+    NeedsParent,
+    /// 親の行に問題があって作らない
+    ParentHasProblems {
+        line: usize,
+    },
+    InvalidTypeDefinition {
+        value: String,
+    },
+}
+
+/// CSV 全体を読めない理由
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum CsvError {
+    #[error("The CSV file has no header row")]
+    Empty,
+    #[error("The CSV file has no {0} column")]
+    MissingColumn(&'static str),
+    #[error("A quoted value starting on line {0} is not closed")]
+    UnterminatedQuote(usize),
+}
+
+const OBJECTS_FOLDER_ID: u32 = 85;
+const PROPERTY_TYPE_ID: u32 = 68;
+
+/// CSV の各行から作るノードを決める（NodeSet は変えない）
+pub fn plan_csv_nodes(set: &NodeSet, csv: &str) -> Result<Vec<CsvRow>, CsvError> {
+    Ok(plan(set, csv)?.into_iter().map(|row| row.row).collect())
+}
+
+/// 問題の無い行のノードを作り、作ったノードの NodeId を返す
+pub(super) fn add_csv_nodes(set: &mut NodeSet, csv: &str) -> Result<Vec<NodeId>, CsvError> {
+    let planned = plan(set, csv)?;
+    let mut added = Vec::new();
+    for row in planned {
+        let (Some(node_id), Some(node)) = (row.row.node_id, row.node) else {
+            continue;
+        };
+        insert_node(
+            set,
+            node.node_class,
+            node.browse_name,
+            node_id.clone(),
+            Some(node.link),
+            node.parent_node_id,
+        );
+        let inserted = set.nodes.last_mut().expect("the node was just inserted");
+        let base = inserted.base_mut();
+        if let Some(text) = node.display_name {
+            base.display_name = LocalizedText::new(text);
+        }
+        base.description = node.description.map(LocalizedText::new);
+        if let Some(type_definition) = node.type_definition {
+            if let Some(r) = base
+                .references
+                .iter_mut()
+                .find(|r| r.is_forward && r.reference_type == "HasTypeDefinition")
+            {
+                r.target = type_definition;
+            }
+        }
+        if let Some(data_type) = node.data_type {
+            match inserted {
+                UANode::Variable(v) => v.data_type = data_type,
+                UANode::VariableType(v) => v.data_type = data_type,
+                _ => {}
+            }
+        }
+        added.push(node_id);
+    }
+    Ok(added)
+}
+
+/// 作るノードの中身（問題の無い行だけ）
+struct NewNode {
+    node_class: NodeClass,
+    browse_name: QualifiedName,
+    link: ParentLink,
+    parent_node_id: Option<NodeId>,
+    display_name: Option<String>,
+    description: Option<String>,
+    type_definition: Option<NodeId>,
+    data_type: Option<String>,
+}
+
+struct Planned {
+    row: CsvRow,
+    node: Option<NewNode>,
+}
+
+/// 1 行の値を読んだ結果（親はまだ確かめていない）
+struct Parsed {
+    line: usize,
+    node_class: Option<NodeClass>,
+    browse_name: Option<QualifiedName>,
+    node_id: Option<NodeId>,
+    parent: Option<NodeId>,
+    reference_type: Option<String>,
+    type_definition: Option<NodeId>,
+    display_name: Option<String>,
+    description: Option<String>,
+    data_type: Option<String>,
+    row: CsvRow,
+}
+
+fn plan(set: &NodeSet, csv: &str) -> Result<Vec<Planned>, CsvError> {
+    let mut records = records(csv)?.into_iter();
+    let (_, header) = records.next().ok_or(CsvError::Empty)?;
+    let columns = Columns::new(&header)?;
+    let default_namespace = own_namespace(set);
+
+    // 1. 値を読む
+    let mut taken: HashSet<NodeId> = set.nodes.iter().map(|n| n.node_id().clone()).collect();
+    let mut parsed: Vec<Parsed> = records
+        .map(|(line, fields)| {
+            parse_row(set, &columns, line, &fields, default_namespace, &mut taken)
+        })
+        .collect();
+
+    // 2. NodeId の無い行に空いている番号を割り当てる
+    let mut allocator = NodeIdAllocator::new(set);
+    for row in parsed.iter_mut() {
+        if row.node_id.is_some() || !row.row.problems.is_empty() {
+            continue;
+        }
+        let namespace = row
+            .browse_name
+            .as_ref()
+            .map_or(0, |name| name.namespace_index);
+        let node_id = loop {
+            let candidate = allocator.next(namespace);
+            if !taken.contains(&candidate) {
+                break candidate;
+            }
+        };
+        taken.insert(node_id.clone());
+        row.node_id = Some(node_id);
+    }
+
+    // 3. 親を確かめる（親の行に問題があれば、子の行も作らない）
+    let line_of: HashMap<NodeId, usize> = parsed
+        .iter()
+        .enumerate()
+        .filter_map(|(i, row)| row.node_id.clone().map(|id| (id, i)))
+        .collect();
+    for row in parsed.iter_mut() {
+        if let Some(problem) = parent_problem(set, row, &line_of) {
+            row.row.problems.push(problem);
+        }
+    }
+    loop {
+        let failed: Vec<(usize, usize)> = parsed
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.row.problems.is_empty())
+            .filter_map(|(i, row)| {
+                let parent = line_of.get(row.parent.as_ref()?)?;
+                (!parsed[*parent].row.problems.is_empty()).then(|| (i, parsed[*parent].line))
+            })
+            .collect();
+        if failed.is_empty() {
+            break;
+        }
+        for (i, line) in failed {
+            parsed[i]
+                .row
+                .problems
+                .push(CsvProblem::ParentHasProblems { line });
+        }
+    }
+
+    Ok(parsed
+        .into_iter()
+        .map(|row| finish(set, row, &line_of))
+        .collect())
+}
+
+fn parse_row(
+    set: &NodeSet,
+    columns: &Columns,
+    line: usize,
+    fields: &[String],
+    default_namespace: u16,
+    taken: &mut HashSet<NodeId>,
+) -> Parsed {
+    let value = |column: Option<usize>| {
+        column
+            .and_then(|i| fields.get(i))
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let text = |column: Option<usize>| {
+        column
+            .and_then(|i| fields.get(i))
+            .map(|v| v.to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let mut problems = Vec::new();
+
+    let class_text = value(Some(columns.node_class)).unwrap_or_default();
+    let node_class = NodeClass::from_element_name(&format!("UA{class_text}"));
+    if node_class.is_none() {
+        problems.push(CsvProblem::UnknownNodeClass {
+            value: class_text.clone(),
+        });
+    }
+
+    let name_text = value(Some(columns.browse_name)).unwrap_or_default();
+    let browse_name = browse_name(&name_text, default_namespace);
+    match &browse_name {
+        _ if name_text.is_empty() => problems.push(CsvProblem::EmptyBrowseName),
+        None => problems.push(CsvProblem::InvalidBrowseName {
+            value: name_text.clone(),
+        }),
+        Some(_) => {}
+    }
+
+    let mut node_id = None;
+    if let Some(raw) = value(columns.node_id) {
+        match NodeId::parse(&raw) {
+            Ok(id) if taken.contains(&id) => {
+                problems.push(CsvProblem::DuplicateNodeId { node_id: id })
+            }
+            Ok(id) => {
+                taken.insert(id.clone());
+                node_id = Some(id);
+            }
+            Err(_) => problems.push(CsvProblem::InvalidNodeId { value: raw }),
+        }
+    }
+
+    let mut parent = None;
+    if let Some(raw) = value(columns.parent) {
+        match set.resolve_node_id(&raw) {
+            Ok(id) => parent = Some(id),
+            Err(_) => problems.push(CsvProblem::InvalidParent { value: raw }),
+        }
+    }
+
+    let mut type_definition = None;
+    if let Some(raw) = value(columns.type_definition) {
+        match set.resolve_node_id(&raw) {
+            Ok(id) => type_definition = Some(id),
+            Err(_) => problems.push(CsvProblem::InvalidTypeDefinition { value: raw }),
+        }
+    }
+
+    let shown_name = browse_name
+        .as_ref()
+        .map_or(name_text, |name| name.to_string());
+    Parsed {
+        line,
+        node_class,
+        browse_name,
+        node_id: if problems.is_empty() { node_id } else { None },
+        parent,
+        reference_type: value(columns.reference_type),
+        type_definition,
+        display_name: value(columns.display_name),
+        description: text(columns.description),
+        data_type: value(columns.data_type),
+        row: CsvRow {
+            line,
+            node_class: class_text,
+            node_id: None,
+            browse_name: shown_name,
+            parent: None,
+            problems,
+        },
+    }
+}
+
+/// 名前空間の番号の無い BrowseName は `default_namespace` にする
+fn browse_name(text: &str, default_namespace: u16) -> Option<QualifiedName> {
+    if text.is_empty() {
+        return None;
+    }
+    let has_namespace = text
+        .split_once(':')
+        .is_some_and(|(ns, _)| !ns.is_empty() && ns.bytes().all(|b| b.is_ascii_digit()));
+    if has_namespace {
+        QualifiedName::parse(text).ok()
+    } else {
+        Some(QualifiedName::new(default_namespace, text))
+    }
+}
+
+/// NodeSet 自身の名前空間の番号（名前空間が無ければ 0）
+fn own_namespace(set: &NodeSet) -> u16 {
+    if set.namespace_uris.is_empty() {
+        return 0;
+    }
+    let uri = defining_namespace(set);
+    let position = set
+        .namespace_uris
+        .iter()
+        .position(|u| *u == uri)
+        .unwrap_or(0);
+    u16::try_from(position + 1).unwrap_or(u16::MAX)
+}
+
+/// 親が見つからない・親が要るのに無い、という問題
+fn parent_problem(
+    set: &NodeSet,
+    row: &Parsed,
+    line_of: &HashMap<NodeId, usize>,
+) -> Option<CsvProblem> {
+    if !row.row.problems.is_empty() {
+        return None;
+    }
+    match &row.parent {
+        None if row.node_class == Some(NodeClass::Method) => Some(CsvProblem::NeedsParent),
+        None => None,
+        Some(parent) => {
+            let known = line_of.contains_key(parent)
+                || set.find_node(parent).is_some()
+                || parent.namespace_index == 0;
+            (!known).then(|| CsvProblem::ParentNotFound {
+                node_id: parent.clone(),
+            })
+        }
+    }
+}
+
+/// 問題の無い行は、親への参照と作るノードの中身を決める
+fn finish(set: &NodeSet, row: Parsed, line_of: &HashMap<NodeId, usize>) -> Planned {
+    let mut csv_row = row.row;
+    let (Some(node_class), Some(browse_name), Some(node_id), true) = (
+        row.node_class,
+        row.browse_name,
+        row.node_id,
+        csv_row.problems.is_empty(),
+    ) else {
+        return Planned {
+            row: csv_row,
+            node: None,
+        };
+    };
+    let is_type = !matches!(
+        node_class,
+        NodeClass::Object | NodeClass::Variable | NodeClass::Method
+    );
+    let (parent, default_reference) = match row.parent {
+        Some(parent) if is_type => (parent, "HasSubtype"),
+        Some(parent) if parent == ns0(OBJECTS_FOLDER_ID) => (parent, "Organizes"),
+        Some(parent)
+            if node_class == NodeClass::Variable
+                && row.type_definition == Some(ns0(PROPERTY_TYPE_ID)) =>
+        {
+            (parent, "HasProperty")
+        }
+        Some(parent) => (parent, "HasComponent"),
+        None => {
+            let (reference, id) = top_level_parent(node_class).expect("Methods have a parent");
+            (ns0(id), reference)
+        }
+    };
+    let parent_node_id = (!is_type
+        && (line_of.contains_key(&parent) || set.find_node(&parent).is_some()))
+    .then(|| parent.clone());
+    csv_row.node_id = Some(node_id);
+    csv_row.parent = Some(parent.clone());
+    Planned {
+        row: csv_row,
+        node: Some(NewNode {
+            node_class,
+            browse_name,
+            link: ParentLink {
+                node_id: parent,
+                reference_type: row
+                    .reference_type
+                    .unwrap_or_else(|| default_reference.to_string()),
+            },
+            parent_node_id,
+            display_name: row.display_name,
+            description: row.description,
+            type_definition: row.type_definition,
+            data_type: row.data_type,
+        }),
+    }
+}
+
+/// 見出しの列の位置（大文字・小文字は問わない）
+struct Columns {
+    node_class: usize,
+    browse_name: usize,
+    node_id: Option<usize>,
+    display_name: Option<usize>,
+    parent: Option<usize>,
+    reference_type: Option<usize>,
+    type_definition: Option<usize>,
+    data_type: Option<usize>,
+    description: Option<usize>,
+}
+
+impl Columns {
+    fn new(header: &[String]) -> Result<Self, CsvError> {
+        let find = |name: &str| {
+            header
+                .iter()
+                .position(|column| column.trim().eq_ignore_ascii_case(name))
+        };
+        Ok(Self {
+            node_class: find("NodeClass").ok_or(CsvError::MissingColumn("NodeClass"))?,
+            browse_name: find("BrowseName").ok_or(CsvError::MissingColumn("BrowseName"))?,
+            node_id: find("NodeId"),
+            display_name: find("DisplayName"),
+            parent: find("Parent"),
+            reference_type: find("ReferenceType"),
+            type_definition: find("TypeDefinition"),
+            data_type: find("DataType"),
+            description: find("Description"),
+        })
+    }
+}
+
+/// RFC 4180 の CSV を、始まりの行番号と値の並びに分ける（空行は飛ばす）
+fn records(csv: &str) -> Result<Vec<(usize, Vec<String>)>, CsvError> {
+    let text = csv.strip_prefix('\u{feff}').unwrap_or(csv);
+    let mut result = Vec::new();
+    let mut fields: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut line = 1;
+    let mut start = 1;
+    let mut chars = text.chars().peekable();
+    let mut push_record = |fields: &mut Vec<String>, field: &mut String, start: usize| {
+        fields.push(std::mem::take(field));
+        let record = std::mem::take(fields);
+        if !(record.len() == 1 && record[0].trim().is_empty()) {
+            result.push((start, record));
+        }
+    };
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if field.is_empty() => {
+                let quote_line = line;
+                loop {
+                    match chars.next() {
+                        Some('"') if chars.peek() == Some(&'"') => {
+                            chars.next();
+                            field.push('"');
+                        }
+                        Some('"') => break,
+                        Some(c) => {
+                            if c == '\n' {
+                                line += 1;
+                            }
+                            field.push(c);
+                        }
+                        None => return Err(CsvError::UnterminatedQuote(quote_line)),
+                    }
+                }
+            }
+            ',' => fields.push(std::mem::take(&mut field)),
+            '\r' | '\n' => {
+                if c == '\r' && chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                push_record(&mut fields, &mut field, start);
+                line += 1;
+                start = line;
+            }
+            c => field.push(c),
+        }
+    }
+    if !field.is_empty() || !fields.is_empty() {
+        push_record(&mut fields, &mut field, start);
+    }
+    if result.is_empty() {
+        return Err(CsvError::Empty);
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::UANode;
+
+    /// Objects ─ Area
+    const TARGET: &str = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:target</Uri></NamespaceUris>
+  <Models><Model ModelUri="urn:target"/></Models>
+  <Aliases><Alias Alias="PropertyType">i=68</Alias></Aliases>
+  <UAObject NodeId="ns=1;i=7" BrowseName="1:Area">
+    <DisplayName>Area</DisplayName>
+    <References><Reference ReferenceType="Organizes" IsForward="false">i=85</Reference></References>
+  </UAObject>
+</UANodeSet>"#;
+
+    /// 書き出しと同じ列（大文字・小文字は問わない）。値の無い列は省いてよい
+    const CSV: &str = "\u{feff}nodeclass,NodeId,BrowseName,DisplayName,Parent,TypeDefinition,DataType,Description\r\n\
+        Object,ns=1;i=100,1:Line,Line 1,i=85,i=58,,\"Main, \"\"north\"\" line\"\r\n\
+        Variable,,Speed,,ns=1;i=100,,Double,\r\n\
+        \r\n\
+        Variable,,1:Serial,,ns=1;i=100,PropertyType,String,\r\n\
+        Method,,1:Start,,ns=1;i=7,,,\r\n\
+        ObjectType,,1:LineType,,,,,\r\n\
+        Object,ns=1;i=200,1:Orphan,,ns=1;i=999,,,\r\n\
+        Object,,1:Child,,ns=1;i=200,,,\r\n\
+        Method,,1:Lonely,,,,,\r\n\
+        Gadget,,1:X,,,,,\r\n\
+        Object,ns=1;i=7,1:Dup,,,,,\r\n\
+        Object,bad,1:Y,,not a node,ns=1;x=1,,\r\n\
+        Object,,,,,,,\r\n";
+
+    fn target() -> NodeSet {
+        crate::xml::read_nodeset(TARGET).unwrap()
+    }
+
+    fn id(text: &str) -> NodeId {
+        NodeId::parse(text).unwrap()
+    }
+
+    fn summary(row: &CsvRow) -> String {
+        format!(
+            "{} {} {} {} {:?}",
+            row.line,
+            row.node_id.as_ref().map_or("-".into(), |id| id.to_string()),
+            row.browse_name,
+            row.parent.as_ref().map_or("-".into(), |id| id.to_string()),
+            row.problems,
+        )
+    }
+
+    #[test]
+    fn plans_the_nodes_of_each_row_and_why_some_cannot_be_made() {
+        let set = target();
+        let rows = plan_csv_nodes(&set, CSV).unwrap();
+        let summaries: Vec<String> = rows.iter().map(summary).collect();
+        assert_eq!(
+            summaries,
+            [
+                "2 ns=1;i=100 1:Line i=85 []",
+                // 名前空間の無い BrowseName は NodeSet の名前空間にする。NodeId は空いている番号
+                "3 ns=1;i=8 1:Speed ns=1;i=100 []",
+                "5 ns=1;i=9 1:Serial ns=1;i=100 []",
+                "6 ns=1;i=10 1:Start ns=1;i=7 []",
+                // 親の無い型は標準の基底型のサブタイプ
+                "7 ns=1;i=11 1:LineType i=58 []",
+                "8 - 1:Orphan - [ParentNotFound { node_id: NodeId { namespace_index: 1, identifier: Numeric(999) } }]",
+                "9 - 1:Child - [ParentHasProblems { line: 8 }]",
+                "10 - 1:Lonely - [NeedsParent]",
+                "11 - 1:X - [UnknownNodeClass { value: \"Gadget\" }]",
+                "12 - 1:Dup - [DuplicateNodeId { node_id: NodeId { namespace_index: 1, identifier: Numeric(7) } }]",
+                "13 - 1:Y - [InvalidNodeId { value: \"bad\" }, InvalidParent { value: \"not a node\" }, InvalidTypeDefinition { value: \"ns=1;x=1\" }]",
+                "14 -  - [EmptyBrowseName]",
+            ]
+        );
+        assert_eq!(rows[0].node_class, "Object");
+        assert_eq!(set, target(), "planning does not change the NodeSet");
+    }
+
+    fn refs(set: &NodeSet, text: &str) -> Vec<String> {
+        set.find_node(&id(text))
+            .unwrap()
+            .base()
+            .references
+            .iter()
+            .map(|r| format!("{} {} {}", r.reference_type, r.is_forward, r.target))
+            .collect()
+    }
+
+    #[test]
+    fn adds_the_nodes_of_the_rows_without_problems() {
+        let mut set = target();
+        let added = add_csv_nodes(&mut set, CSV).unwrap();
+        assert_eq!(
+            added,
+            [
+                "ns=1;i=100",
+                "ns=1;i=8",
+                "ns=1;i=9",
+                "ns=1;i=10",
+                "ns=1;i=11"
+            ]
+            .map(id)
+        );
+        assert_eq!(set.nodes.len(), 6);
+
+        let line = set.find_node(&id("ns=1;i=100")).unwrap();
+        assert_eq!(line.base().display_name.text, "Line 1");
+        assert_eq!(
+            line.base().description.as_ref().unwrap().text,
+            "Main, \"north\" line"
+        );
+        assert_eq!(
+            refs(&set, "ns=1;i=100"),
+            ["Organizes false i=85", "HasTypeDefinition true i=58"]
+        );
+        assert!(matches!(line, UANode::Object(o) if o.parent_node_id.is_none()));
+
+        assert_eq!(
+            refs(&set, "ns=1;i=8"),
+            [
+                "HasComponent false ns=1;i=100",
+                "HasTypeDefinition true i=63"
+            ]
+        );
+        assert!(matches!(
+            set.find_node(&id("ns=1;i=8")).unwrap(),
+            UANode::Variable(v) if v.data_type == "Double" && v.parent_node_id == Some(id("ns=1;i=100"))
+        ));
+        // PropertyType の Variable はプロパティにする
+        assert_eq!(
+            refs(&set, "ns=1;i=9"),
+            [
+                "HasProperty false ns=1;i=100",
+                "HasTypeDefinition true i=68"
+            ]
+        );
+        assert_eq!(refs(&set, "ns=1;i=10"), ["HasComponent false ns=1;i=7"]);
+        assert_eq!(refs(&set, "ns=1;i=11"), ["HasSubtype false i=58"]);
+    }
+
+    #[test]
+    fn uses_the_reference_type_column_and_types_of_other_rows() {
+        let mut set = target();
+        let csv = "NodeClass,BrowseName,Parent,ReferenceType,NodeId\n\
+            ObjectType,1:MachineType,,,ns=1;i=50\n\
+            ObjectType,1:MixerType,ns=1;i=50,,\n\
+            Object,1:Panel,ns=1;i=7,Organizes,\n\
+            VariableType,1:LevelType,,,\n";
+        add_csv_nodes(&mut set, csv).unwrap();
+        // NodeId の無い行は、NodeSet で空いている番号を順に使う
+        assert_eq!(refs(&set, "ns=1;i=8"), ["HasSubtype false ns=1;i=50"]);
+        assert_eq!(
+            refs(&set, "ns=1;i=9"),
+            ["Organizes false ns=1;i=7", "HasTypeDefinition true i=58"]
+        );
+        assert_eq!(refs(&set, "ns=1;i=10"), ["HasSubtype false i=63"]);
+    }
+
+    #[test]
+    fn reports_files_that_cannot_be_read() {
+        let set = target();
+        assert_eq!(plan_csv_nodes(&set, " \n"), Err(CsvError::Empty));
+        assert_eq!(
+            plan_csv_nodes(&set, "NodeClass,NodeId\nObject,ns=1;i=1\n"),
+            Err(CsvError::MissingColumn("BrowseName"))
+        );
+        assert_eq!(
+            plan_csv_nodes(&set, "BrowseName\n1:A\n"),
+            Err(CsvError::MissingColumn("NodeClass"))
+        );
+        assert_eq!(
+            plan_csv_nodes(&set, "NodeClass,BrowseName\nObject,\"1:A\n"),
+            Err(CsvError::UnterminatedQuote(2))
+        );
+        // 値の中の改行も 1 つの値として読む
+        let rows = plan_csv_nodes(
+            &set,
+            "NodeClass,BrowseName,Description\nObject,1:A,\"x\ny\"\nObject,1:B\n",
+        )
+        .unwrap();
+        assert_eq!(rows.iter().map(|r| r.line).collect::<Vec<_>>(), [2, 4]);
+    }
+
+    #[test]
+    fn uses_namespace_zero_when_the_nodeset_has_no_namespace() {
+        let set = crate::xml::read_nodeset(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd"></UANodeSet>"#,
+        )
+        .unwrap();
+        let rows = plan_csv_nodes(&set, "NodeClass,BrowseName\nObject,Pump\n").unwrap();
+        assert_eq!(rows[0].browse_name, "Pump");
+        assert_eq!(rows[0].node_id, Some(id("i=1")));
+    }
+
+    #[test]
+    fn serializes_problems_with_their_kind() {
+        let value = serde_json::to_value(CsvProblem::ParentHasProblems { line: 3 }).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({ "kind": "parentHasProblems", "line": 3 })
+        );
+    }
+}

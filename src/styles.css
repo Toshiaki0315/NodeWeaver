@@ -76,10 +76,6 @@ button {
   min-width: 0;
 }
 
-.toolbar > .language-select {
-  margin-left: auto;
-}
-
 /* 画面下のステータスバー（左に操作の結果、右に開いているファイルのパス） */
 .status-bar {
   display: flex;
@@ -104,7 +100,7 @@ button {
 }
 
 .language-select {
-  padding: 2px 6px;
+  padding: 0 4px;
   border: 1px solid #bcccdc;
   border-radius: 4px;
   background: #ffffff;
@@ -804,4 +800,53 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.csv-dialog {
+  display: grid;
+  gap: 8px;
+  width: min(820px, 94vw);
+  max-height: 88vh;
+  overflow: auto;
+}
+
+.csv-dialog p {
+  margin: 0;
+}
+
+.csv-file-name {
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.csv-table {
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid #d9e2ec;
+  border-radius: 4px;
+}
+
+.csv-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.csv-table th {
+  position: sticky;
+  top: 0;
+  background: #f0f4f8;
+  text-align: left;
+  font-weight: 600;
+  color: #486581;
+}
+
+.csv-table th,
+.csv-table td {
+  padding: 2px 6px;
+  vertical-align: top;
+}
+
+.csv-row-problem td {
+  color: #ab091e;
 }
