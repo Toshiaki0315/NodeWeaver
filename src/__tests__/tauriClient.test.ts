@@ -58,6 +58,9 @@ import {
   setMenuLanguage,
   setMenuState,
   undo,
+  getRecentFiles,
+  clearRecentFiles,
+  onOpenRecent,
 } from '../services/tauriClient';
 import { sampleGraph, sampleView } from './fixtures';
 
@@ -247,6 +250,29 @@ describe('tauriClient', () => {
     listener({ payload: 'copyNodes' });
     listener({ payload: 'somethingElse' });
     expect(handler.mock.calls).toEqual([['help'], ['openSample'], ['save'], ['copyNodes']]);
+  });
+
+  it('reads and clears the recent files', async () => {
+    invokeMock.mockResolvedValueOnce(['/models/a.xml']);
+    await expect(getRecentFiles()).resolves.toEqual(['/models/a.xml']);
+    expect(invokeMock).toHaveBeenLastCalledWith('get_recent_files');
+    invokeMock.mockResolvedValueOnce(undefined);
+    await clearRecentFiles();
+    expect(invokeMock).toHaveBeenLastCalledWith('clear_recent_files');
+  });
+
+  it('onOpenRecent passes the file chosen in Open Recent', async () => {
+    const unlisten = vi.fn();
+    listenMock.mockResolvedValueOnce(unlisten);
+    const handler = vi.fn();
+    await expect(onOpenRecent(handler)).resolves.toBe(unlisten);
+    const [event, listener] = listenMock.mock.lastCall as [
+      string,
+      (event: { payload: string }) => void,
+    ];
+    expect(event).toBe('menu-open-recent');
+    listener({ payload: '/models/a.xml' });
+    expect(handler).toHaveBeenCalledWith('/models/a.xml');
   });
 
   it('setMenuState tells the menu bar which items can be used', async () => {

@@ -73,7 +73,7 @@
 - [x] ノードの NodeId を変更できるようにし、そのノードを指す参照・ParentNodeId・DataType・Alias・Value 内の NodeId なども追随させる。選んだノードを子孫ごと、指定した番号から振り直せるようにする（Undo/Redo 対応）
 - [x] ツールバーのボタンを、Mac のメニューバーと同じ構成（ファイル・編集・モデル・ヘルプ）のメニューにまとめる。macOS のメニューバーとウインドウ内のドロップダウンの両方に置き、今使えない項目は灰色にする。macOS が足すメニュー項目も日本語で表示する
 - [x] Interface（HasInterface）に対応する（インスタンス生成で Interface の Mandatory な子ノードも作り、検証でも欠落を検出する）
-- [ ] 「最近使ったファイル」から NodeSet を開けるようにする
+- [x] 「最近使ったファイル」から NodeSet を開けるようにする
 
 ## Phase 14: OPC Foundation のツールとの差分を埋める
 OPC Foundation の UA NodeSet Editor（Web 版エディタ、CESMII ProfileDesigner 由来）と UA-ModelCompiler にあって、NodeWeaver に無い機能

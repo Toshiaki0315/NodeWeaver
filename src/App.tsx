@@ -56,6 +56,9 @@ import {
   setMenuState,
   undo,
   type MenuAction,
+  getRecentFiles,
+  clearRecentFiles,
+  onOpenRecent,
 } from './services/tauriClient';
 import { useI18n } from './i18n/I18nProvider';
 import { describeError, type Localized } from './i18n/describeError';
@@ -269,13 +272,31 @@ export function App() {
     [showView, showError],
   );
 
-  const handleOpen = async () => {
+  /** 最近使ったファイル（新しい順のパス）。macOS のメニューの一覧も Backend が同じものにする */
+  const [recentFiles, setRecentFiles] = useState<string[]>([]);
+  const refreshRecentFiles = useCallback(async () => {
+    try {
+      setRecentFiles(await getRecentFiles());
+    } catch {
+      // 読めなくても、ファイルを開く・保存する操作には影響しない
+    }
+  }, []);
+  useEffect(() => {
+    void refreshRecentFiles();
+  }, [refreshRecentFiles]);
+
+  /** 未保存の変更があれば、破棄してよいか尋ねる（破棄しないなら false） */
+  const mayDiscard = async () =>
+    !(fileLabel && view?.dirty) || (await confirm(t.discardDialog(fileLabel)));
+
+  /** `path` の NodeSet を開く。`choosePath` なら、開く前に未保存の確認とファイルの選択をする */
+  const openPath = async (choosePath: () => Promise<string | null>) => {
     let fileName: string | null = null;
     try {
-      if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
+      if (!(await mayDiscard())) {
         return;
       }
-      const path = await pickNodeSetFile();
+      const path = await choosePath();
       if (path === null) {
         return;
       }
@@ -293,11 +314,31 @@ export function App() {
       setComparison(null);
       const count = next.overview.nodes.length;
       setStatus((m) => m.loaded(count, name));
+      void refreshRecentFiles();
     } catch (err) {
       const reason = describeError(err);
       const failedFile = fileName;
       setError((m) => (failedFile ? m.failedToOpen(failedFile, reason(m)) : reason(m)));
       setStatus((m) => m.ready);
+    }
+  };
+
+  const handleOpen = () => openPath(pickNodeSetFile);
+  /** 「最近使ったファイルを開く」で選んだファイルを開く */
+  const handleOpenRecent = (path: string) => openPath(async () => path);
+  const openRecent = useRef(handleOpenRecent);
+  openRecent.current = handleOpenRecent;
+  useEffect(
+    () => listenWhileMounted(onOpenRecent((path) => void openRecent.current(path))),
+    [],
+  );
+
+  const handleClearRecent = async () => {
+    try {
+      await clearRecentFiles();
+      setRecentFiles([]);
+    } catch (err) {
+      showError(err);
     }
   };
 
@@ -539,11 +580,23 @@ export function App() {
         setFile((previous) => previous && { ...previous, path, fileName: name });
         setError(null);
         setStatus((m) => m.saved(name));
+        if (choosePath) {
+          void refreshRecentFiles();
+        }
       } catch (err) {
         showError(err);
       }
     },
-    [file?.path, file?.fileName, view?.droppedContent, t, setError, setStatus, showError],
+    [
+      file?.path,
+      file?.fileName,
+      view?.droppedContent,
+      t,
+      setError,
+      setStatus,
+      showError,
+      refreshRecentFiles,
+    ],
   );
 
   /** クローズ要求のハンドラは一度だけ登録し、最新の未保存状態と文言はここから読む */
@@ -793,6 +846,7 @@ export function App() {
     referenceNodeSets: view ? () => setReferenceDialog({}) : null,
     help: () => setHelpOpen(true),
     openSample: () => void handleOpenSample(),
+    clearRecent: recentFiles.length > 0 ? () => void handleClearRecent() : null,
   };
   const actions = useRef(currentActions);
   actions.current = currentActions;
@@ -857,7 +911,9 @@ export function App() {
             copyNodes: t.copyTitle,
             pasteNodes: pasteParent ? t.pasteUnder(nodeLabel(pasteParent)) : t.pasteAtTopLevel,
           }}
+          recentFiles={recentFiles}
           onAction={runMenuAction}
+          onOpenRecent={(path) => void handleOpenRecent(path)}
         />
         {file && (
           <span
