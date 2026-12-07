@@ -1,0 +1,43 @@
+# バージョンのタグ（例: v0.2.0）の push で、アドホック署名した .dmg を作って GitHub Releases に公開する
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  # リリースの作成と .dmg のアップロードに使う
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish the .dmg
+    # 配布する .dmg は Apple Silicon（aarch64）向け
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches the app version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version" || {
+            echo "::error::タグ $GITHUB_REF_NAME がアプリのバージョン v$version と一致しません"
+            exit 1
+          }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      # リリースビルド → tauri.conf.json の signingIdentity "-" でアドホック署名 → make verify で検証
+      - run: make dmg
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" src-tauri/target/release/bundle/dmg/*.dmg
+          --title "NodeWeaver $GITHUB_REF_NAME"
+          --generate-notes

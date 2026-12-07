@@ -61,4 +61,4 @@
 ## Phase 11: 配布と継続的な検証
 - [x] リリース版の .app / .dmg をアドホック証明書で署名して作成し、署名を検証する（アプリのバージョンは package.json・Cargo.toml・tauri.conf.json で揃える）
 - [x] GitHub Actions で、PR と main への push ごとにテスト・カバレッジ（90% 以上）・clippy・fmt・型チェックを実行する
-- [ ] タグ（v*）の push で、アドホック署名した .dmg を GitHub Releases に公開する。README にインストール手順（アドホック署名のため初回起動時に必要な操作）とリリース手順を書く
+- [x] タグ（v*）の push で、アドホック署名した .dmg を GitHub Releases に公開する。README にインストール手順（アドホック署名のため初回起動時に必要な操作）とリリース手順を書く
