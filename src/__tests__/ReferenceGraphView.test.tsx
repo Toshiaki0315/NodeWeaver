@@ -46,6 +46,25 @@ describe('ReferenceGraphView', () => {
     expect(screen.getByTestId('controls')).toBeInTheDocument();
   });
 
+  it('says how many neighbors are not drawn', () => {
+    const { unmount } = renderInEnglish(
+      <ReferenceGraphView graph={{ ...sampleGraph, omitted: 950 }} onSelectNode={vi.fn()} />,
+    );
+    expect(screen.getByText('950 more connected nodes are not shown')).toBeInTheDocument();
+    unmount();
+    renderInJapanese(
+      <ReferenceGraphView graph={{ ...sampleGraph, omitted: 950 }} onSelectNode={vi.fn()} />,
+    );
+    expect(
+      screen.getByText('ほかに 950 個のつながったノードがあります（図には出していません）'),
+    ).toBeInTheDocument();
+  });
+
+  it('does not mention omitted neighbors when all are drawn', () => {
+    renderInEnglish(<ReferenceGraphView graph={sampleGraph} onSelectNode={vi.fn()} />);
+    expect(screen.queryByText(/not shown/)).toBeNull();
+  });
+
   it('selects nodes of the NodeSet when clicked', () => {
     const onSelectNode = vi.fn();
     renderInEnglish(<ReferenceGraphView graph={sampleGraph} onSelectNode={onSelectNode} />);

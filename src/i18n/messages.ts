@@ -122,6 +122,7 @@ const en = {
   removeReferenceLabel: ({ referenceType, target }: Reference) =>
     `Remove the ${referenceType} reference to ${target}`,
   referenceGraph: 'Reference graph',
+  graphOmitted: (n: number) => `${n} more connected nodes are not shown`,
   commandError: (error: CommandError): string => {
     switch (error.code) {
       case 'readFailed':
@@ -524,6 +525,7 @@ const ja: Messages = {
   removeReference: '削除',
   removeReferenceLabel: ({ referenceType, target }) => `${target} への ${referenceType} 参照を削除`,
   referenceGraph: '参照関係図',
+  graphOmitted: (n) => `ほかに ${n} 個のつながったノードがあります（図には出していません）`,
   commandError: (error) => {
     switch (error.code) {
       case 'readFailed':

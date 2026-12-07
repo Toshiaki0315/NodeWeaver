@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { NodeClass, UANode } from '../types/nodeset';
-import { nodeLabel } from './format';
 import { useI18n } from '../i18n/I18nProvider';
+import { NodeOptions } from './NodeOptions';
 
 /** 移動先（新しい親の NodeId と、親 → 子の参照型） */
 export interface NewParent {
@@ -60,16 +60,9 @@ export function MoveNodeForm({ title, parentCandidates, movingIds, onMove }: Mov
         placeholder="ns=1;i=1001"
         onChange={(e) => setNewParent(e.target.value)}
       />
-      <datalist id={`${id}-parents`}>
+      <NodeOptions id={`${id}-parents`} candidates={parents} query={newParent}>
         <option value={OBJECTS_FOLDER.nodeId} label={OBJECTS_FOLDER.label} />
-        {parents.map((candidate, i) => (
-          <option
-            key={`${i}:${candidate.nodeId}`}
-            value={candidate.nodeId}
-            label={nodeLabel(candidate)}
-          />
-        ))}
-      </datalist>
+      </NodeOptions>
       <label htmlFor={`${id}-move-reference`}>ReferenceType</label>
       <select
         id={`${id}-move-reference`}

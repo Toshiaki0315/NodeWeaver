@@ -1,5 +1,7 @@
 //! 選択ノードを中心とした参照関係グラフ
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 
 use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
@@ -59,7 +61,7 @@ pub struct GraphNode {
 }
 
 /// 順方向（source → target）にそろえた参照
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphEdge {
     pub source: NodeId,
@@ -68,10 +70,15 @@ pub struct GraphEdge {
     pub reference_type: String,
 }
 
+/// 関係図に描く隣接ノードの最大数（参照の多いノードでも図が重くならないように）
+pub const MAX_GRAPH_NEIGHBORS: usize = 50;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReferenceGraph {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
+    /// 多すぎて描かなかった隣接ノードの数
+    pub omitted: usize,
 }
 
 /// `center` に直接つながる参照（`center` 自身が持つ参照と、他ノードから `center` への参照）のグラフを作る。
@@ -79,6 +86,7 @@ pub struct ReferenceGraph {
 /// - 逆方向参照は向きを反転して順方向の辺にする
 /// - 両端のノードに重複して記録された同じ参照は 1 本の辺にまとめる
 /// - ノードの並びは中心 → 出現順の隣接ノード
+/// - 隣接ノードは先頭から `MAX_GRAPH_NEIGHBORS` 個までにし、残りの数を `omitted` に入れる
 ///
 /// `center` が NodeSet に存在しない場合は `None`。
 pub fn reference_graph(
@@ -88,13 +96,14 @@ pub fn reference_graph(
 ) -> Option<ReferenceGraph> {
     let center_node = set.find_node(center)?;
     let mut edges: Vec<GraphEdge> = Vec::new();
+    let mut seen: HashSet<GraphEdge> = HashSet::new();
     let mut push = |source: &NodeId, target: &NodeId, reference_type: &str| {
         let edge = GraphEdge {
             source: source.clone(),
             target: target.clone(),
             reference_type: reference_type_name(reference_type),
         };
-        if !edges.contains(&edge) {
+        if seen.insert(edge.clone()) {
             edges.push(edge);
         }
     };
@@ -121,15 +130,35 @@ pub fn reference_graph(
         }
     }
 
-    let mut nodes = vec![graph_node(set, external, center, true)];
+    let mut neighbors: Vec<&NodeId> = Vec::new();
+    let mut known: HashSet<&NodeId> = HashSet::from([center]);
     for edge in &edges {
         for node_id in [&edge.source, &edge.target] {
-            if !nodes.iter().any(|n| &n.node_id == node_id) {
-                nodes.push(graph_node(set, external, node_id, false));
+            if known.insert(node_id) {
+                neighbors.push(node_id);
             }
         }
     }
-    Some(ReferenceGraph { nodes, edges })
+    let omitted = neighbors.len().saturating_sub(MAX_GRAPH_NEIGHBORS);
+    neighbors.truncate(MAX_GRAPH_NEIGHBORS);
+    let shown: HashSet<&NodeId> = neighbors.iter().copied().chain([center]).collect();
+    let nodes = std::iter::once(graph_node(set, external, center, true))
+        .chain(
+            neighbors
+                .iter()
+                .map(|node_id| graph_node(set, external, node_id, false)),
+        )
+        .collect();
+    let edges = edges
+        .iter()
+        .filter(|edge| shown.contains(&edge.source) && shown.contains(&edge.target))
+        .cloned()
+        .collect();
+    Some(ReferenceGraph {
+        nodes,
+        edges,
+        omitted,
+    })
 }
 
 /// グラフのノード。NodeSet 外のノードは参照用 NodeSet の型（`external`）か標準ノードの名前で表す
@@ -408,5 +437,39 @@ mod tests {
         assert!(json["nodes"][1].get("nodeClass").is_none());
         assert_eq!(json["edges"][0]["referenceType"], "Organizes");
         assert_eq!(json["edges"][0]["source"], "i=85");
+        assert_eq!(json["omitted"], 0);
+    }
+
+    #[test]
+    fn shows_only_the_first_neighbors_of_a_busy_node() {
+        let extra = 30;
+        let mut nodes = vec![object(
+            1,
+            "Plant",
+            vec![r("HasTypeDefinition", true, NodeId::numeric(0, 61))],
+        )];
+        for i in 0..(MAX_GRAPH_NEIGHBORS + extra) as u32 {
+            let id = 100 + i;
+            nodes.push(object(
+                id,
+                &format!("Device{i}"),
+                vec![r("Organizes", false, ns1(1))],
+            ));
+        }
+        let graph = reference_graph(&set_with(nodes), &ns1(1), &[]).unwrap();
+        assert_eq!(graph.nodes.len(), 1 + MAX_GRAPH_NEIGHBORS);
+        // FolderType も隣接ノードに数える
+        assert_eq!(graph.omitted, extra + 1);
+        assert_eq!(graph.nodes[1].label, "FolderType");
+        assert_eq!(
+            graph.nodes.last().unwrap().node_id,
+            ns1(100 + MAX_GRAPH_NEIGHBORS as u32 - 2)
+        );
+        assert_eq!(graph.edges.len(), MAX_GRAPH_NEIGHBORS);
+        assert!(graph.edges.iter().all(|edge| graph
+            .nodes
+            .iter()
+            .any(|node| node.node_id == edge.source)
+            && graph.nodes.iter().any(|node| node.node_id == edge.target)));
     }
 }

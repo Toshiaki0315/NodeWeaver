@@ -1,6 +1,6 @@
-import { screen, fireEvent, within } from '@testing-library/react';
+import { act, screen, fireEvent, within } from '@testing-library/react';
 import { renderInEnglish, renderInJapanese } from './i18n';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { NodeTree } from '../components/NodeTree';
 import { sampleOverview } from './fixtures';
 import type { UANode } from '../types/nodeset';
@@ -333,6 +333,122 @@ describe('NodeTree', () => {
       expect(screen.getByRole('status')).toHaveTextContent('3 件');
       fireEvent.change(box, { target: { value: 'pump' } });
       expect(screen.getByRole('status')).toHaveTextContent('一致するノードはありません');
+    });
+  });
+
+  describe('large trees', () => {
+    const ROW = 22;
+    const count = 5000;
+    const nodes: UANode[] = Array.from({ length: count + 1 }, (_, i) => ({
+      nodeClass: 'Object',
+      nodeId: `ns=1;i=${i + 1}`,
+      browseName: `1:${i === 0 ? 'Root' : `Node${i}`}`,
+      displayName: { text: i === 0 ? 'Root' : `Node${i}` },
+      references: [],
+      eventNotifier: 0,
+    }));
+    const tree = [
+      { index: 0, children: nodes.slice(1).map((_, i) => ({ index: i + 1, children: [] })) },
+    ];
+
+    function renderLarge(selectedIndex: number | null = null) {
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(10 * ROW);
+      const props = { nodes, tree, onSelect: vi.fn() };
+      const result = renderInEnglish(<NodeTree {...props} selectedIndex={selectedIndex} />);
+      return { ...result, props };
+    }
+
+    function shown() {
+      return screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label'));
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('draws only the rows around the visible part', () => {
+      renderLarge();
+      const items = shown();
+      expect(items[0]).toBe('Root');
+      expect(items.length).toBeLessThan(100);
+      expect(screen.getByRole('tree')).toHaveStyle({ height: `${(count + 1) * ROW}px` });
+      expect(screen.getByRole('treeitem', { name: 'Node1' })).toHaveAttribute('aria-posinset', '1');
+      expect(screen.getByRole('treeitem', { name: 'Node1' })).toHaveAttribute(
+        'aria-setsize',
+        String(count),
+      );
+      expect(screen.queryByRole('treeitem', { name: `Node${count}` })).toBeNull();
+    });
+
+    it('draws other rows when scrolled', () => {
+      renderLarge();
+      const list = screen.getByRole('tree').parentElement!;
+      list.scrollTop = 4000 * ROW;
+      fireEvent.scroll(list);
+      expect(screen.queryByRole('treeitem', { name: 'Root' })).toBeNull();
+      expect(screen.getByRole('treeitem', { name: 'Node4000' })).toBeInTheDocument();
+      expect(shown().length).toBeLessThan(100);
+    });
+
+    it('scrolls to a selected row that is not drawn', () => {
+      const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+      const { rerender, props } = renderLarge();
+      rerender(<NodeTree {...props} selectedIndex={4500} />);
+      expect(screen.getByRole('treeitem', { name: 'Node4500' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      expect(screen.getByRole('tree').parentElement!.scrollTop).toBeGreaterThan(4000 * ROW);
+      expect(scrolled).toHaveBeenCalledTimes(1);
+    });
+
+    it('selects a range across rows that are not drawn', () => {
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(10 * ROW);
+      const onSelectMany = vi.fn();
+      renderInEnglish(
+        <NodeTree
+          nodes={nodes}
+          tree={tree}
+          selectedIndex={1}
+          onSelect={vi.fn()}
+          onSelectMany={onSelectMany}
+        />,
+      );
+      const list = screen.getByRole('tree').parentElement!;
+      list.scrollTop = 300 * ROW;
+      fireEvent.scroll(list);
+      fireEvent.click(screen.getByRole('button', { name: 'Select Node300' }), { shiftKey: true });
+      expect(onSelectMany.mock.calls[0][0]).toHaveLength(300);
+    });
+
+    it('draws more rows when the tree grows taller', () => {
+      let resized = () => {};
+      const disconnect = vi.fn();
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            resized = callback;
+          }
+          observe() {}
+          disconnect = disconnect;
+        },
+      );
+      const { unmount } = renderLarge();
+      const before = shown().length;
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100 * ROW);
+      act(() => resized());
+      expect(shown().length).toBeGreaterThan(before + 50);
+      unmount();
+      expect(disconnect).toHaveBeenCalled();
+      vi.unstubAllGlobals();
+    });
+
+    it('searches all nodes but draws only some matches', () => {
+      renderLarge();
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search nodes' }), {
+        target: { value: 'node4' },
+      });
+      expect(screen.getByRole('status')).toHaveTextContent('1111 matches');
+      expect(shown().length).toBeLessThan(100);
     });
   });
 });

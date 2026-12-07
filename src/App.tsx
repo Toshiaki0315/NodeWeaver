@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AddReferenceForm } from './components/AddReferenceForm';
 import { AddTopLevelNodeForm, type NewTopLevelNode } from './components/AddTopLevelNodeForm';
 import { NewNodeSetDialog } from './components/NewNodeSetDialog';
@@ -507,14 +507,30 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [canUndo, canRedo, canSave, canSaveAs, handleUndo, handleRedo, handleSave]);
 
-  const nodes = view?.overview.nodes ?? [];
+  const nodes = useMemo(() => view?.overview.nodes ?? [], [view]);
   /** NodeSet のノードと、参照用 NodeSet から使える型（選択肢と表示名に使う） */
-  const knownNodes = view ? [...nodes, ...view.references.nodes] : nodes;
-  const dataTypes = knownNodes.filter((node) => node.nodeClass === 'DataType');
+  const knownNodes = useMemo(
+    () => (view ? [...nodes, ...view.references.nodes] : nodes),
+    [view, nodes],
+  );
+  const dataTypes = useMemo(
+    () => knownNodes.filter((node) => node.nodeClass === 'DataType'),
+    [knownNodes],
+  );
+  /** NodeId から NodeSet 内の index を引く表（同じ NodeId が複数あれば最初のもの） */
+  const indexOf = useMemo(() => {
+    const indexes = new Map<string, number>();
+    nodes.forEach((node, index) => {
+      if (!indexes.has(node.nodeId)) {
+        indexes.set(node.nodeId, index);
+      }
+    });
+    return indexes;
+  }, [nodes]);
   /** 選んだノードのうち、NodeSet に残っているものの index（最後のものが操作の対象） */
   const selectedIndexes = selectedNodeIds.flatMap((nodeId) => {
-    const index = nodes.findIndex((node) => node.nodeId === nodeId);
-    return index >= 0 ? [index] : [];
+    const index = indexOf.get(nodeId);
+    return index === undefined ? [] : [index];
   });
   const selectedIndex =
     selectedIndexes.length > 0 ? selectedIndexes[selectedIndexes.length - 1] : -1;

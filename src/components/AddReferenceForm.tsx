@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react';
 import type { Reference, UANode } from '../types/nodeset';
 import { nodeLabel } from './format';
 import { useI18n } from '../i18n/I18nProvider';
+import { NodeOptions } from './NodeOptions';
 
 interface AddReferenceFormProps {
   /** 参照を記録するノード */
@@ -83,15 +84,7 @@ export function AddReferenceForm({ node, nodes, onAdd }: AddReferenceFormProps) 
         placeholder="ns=1;i=1001"
         onChange={(e) => setTarget(e.target.value)}
       />
-      <datalist id={`${id}-candidates`}>
-        {candidates.map((candidate, i) => (
-          <option
-            key={`${i}:${candidate.nodeId}`}
-            value={candidate.nodeId}
-            label={nodeLabel(candidate)}
-          />
-        ))}
-      </datalist>
+      <NodeOptions id={`${id}-candidates`} candidates={candidates} query={target} />
       <button type="submit" disabled={!canAdd}>
         {t.addReference}
       </button>

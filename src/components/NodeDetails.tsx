@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { Reference, UANode, ValueView } from '../types/nodeset';
 import {
   accessLevelLabel,
   formatLocalizedText,
   nodeIdLabel,
   nodeLabel,
+  nodeLabels,
   valueRankLabel,
   valueText,
 } from './format';
@@ -21,8 +22,9 @@ interface NodeDetailsProps {
 }
 
 /** 選択ノードの属性と参照一覧 */
-export function NodeDetails({ node, onDeleteReference, value, knownNodes = [] }: NodeDetailsProps) {
+export function NodeDetails({ node, onDeleteReference, value, knownNodes }: NodeDetailsProps) {
   const { t } = useI18n();
+  const labels = useMemo(() => nodeLabels(knownNodes ?? []), [knownNodes]);
   if (!node) {
     return <p className="placeholder">{t.selectNodePrompt}</p>;
   }
@@ -45,7 +47,7 @@ export function NodeDetails({ node, onDeleteReference, value, knownNodes = [] }:
             <dd>{formatLocalizedText(node.description)}</dd>
           </>
         )}
-        <VariableAttributes node={node} value={value} knownNodes={knownNodes} />
+        <VariableAttributes node={node} value={value} labels={labels} />
       </dl>
 
       <h3>{t.references}</h3>
@@ -66,7 +68,7 @@ export function NodeDetails({ node, onDeleteReference, value, knownNodes = [] }:
               <tr key={i}>
                 <td>{reference.referenceType}</td>
                 <td>{reference.isForward ? t.forward : t.inverse}</td>
-                <td>{nodeIdLabel(reference.target, knownNodes)}</td>
+                <td>{nodeIdLabel(reference.target, labels)}</td>
                 {onDeleteReference && (
                   <td>
                     <button
@@ -100,18 +102,18 @@ function Field({ term, children }: { term: string; children: ReactNode }) {
 function VariableAttributes({
   node,
   value,
-  knownNodes,
+  labels,
 }: {
   node: UANode;
   value?: ValueView | null;
-  knownNodes: UANode[];
+  labels: ReadonlyMap<string, string>;
 }) {
   if (node.nodeClass !== 'Variable' && node.nodeClass !== 'VariableType') {
     return null;
   }
   return (
     <>
-      <Field term="DataType">{nodeIdLabel(node.dataType, knownNodes)}</Field>
+      <Field term="DataType">{nodeIdLabel(node.dataType, labels)}</Field>
       <Field term="ValueRank">{valueRankLabel(node.valueRank)}</Field>
       {node.arrayDimensions && <Field term="ArrayDimensions">{node.arrayDimensions}</Field>}
       {node.nodeClass === 'Variable' ? (

@@ -58,6 +58,7 @@ describe('layoutReferenceGraph', () => {
         { source: 'b', target: 'a', referenceType: 'Organizes' },
         { source: 'a', target: 'b', referenceType: 'HasNotifier' },
       ],
+      omitted: 0,
     };
     expect(positionOf(layoutReferenceGraph(graph), 'b')).toEqual({ x: COLUMN_GAP, y: 0 });
   });
@@ -69,6 +70,7 @@ describe('layoutReferenceGraph', () => {
         { nodeId: 'b', label: 'B', isCenter: false },
       ],
       edges: [{ source: 'a', target: 'b', referenceType: 'HasTypeDefinition' }],
+      omitted: 0,
     };
     const layout = layoutReferenceGraph(graph);
     expect(positionOf(layout, 'a')).toEqual({ x: 0, y: 0 });

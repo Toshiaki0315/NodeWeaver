@@ -1,4 +1,14 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import {
+  useDeferredValue,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import type { TreeItem, UANode } from '../types/nodeset';
 import { nodeLabel } from './format';
 import { allIndexes, filterTree, matchRange } from './treeFilter';
@@ -19,12 +29,36 @@ interface NodeTreeProps {
   onSelectMany?: (indexes: number[]) => void;
 }
 
-/** 表示している行の index（上から順） */
-function shownRows(items: TreeItem[], expanded: ReadonlySet<number>): number[] {
-  return items.flatMap((item) => [
-    item.index,
-    ...(expanded.has(item.index) ? shownRows(item.children, expanded) : []),
-  ]);
+/** ツリーの 1 行の高さ（px）。CSS の `.tree-row` と合わせる */
+export const ROW_HEIGHT = 22;
+/** 見えている範囲の前後に余分に描く行数 */
+const OVERSCAN = 20;
+/** 表示領域の高さが分からないとき（レイアウト前など）に仮に使う高さ（px） */
+const FALLBACK_HEIGHT = 600;
+
+/** 表示している 1 行 */
+interface Row {
+  item: TreeItem;
+  level: number;
+  /** 兄弟の中での位置（1 から） */
+  position: number;
+  /** 兄弟の数 */
+  setSize: number;
+}
+
+/** 表示している行（上から順）。展開しているノードの子だけをたどる */
+function shownRows(items: TreeItem[], expanded: ReadonlySet<number>): Row[] {
+  const rows: Row[] = [];
+  const visit = (siblings: TreeItem[], level: number) => {
+    siblings.forEach((item, i) => {
+      rows.push({ item, level, position: i + 1, setSize: siblings.length });
+      if (item.children.length > 0 && expanded.has(item.index)) {
+        visit(item.children, level + 1);
+      }
+    });
+  };
+  visit(items, 1);
+  return rows;
 }
 
 /** `target` までの index の経路（見つからなければ空配列） */
@@ -59,7 +93,8 @@ function HighlightedLabel({ label, query }: { label: string; query: string }) {
 
 /**
  * 階層参照に基づくノードツリー。ルートのみ初期展開し、選択ノードの祖先は自動で展開してその行までスクロールする。
- * 検索語を入れると、一致したノードとその祖先だけを展開して表示する
+ * 検索語を入れると、一致したノードとその祖先だけを展開して表示する。
+ * 大きな NodeSet でも軽く動くよう、見えている範囲の前後の行だけを描く
  */
 export function NodeTree({
   nodes,
@@ -72,13 +107,49 @@ export function NodeTree({
   const { t } = useI18n();
   const id = useId();
   const [query, setQuery] = useState('');
+  // 入力を先に反映し、ツリーの絞り込みはその後で行う（大きな NodeSet でも入力が遅れない）
+  const deferredQuery = useDeferredValue(query);
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(
     () => new Set(tree.map((item) => item.index)),
   );
+  const [viewport, setViewport] = useState({ top: 0, height: FALLBACK_HEIGHT });
 
-  const treeRef = useRef<HTMLUListElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   /** 選択が変わってから、その行をまだスクロールして見せていない */
   const revealPending = useRef(false);
+
+  const filtered = useMemo(
+    () => filterTree(nodes, tree, deferredQuery),
+    [nodes, tree, deferredQuery],
+  );
+  const searching = deferredQuery.trim() !== '';
+  const shownExpanded = useMemo<ReadonlySet<number>>(
+    () => (searching ? new Set(allIndexes(filtered.tree)) : expanded),
+    [searching, filtered, expanded],
+  );
+  const rows = useMemo(() => shownRows(filtered.tree, shownExpanded), [filtered, shownExpanded]);
+  const selected: readonly number[] =
+    selectedIndexes ?? (selectedIndex === null ? [] : [selectedIndex]);
+  const selectedSet = new Set(selected);
+
+  /** 表示領域の位置と高さを読み直す（高さが分からなければ仮の高さ） */
+  const measure = () => {
+    const element = scrollRef.current;
+    if (element) {
+      setViewport({ top: element.scrollTop, height: element.clientHeight || FALLBACK_HEIGHT });
+    }
+  };
+
+  useLayoutEffect(() => {
+    measure();
+    const element = scrollRef.current;
+    if (!element || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [rows.length > 0]);
 
   useEffect(() => {
     if (selectedIndex === null) {
@@ -93,24 +164,29 @@ export function NodeTree({
     );
   }, [selectedIndex, tree]);
 
-  // 祖先を展開して選択した行が描かれたら、その行が見えるようにスクロールする
+  // 選択した行が描かれたら見えるようにスクロールする。描く範囲の外なら、まずその行の辺りまで移る
   useEffect(() => {
-    const row = treeRef.current?.querySelector('[aria-selected="true"] > .tree-row');
-    if (revealPending.current && row) {
+    if (!revealPending.current || selectedIndex === null) {
+      return;
+    }
+    const row = scrollRef.current?.querySelector(`[data-index="${selectedIndex}"] > .tree-row`);
+    if (row) {
       revealPending.current = false;
       row.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const position = rows.findIndex((r) => r.item.index === selectedIndex);
+    const element = scrollRef.current;
+    if (position >= 0 && element) {
+      const top = Math.max(0, position * ROW_HEIGHT - viewport.height / 2);
+      element.scrollTop = top;
+      setViewport((current) => ({ ...current, top }));
     }
   });
 
   if (tree.length === 0) {
     return <p className="placeholder">{t.noNodes}</p>;
   }
-
-  const filtered = filterTree(nodes, tree, query);
-  const searching = query.trim() !== '';
-  const shownExpanded: ReadonlySet<number> = searching
-    ? new Set(allIndexes(filtered.tree))
-    : expanded;
 
   const handleSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' && filtered.matches.length > 0) {
@@ -120,19 +196,16 @@ export function NodeTree({
     }
   };
 
-  const selected: readonly number[] =
-    selectedIndexes ?? (selectedIndex === null ? [] : [selectedIndex]);
-
   const handleLabelClick = (event: MouseEvent, index: number) => {
     if (onSelectMany && (event.metaKey || event.ctrlKey)) {
       onSelectMany(
-        selected.includes(index) ? selected.filter((i) => i !== index) : [...selected, index],
+        selectedSet.has(index) ? selected.filter((i) => i !== index) : [...selected, index],
       );
     } else if (onSelectMany && event.shiftKey) {
-      const rows = shownRows(filtered.tree, shownExpanded);
-      const from = selectedIndex === null ? -1 : rows.indexOf(selectedIndex);
-      const to = rows.indexOf(index);
-      const range = from < 0 ? [index] : rows.slice(Math.min(from, to), Math.max(from, to) + 1);
+      const order = rows.map((row) => row.item.index);
+      const from = selectedIndex === null ? -1 : order.indexOf(selectedIndex);
+      const to = order.indexOf(index);
+      const range = from < 0 ? [index] : order.slice(Math.min(from, to), Math.max(from, to) + 1);
       onSelectMany(from > to ? range.reverse() : range);
     } else {
       onSelect(index);
@@ -149,7 +222,13 @@ export function NodeTree({
     });
   };
 
-  const renderItem = (item: TreeItem, level: number) => {
+  const first = Math.max(0, Math.floor(viewport.top / ROW_HEIGHT) - OVERSCAN);
+  const last = Math.min(
+    rows.length,
+    Math.ceil((viewport.top + viewport.height) / ROW_HEIGHT) + OVERSCAN,
+  );
+
+  const renderRow = ({ item, level, position, setSize }: Row) => {
     const node = nodes[item.index];
     const label = nodeLabel(node);
     const hasChildren = item.children.length > 0;
@@ -158,10 +237,13 @@ export function NodeTree({
     return (
       <li
         key={item.index}
+        data-index={item.index}
         role="treeitem"
         aria-label={label}
         aria-level={level}
-        aria-selected={selected.includes(item.index)}
+        aria-posinset={position}
+        aria-setsize={setSize}
+        aria-selected={selectedSet.has(item.index)}
         aria-expanded={hasChildren ? isExpanded : undefined}
       >
         <div className="tree-row" style={{ paddingLeft: `${(level - 1) * 16}px` }}>
@@ -186,13 +268,10 @@ export function NodeTree({
           >
             <span className="node-class">{node.nodeClass}</span>
             <span className="tree-label-text">
-              <HighlightedLabel label={label} query={query} />
+              <HighlightedLabel label={label} query={deferredQuery} />
             </span>
           </button>
         </div>
-        {hasChildren && isExpanded && (
-          <ul role="group">{item.children.map((child) => renderItem(child, level + 1))}</ul>
-        )}
       </li>
     );
   };
@@ -219,16 +298,21 @@ export function NodeTree({
           </p>
         )}
       </div>
-      {filtered.tree.length > 0 && (
-        <ul
-          ref={treeRef}
-          role="tree"
-          aria-label={t.nodes}
-          aria-multiselectable={onSelectMany ? true : undefined}
-          className="node-tree"
-        >
-          {filtered.tree.map((item) => renderItem(item, 1))}
-        </ul>
+      {rows.length > 0 && (
+        <div ref={scrollRef} className="node-tree-scroll" onScroll={measure}>
+          <ul
+            role="tree"
+            aria-label={t.nodes}
+            aria-multiselectable={onSelectMany ? true : undefined}
+            className="node-tree"
+            style={{
+              height: `${rows.length * ROW_HEIGHT}px`,
+              paddingTop: `${first * ROW_HEIGHT}px`,
+            }}
+          >
+            {rows.slice(first, last).map(renderRow)}
+          </ul>
+        </div>
       )}
     </div>
   );

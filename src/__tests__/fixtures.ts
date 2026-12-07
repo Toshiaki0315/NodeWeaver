@@ -116,4 +116,5 @@ export const sampleGraph: ReferenceGraph = {
       referenceType: 'HasComponent',
     },
   ],
+  omitted: 0,
 };
