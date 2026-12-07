@@ -93,6 +93,15 @@ button {
   color: #8a1c1c;
 }
 
+.notice-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 16px;
+  background: #fff8e1;
+  color: #7a5b00;
+}
+
 .empty-state {
   flex: 1;
   display: grid;
@@ -602,6 +611,26 @@ button {
 
 .reference-uri {
   word-break: break-all;
+}
+
+.missing-models h3 {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.missing-models ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.missing-models li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.missing-model-version {
+  color: #486581;
 }
 
 .dialog-help {

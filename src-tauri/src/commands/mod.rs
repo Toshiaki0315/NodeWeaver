@@ -2,8 +2,9 @@
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
+use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::domain::{
@@ -11,6 +12,7 @@ use crate::domain::{
     ReferenceLibrary, ReferenceNodeSet,
 };
 use crate::menu::{self, Language};
+use crate::reference_store;
 use crate::xml::{read_nodeset_with_report, write_nodeset};
 
 mod error;
@@ -30,9 +32,83 @@ pub struct AppState {
     document: Mutex<Option<Document>>,
     /// 開き直しても読み込んだままにする
     references: Mutex<ReferenceLibrary>,
+    /// 参照用 NodeSet のパスを覚えておくファイル（設定されていなければ覚えない）
+    reference_store: OnceLock<PathBuf>,
+}
+
+/// 前回読み込んでいた参照用 NodeSet を読み込み直した結果
+#[derive(Debug, Serialize)]
+pub struct RestoreReport {
+    /// 読み込み直した NodeSet のファイル名
+    pub loaded: Vec<String>,
+    /// 読み込めなかった（そのため忘れた）もの
+    pub failed: Vec<FailedReference>,
+    /// NodeSet を開いていて、読み込み直したものがあれば、それを加えたエディタの状態
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<EditorView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FailedReference {
+    pub path: String,
+    pub error: CommandError,
 }
 
 impl AppState {
+    /// 参照用 NodeSet のパスを `file` に覚える状態
+    pub fn with_reference_store(file: PathBuf) -> Self {
+        let state = Self::default();
+        state.set_reference_store(file);
+        state
+    }
+
+    /// 参照用 NodeSet のパスを覚えておくファイルを決める（最初の 1 回だけ有効）
+    pub fn set_reference_store(&self, file: PathBuf) {
+        let _ = self.reference_store.set(file);
+    }
+
+    /// 覚えておいた参照用 NodeSet のうち、まだ読み込んでいないものを読み込む。
+    /// NodeSet を開いていなくてよい。読み込めなかったものは忘れる
+    pub fn restore_references(&self) -> RestoreReport {
+        let mut report = RestoreReport {
+            loaded: Vec::new(),
+            failed: Vec::new(),
+            view: None,
+        };
+        let Some(file) = self.reference_store.get() else {
+            return report;
+        };
+        for path in reference_store::read(file) {
+            if self.lock_references().contains_path(&path) {
+                continue;
+            }
+            match read_reference(&path) {
+                Ok(nodeset) => {
+                    report.loaded.push(nodeset.name.clone());
+                    self.lock_references().add(nodeset);
+                }
+                Err(error) => report.failed.push(FailedReference { path, error }),
+            }
+        }
+        self.remember_references(&self.lock_references());
+        if !report.loaded.is_empty() {
+            report.view = self
+                .lock()
+                .as_ref()
+                .map(|document| self.view(&document.editor, None));
+        }
+        report
+    }
+
+    /// 読み込んでいる参照用 NodeSet のパスを覚える。覚えられなくても読み込みは続ける
+    fn remember_references(&self, library: &ReferenceLibrary) {
+        if let Some(file) = self.reference_store.get() {
+            if let Err(err) = reference_store::write(file, &library.paths()) {
+                eprintln!("Failed to remember reference NodeSets: {err}");
+            }
+        }
+    }
+
     /// NodeSet2.xml を開いて編集対象にする。失敗時は現在のドキュメントを維持する
     pub fn open(&self, path: String) -> Result<EditorView, CommandError> {
         let xml = read_file(&path)?;
@@ -81,11 +157,11 @@ impl AppState {
     /// 編集の履歴には入れず、開いている NodeSet が変わっても読み込んだままにする
     pub fn load_reference(&self, path: String) -> Result<EditorView, CommandError> {
         self.with_editor(|editor| {
-            let set: NodeSet = read_nodeset_with_report(&read_file(&path)?)?.0;
-            let name = Path::new(&path)
-                .file_name()
-                .map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
-            self.lock_references().add(ReferenceNodeSet { name, set });
+            let nodeset = read_reference(&path)?;
+            let mut library = self.lock_references();
+            library.add(nodeset);
+            self.remember_references(&library);
+            drop(library);
             Ok(self.view(editor, None))
         })
     }
@@ -93,9 +169,12 @@ impl AppState {
     /// `namespace_uri` を定義する参照用 NodeSet を外す
     pub fn remove_reference(&self, namespace_uri: String) -> Result<EditorView, CommandError> {
         self.with_editor(|editor| {
-            if !self.lock_references().remove(&namespace_uri) {
+            let mut library = self.lock_references();
+            if !library.remove(&namespace_uri) {
                 return Err(CommandError::ReferenceNotLoaded(namespace_uri));
             }
+            self.remember_references(&library);
+            drop(library);
             Ok(self.view(editor, None))
         })
     }
@@ -172,6 +251,20 @@ impl AppState {
     ) -> Result<T, CommandError> {
         self.with_document(|document| f(&mut document.editor))
     }
+}
+
+/// NodeSet2.xml を参照用に読み込む（名前はファイル名）
+fn read_reference(path: &str) -> Result<ReferenceNodeSet, CommandError> {
+    let set: NodeSet = read_nodeset_with_report(&read_file(path)?)?.0;
+    let name = Path::new(path).file_name().map_or_else(
+        || path.to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    Ok(ReferenceNodeSet {
+        name,
+        path: path.to_string(),
+        set,
+    })
 }
 
 fn read_file(path: &str) -> Result<String, CommandError> {
@@ -252,6 +345,12 @@ pub fn save_nodeset_as(
 #[tauri::command]
 pub fn set_menu_language(app: AppHandle, language: Language) -> Result<(), CommandError> {
     menu::apply(&app, language).map_err(|err| CommandError::Menu(err.to_string()))
+}
+
+/// 前回読み込んでいた参照用 NodeSet を読み込み直す
+#[tauri::command(async)]
+pub fn restore_reference_nodesets(state: State<'_, AppState>) -> RestoreReport {
+    state.restore_references()
 }
 
 /// NodeSet2.xml を参照用に読み込む
@@ -541,6 +640,68 @@ mod tests {
         assert!(instance.base().references.iter().any(|r| {
             r.reference_type == "HasTypeDefinition" && r.target.to_string() == "ns=2;i=1002"
         }));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn reference_nodesets_are_remembered_for_the_next_start() {
+        let dir = scratch_dir("remember-references");
+        let store = dir.join("config").join("reference-nodesets.json");
+        let path = write_di_nodeset(&dir);
+        let state = AppState::with_reference_store(store.clone());
+        state.open(fixture("minimal_nodeset2.xml")).unwrap();
+        state.load_reference(path.clone()).unwrap();
+
+        // 次の起動では、NodeSet を開く前に読み込み直す
+        let next = AppState::with_reference_store(store.clone());
+        let report = next.restore_references();
+        assert_eq!(report.loaded, vec!["Opc.Ua.Di.NodeSet2.xml"]);
+        assert!(report.failed.is_empty());
+        assert!(report.view.is_none(), "no NodeSet is open yet");
+        let view = next.open(fixture("minimal_nodeset2.xml")).unwrap();
+        assert_eq!(view.references.nodesets[0].namespace_uri, DI);
+        // 読み込み済みのものは読み込み直さない
+        let again = next.restore_references();
+        assert!(again.loaded.is_empty() && again.view.is_none());
+
+        // 読み込み直す前に NodeSet を開いていれば、参照用 NodeSet を加えた表示も返す
+        let opened_first = AppState::with_reference_store(store.clone());
+        opened_first.open(fixture("minimal_nodeset2.xml")).unwrap();
+        let report = opened_first.restore_references();
+        assert_eq!(report.view.unwrap().references.nodesets.len(), 1);
+
+        next.remove_reference(DI.into()).unwrap();
+        let after_removal = AppState::with_reference_store(store);
+        assert!(after_removal.restore_references().loaded.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn restoring_drops_files_that_cannot_be_read() {
+        let dir = scratch_dir("restore-failure");
+        let store = dir.join("reference-nodesets.json");
+        let path = write_di_nodeset(&dir);
+        let gone = dir.join("gone.xml").to_string_lossy().into_owned();
+        crate::reference_store::write(&store, &[gone.clone(), path.clone()]).unwrap();
+
+        let report = AppState::with_reference_store(store.clone()).restore_references();
+        assert_eq!(report.loaded, vec!["Opc.Ua.Di.NodeSet2.xml"]);
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["failed"][0]["path"], gone.as_str());
+        assert_eq!(json["failed"][0]["error"]["code"], "readFailed");
+        assert_eq!(json["failed"].as_array().unwrap().len(), 1);
+        // 読み込めなかったものは忘れる
+        assert_eq!(crate::reference_store::read(&store), vec![path]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn without_a_store_nothing_is_remembered() {
+        let dir = scratch_dir("no-store");
+        let state = opened();
+        state.load_reference(write_di_nodeset(&dir)).unwrap();
+        let report = AppState::default().restore_references();
+        assert!(report.loaded.is_empty() && report.failed.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

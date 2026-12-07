@@ -892,6 +892,7 @@ mod tests {
         );
         let mut library = ReferenceLibrary::default();
         library.add(ReferenceNodeSet {
+            path: "/models/Opc.Ua.Di.NodeSet2.xml".into(),
             name: "Opc.Ua.Di.NodeSet2.xml".into(),
             set: crate::xml::read_nodeset(&xml).unwrap(),
         });

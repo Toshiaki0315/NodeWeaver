@@ -74,4 +74,5 @@ export const diReferences: ReferenceView = {
     },
   ],
   nodes: [deviceType, deviceHealthEnumeration, connectsTo],
+  missingModels: [],
 };

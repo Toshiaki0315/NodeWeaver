@@ -1,5 +1,7 @@
 // Rust 側 `domain::NodeSetOverview` の JSON 表現（src-tauri/src/domain/overview.rs と対応）
 
+import type { CommandError } from './errors';
+
 export type NodeClass =
   'Object' | 'Variable' | 'Method' | 'ObjectType' | 'VariableType' | 'DataType' | 'ReferenceType';
 
@@ -184,11 +186,22 @@ export interface ReferenceSummary {
   available: boolean;
 }
 
+/** Rust 側 `domain::MissingModel`（参照用に読み込まれていない、または求める版より古い RequiredModel） */
+export interface MissingModel {
+  modelUri: string;
+  version?: string;
+  publicationDate?: string;
+  /** 読み込んだ NodeSet が求める版より古いときの、その PublicationDate */
+  loadedPublicationDate?: string;
+}
+
 /** Rust 側 `domain::ReferenceView`（参照用 NodeSet と、そこから使える型） */
 export interface ReferenceView {
   nodesets: ReferenceSummary[];
   /** 編集中の NodeSet の名前空間番号に直した型。参照・Value・定義は持たない */
   nodes: UANode[];
+  /** 編集中の NodeSet の RequiredModel のうち、読み込んでいない（または古い）もの */
+  missingModels: MissingModel[];
 }
 
 /** Rust 側 `domain::EditorView` */
@@ -278,4 +291,14 @@ export interface GraphEdge {
 export interface ReferenceGraph {
   nodes: GraphNode[];
   edges: GraphEdge[];
+}
+
+/** Rust 側 `commands::RestoreReport`（前回読み込んでいた参照用 NodeSet を読み込み直した結果） */
+export interface RestoreReport {
+  /** 読み込み直した NodeSet のファイル名 */
+  loaded: string[];
+  /** 読み込めなかった（そのため今後は読み込まない）もの */
+  failed: { path: string; error: CommandError }[];
+  /** NodeSet を開いていて、読み込み直したものがあれば、それを加えたエディタの状態 */
+  view?: EditorView;
 }

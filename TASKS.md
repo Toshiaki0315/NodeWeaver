@@ -48,6 +48,6 @@
 
 ## Phase 9: 依存モデルと連携した設計作業
 - [x] 参照用 NodeSet の型も使って検証する（外部の型の Mandatory な子ノードの欠落、参照用 NodeSet に無い外部の型・DataType・参照先の指定など）
-- [ ] 読み込んだ参照用 NodeSet を記憶し、次の起動時に自動で読み込み直す（RequiredModel と照合し、足りない NodeSet を知らせる）
+- [x] 読み込んだ参照用 NodeSet を記憶し、次の起動時に自動で読み込み直す（RequiredModel と照合し、足りない NodeSet を知らせる）
 - [ ] ツリーで複数のノードを選び、まとめて削除・移動・複製できるようにする（Undo/Redo は一括で 1 回）
 - [ ] 別の NodeSet からノードを子孫ごと取り込む機能と、選んだ範囲や表を CSV・Markdown で書き出す機能

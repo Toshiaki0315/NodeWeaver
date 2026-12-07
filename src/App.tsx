@@ -29,6 +29,7 @@ import {
   pickSavePath,
   redo,
   removeReferenceNodeSet,
+  restoreReferenceNodeSets,
   saveNodeSet,
   saveNodeSetAs,
   setMenuLanguage,
@@ -227,6 +228,26 @@ export function App() {
 
   const handleRemoveReference = (namespaceUri: string) =>
     changeReferences(() => removeReferenceNodeSet(namespaceUri));
+
+  // 前回読み込んでいた参照用 NodeSet を、起動時に一度だけ読み込み直す
+  useEffect(() => {
+    restoreReferenceNodeSets().then(
+      ({ loaded, failed, view: restored }) => {
+        if (restored) {
+          showView(restored);
+        }
+        if (loaded.length > 0) {
+          setStatus((m) => m.referencesRestored(loaded.length));
+        }
+        if (failed.length > 0) {
+          const reasons = failed.map(({ error }) => describeError(error));
+          setError((m) => m.referencesNotRestored(reasons.map((reason) => reason(m)).join(' / ')));
+        }
+      },
+      // Tauri 外（ブラウザでの表示確認など）では読み込み直せないが、編集機能はそのまま使える
+      () => {},
+    );
+  }, [showView, setStatus, setError]);
 
   const canUndo = view?.canUndo ?? false;
   const canRedo = view?.canRedo ?? false;
@@ -507,6 +528,15 @@ export function App() {
         </div>
       )}
 
+      {view && view.references.missingModels.length > 0 && (
+        <div role="status" className="notice-banner">
+          {t.missingModelsNotice(view.references.missingModels.length)}
+          <button type="button" onClick={() => setReferenceDialog({})}>
+            {t.checkReferenceNodeSets}
+          </button>
+        </div>
+      )}
+
       {file && view ? (
         <main className="workspace">
           <nav className="tree-pane">
@@ -663,6 +693,7 @@ export function App() {
       {referenceDialog && view && (
         <ReferenceNodeSetsDialog
           nodesets={view.references.nodesets}
+          missingModels={view.references.missingModels}
           error={referenceDialog.error?.(t)}
           onLoad={handleLoadReference}
           onRemove={handleRemoveReference}

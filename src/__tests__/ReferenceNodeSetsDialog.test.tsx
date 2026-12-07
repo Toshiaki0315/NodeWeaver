@@ -2,16 +2,31 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import { renderInEnglish, renderInJapanese } from './i18n';
 import { describe, it, expect, vi } from 'vitest';
 import { ReferenceNodeSetsDialog } from '../components/ReferenceNodeSetsDialog';
-import type { ReferenceSummary } from '../types/nodeset';
+import type { MissingModel, ReferenceSummary } from '../types/nodeset';
 import { DI_URI, diReferences } from './typeFixtures';
 
-function renderDialog(nodesets: ReferenceSummary[] = diReferences.nodesets, error?: string) {
+const missingModels: MissingModel[] = [
+  { modelUri: DI_URI, version: '1.04.0', publicationDate: '2022-01-01T00:00:00Z' },
+  {
+    modelUri: 'http://opcfoundation.org/UA/Machinery/',
+    publicationDate: '2022-01-01T00:00:00Z',
+    loadedPublicationDate: '2021-03-09T00:00:00Z',
+  },
+  { modelUri: 'urn:other' },
+];
+
+function renderDialog(
+  nodesets: ReferenceSummary[] = diReferences.nodesets,
+  error?: string,
+  missing: MissingModel[] = [],
+) {
   const onLoad = vi.fn();
   const onRemove = vi.fn();
   const onClose = vi.fn();
   renderInEnglish(
     <ReferenceNodeSetsDialog
       nodesets={nodesets}
+      missingModels={missing}
       error={error}
       onLoad={onLoad}
       onRemove={onRemove}
@@ -39,6 +54,24 @@ describe('ReferenceNodeSetsDialog', () => {
     expect(rows[2]).toHaveTextContent('Add this namespace in Model info to use its types');
   });
 
+  it('lists required models that are not loaded or older', () => {
+    const { dialog } = renderDialog(diReferences.nodesets, undefined, missingModels);
+    const section = within(dialog).getByRole('region', { name: 'Missing required models' });
+    const items = within(section)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
+    expect(items).toEqual([
+      `${DI_URI}Version 1.04.0, PublicationDate 2022-01-01Not loaded`,
+      'http://opcfoundation.org/UA/Machinery/PublicationDate 2022-01-01The loaded NodeSet is older (2021-03-09)',
+      'urn:otherNot loaded',
+    ]);
+  });
+
+  it('shows no required models section when nothing is missing', () => {
+    const { dialog } = renderDialog();
+    expect(within(dialog).queryByRole('region')).toBeNull();
+  });
+
   it('loads, removes and closes', () => {
     const { dialog, onLoad, onRemove, onClose } = renderDialog();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Load NodeSet…' }));
@@ -64,6 +97,7 @@ describe('ReferenceNodeSetsDialog', () => {
     renderInJapanese(
       <ReferenceNodeSetsDialog
         nodesets={diReferences.nodesets}
+        missingModels={missingModels}
         onLoad={vi.fn()}
         onRemove={vi.fn()}
         onClose={vi.fn()}
@@ -75,5 +109,8 @@ describe('ReferenceNodeSetsDialog', () => {
       within(dialog).getByRole('button', { name: 'Opc.Ua.Di.NodeSet2.xml を外す' }),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'NodeSet を読み込む…' })).toBeInTheDocument();
+    const section = within(dialog).getByRole('region', { name: '足りない RequiredModel' });
+    expect(section).toHaveTextContent('読み込まれていません');
+    expect(section).toHaveTextContent('読み込んだ NodeSet が古い版です（2021-03-09）');
   });
 });

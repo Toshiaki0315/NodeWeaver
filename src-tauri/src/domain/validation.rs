@@ -1069,6 +1069,7 @@ mod tests {
     fn di_library() -> ReferenceLibrary {
         let mut library = ReferenceLibrary::default();
         library.add(crate::domain::ReferenceNodeSet {
+            path: "/models/Opc.Ua.Di.NodeSet2.xml".into(),
             name: "Opc.Ua.Di.NodeSet2.xml".into(),
             set: crate::xml::read_nodeset(DI_XML).unwrap(),
         });

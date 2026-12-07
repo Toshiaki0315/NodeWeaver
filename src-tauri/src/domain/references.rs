@@ -4,13 +4,17 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use super::{NodeBase, NodeId, NodeSet, QualifiedName, UANode, OPC_UA_NAMESPACE_URI};
+use super::{
+    ModelTableEntry, NodeBase, NodeId, NodeSet, QualifiedName, UANode, OPC_UA_NAMESPACE_URI,
+};
 
 /// 参照用に読み込んだ NodeSet
 #[derive(Debug, Clone)]
 pub struct ReferenceNodeSet {
     /// 読み込んだファイルの名前
     pub name: String,
+    /// 読み込んだファイルのパス（次の起動時に読み込み直すため）
+    pub path: String,
     pub set: NodeSet,
 }
 
@@ -42,6 +46,22 @@ pub struct ReferenceView {
     pub nodesets: Vec<ReferenceSummary>,
     /// 編集中の NodeSet の名前空間番号に直した型。参照・Value・定義は省く
     pub nodes: Vec<UANode>,
+    /// 編集中の NodeSet の RequiredModel のうち、読み込んでいない（または古い）もの
+    pub missing_models: Vec<MissingModel>,
+}
+
+/// 参照用に読み込まれていない（または求める版より古い）RequiredModel
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingModel {
+    pub model_uri: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publication_date: Option<String>,
+    /// 読み込んだ NodeSet が求める版より古いときの、その PublicationDate（読み込んでいなければ None）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loaded_publication_date: Option<String>,
 }
 
 impl ReferenceLibrary {
@@ -79,6 +99,62 @@ impl ReferenceLibrary {
         true
     }
 
+    /// 読み込んだ NodeSet のパス（読み込んだ順）
+    pub fn paths(&self) -> Vec<String> {
+        self.nodesets
+            .iter()
+            .map(|loaded| loaded.path.clone())
+            .collect()
+    }
+
+    /// `path` から読み込んだ NodeSet があるか
+    pub fn contains_path(&self, path: &str) -> bool {
+        self.nodesets.iter().any(|loaded| loaded.path == path)
+    }
+
+    /// 編集中の NodeSet `target` の RequiredModel のうち、読み込んでいないものと、
+    /// 読み込んだ NodeSet の PublicationDate が求めるものより古いもの（モデルの出現順、重複なし）。
+    /// 基本モデルはアプリが知っているので求めない。PublicationDate が分からなければ足りているとみなす
+    fn missing_models(&self, target: &NodeSet) -> Vec<MissingModel> {
+        let mut missing: Vec<MissingModel> = Vec::new();
+        let required = target
+            .models
+            .iter()
+            .flat_map(|model| &model.required_models);
+        for required in required {
+            if required.model_uri == OPC_UA_NAMESPACE_URI
+                || missing.iter().any(|m| m.model_uri == required.model_uri)
+            {
+                continue;
+            }
+            let loaded = self.loaded_model(&required.model_uri);
+            let loaded_publication_date = match loaded {
+                None => None,
+                Some(model) => match (&model.publication_date, &required.publication_date) {
+                    (Some(loaded), Some(wanted)) if is_older(loaded, wanted) => {
+                        Some(loaded.clone())
+                    }
+                    _ => continue,
+                },
+            };
+            missing.push(MissingModel {
+                model_uri: required.model_uri.clone(),
+                version: required.version.clone(),
+                publication_date: required.publication_date.clone(),
+                loaded_publication_date,
+            });
+        }
+        missing
+    }
+
+    /// `model_uri` を定義する、読み込んだ NodeSet のモデル
+    fn loaded_model(&self, model_uri: &str) -> Option<&ModelTableEntry> {
+        self.nodesets
+            .iter()
+            .filter(|loaded| defining_namespace(&loaded.set) == model_uri)
+            .find_map(|loaded| loaded.set.models.iter().find(|m| m.model_uri == model_uri))
+    }
+
     /// 編集中の NodeSet `target` から見た要約と、使える型。
     /// 型は `target` の名前空間番号に直す。`target` 自身や先に読み込んだ NodeSet にある NodeId は出さない
     pub fn view(&self, target: &NodeSet) -> ReferenceView {
@@ -106,6 +182,7 @@ impl ReferenceLibrary {
                 }
             }
         }
+        view.missing_models = self.missing_models(target);
         view
     }
 
@@ -152,6 +229,12 @@ impl ReferenceLibrary {
                 Some((index, mapping, node))
             })
     }
+}
+
+/// xs:dateTime の `loaded` が `wanted` より前の日付か（日付の部分を比べる）
+fn is_older(loaded: &str, wanted: &str) -> bool {
+    let date = |text: &str| text.trim().chars().take(10).collect::<String>();
+    date(loaded) < date(wanted)
 }
 
 /// NodeId から `set.nodes` での位置への索引（同じ NodeId が複数あれば最初のもの）
@@ -315,6 +398,7 @@ mod tests {
     fn reference(name: &str, xml: &str) -> ReferenceNodeSet {
         ReferenceNodeSet {
             name: name.into(),
+            path: format!("/models/{name}"),
             set: crate::xml::read_nodeset(xml).unwrap(),
         }
     }
@@ -332,6 +416,101 @@ mod tests {
             .iter()
             .map(|node| node.node_id().to_string())
             .collect()
+    }
+
+    fn required(uri: &str, publication_date: Option<&str>) -> ModelTableEntry {
+        ModelTableEntry {
+            publication_date: publication_date.map(str::to_string),
+            ..ModelTableEntry::new(uri)
+        }
+    }
+
+    fn missing(uri: &str, publication_date: Option<&str>, loaded: Option<&str>) -> MissingModel {
+        MissingModel {
+            model_uri: uri.into(),
+            version: None,
+            publication_date: publication_date.map(str::to_string),
+            loaded_publication_date: loaded.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn lists_required_models_that_are_not_loaded_or_older() {
+        let mut set = target(&["urn:boiler", DI, "urn:other"]);
+        set.models = vec![ModelTableEntry {
+            required_models: vec![
+                // 基本モデルはアプリが知っているので求めない
+                required(OPC_UA_NAMESPACE_URI, None),
+                required(DI, Some("2022-01-01T00:00:00Z")),
+                required("urn:other", None),
+            ],
+            ..ModelTableEntry::new("urn:boiler")
+        }];
+        // 2 つ目のモデルも同じ DI を求める（重ねて出さない）
+        set.models.push(ModelTableEntry {
+            required_models: vec![required(DI, Some("2022-01-01T00:00:00Z"))],
+            ..ModelTableEntry::new("urn:boiler:extra")
+        });
+        let mut library = ReferenceLibrary::default();
+        assert_eq!(
+            library.view(&set).missing_models,
+            vec![
+                missing(DI, Some("2022-01-01T00:00:00Z"), None),
+                missing("urn:other", None, None)
+            ]
+        );
+
+        // PublicationDate が分からなければ足りているとみなす
+        library.add(reference("Opc.Ua.Di.NodeSet2.xml", DI_XML));
+        assert_eq!(
+            library.view(&set).missing_models,
+            vec![missing("urn:other", None, None)]
+        );
+
+        let older = DI_XML.replace(
+            r#"Version="1.04.0"/>"#,
+            r#"Version="1.04.0" PublicationDate="2021-03-09T00:00:00Z"/>"#,
+        );
+        library.add(reference("Opc.Ua.Di.NodeSet2.xml", &older));
+        assert_eq!(
+            library.view(&set).missing_models,
+            vec![
+                missing(
+                    DI,
+                    Some("2022-01-01T00:00:00Z"),
+                    Some("2021-03-09T00:00:00Z")
+                ),
+                missing("urn:other", None, None)
+            ]
+        );
+
+        let newer = older.replace("2021-03-09", "2022-01-01");
+        library.add(reference("Opc.Ua.Di.NodeSet2.xml", &newer));
+        assert_eq!(
+            library.view(&set).missing_models,
+            vec![missing("urn:other", None, None)]
+        );
+    }
+
+    #[test]
+    fn remembers_the_paths_of_loaded_nodesets() {
+        let mut library = ReferenceLibrary::default();
+        library.add(reference("Opc.Ua.Di.NodeSet2.xml", DI_XML));
+        library.add(reference("Opc.Ua.NodeSet2.xml", BASE_XML));
+        // 同じ名前空間を定義する NodeSet は、元の位置で置き換わる
+        library.add(ReferenceNodeSet {
+            path: "/other/Opc.Ua.Di.NodeSet2.xml".into(),
+            ..reference("Opc.Ua.Di.NodeSet2.xml", DI_XML)
+        });
+        assert_eq!(
+            library.paths(),
+            vec![
+                "/other/Opc.Ua.Di.NodeSet2.xml",
+                "/models/Opc.Ua.NodeSet2.xml"
+            ]
+        );
+        assert!(library.contains_path("/models/Opc.Ua.NodeSet2.xml"));
+        assert!(!library.contains_path("/models/Opc.Ua.Di.NodeSet2.xml"));
     }
 
     #[test]

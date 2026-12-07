@@ -1,9 +1,11 @@
 import { useId, type KeyboardEvent } from 'react';
-import type { ReferenceSummary } from '../types/nodeset';
+import type { MissingModel, ReferenceSummary } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
 
 interface ReferenceNodeSetsDialogProps {
   nodesets: ReferenceSummary[];
+  /** 編集中の NodeSet の RequiredModel のうち、読み込んでいない（または古い）もの */
+  missingModels: MissingModel[];
   /** 前回の読み込み・取り外しに失敗した理由 */
   error?: string;
   /** ファイルを選んで読み込む */
@@ -16,6 +18,7 @@ interface ReferenceNodeSetsDialogProps {
 /** 参照用に読み込んだ NodeSet（RequiredModel の NodeSet など）の一覧と、読み込み・取り外し */
 export function ReferenceNodeSetsDialog({
   nodesets,
+  missingModels,
   error,
   onLoad,
   onRemove,
@@ -79,6 +82,33 @@ export function ReferenceNodeSetsDialog({
             </tbody>
           </table>
         )}
+        {missingModels.length > 0 && (
+          <section className="missing-models" aria-labelledby={`${id}-missing`}>
+            <h3 id={`${id}-missing`}>{t.missingModelsTitle}</h3>
+            <p className="dialog-help">{t.missingModelsHelp}</p>
+            <ul>
+              {missingModels.map((model) => {
+                const wanted = [
+                  model.version && `Version ${model.version}`,
+                  model.publicationDate && `PublicationDate ${dateOf(model.publicationDate)}`,
+                ].filter(Boolean);
+                return (
+                  <li key={model.modelUri}>
+                    <span className="reference-uri">{model.modelUri}</span>
+                    {wanted.length > 0 && (
+                      <span className="missing-model-version">{wanted.join(', ')}</span>
+                    )}
+                    <span className="placeholder">
+                      {model.loadedPublicationDate
+                        ? t.modelOutdated(dateOf(model.loadedPublicationDate))
+                        : t.modelNotLoaded}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
         {error && (
           <p role="alert" className="error-text">
             {error}
@@ -95,4 +125,9 @@ export function ReferenceNodeSetsDialog({
       </div>
     </div>
   );
+}
+
+/** xs:dateTime の日付の部分 */
+function dateOf(dateTime: string): string {
+  return dateTime.slice(0, 10);
 }
