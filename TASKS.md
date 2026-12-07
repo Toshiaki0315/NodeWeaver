@@ -87,4 +87,4 @@ OPC Foundation の UA NodeSet Editor（Web 版エディタ、CESMII ProfileDesig
 - [x] UA-ModelCompiler 形式の NodeId 一覧 CSV（SymbolicName, 番号, NodeClass）を書き出し、既存の CSV に合わせて NodeId を割り当てられるようにする
 - [x] ReleaseStatus（Draft・Deprecated など）で、保存・書き出しに含めるノードを絞り込めるようにする
 - [x] DataType の定義から、XSD・JSON Schema を書き出す
-- [ ] UA-ModelCompiler の入力形式（ModelDesign XML）を読み込み・書き出しできるようにする
+- [x] UA-ModelCompiler の入力形式（ModelDesign XML）を読み込み・書き出しできるようにする

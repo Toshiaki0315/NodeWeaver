@@ -87,6 +87,7 @@ describe('messages', () => {
       { code: 'menuFailed', detail: 'gone', message: '' },
       { code: 'malformedXml', detail: 'bad tag', message: '' },
       { code: 'unexpectedRoot', element: 'Foo', message: '' },
+      { code: 'notModelDesign', element: 'UANodeSet', message: '' },
       { code: 'missingAttribute', element: 'UAObject', attribute: 'NodeId', message: '' },
       {
         code: 'invalidAttribute',

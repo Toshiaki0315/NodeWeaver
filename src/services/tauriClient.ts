@@ -20,6 +20,7 @@ import type {
   TypeTreeItem,
   RestoreReport,
   SampleNodeSet,
+  ImportedModelDesign,
   ValidationOptions,
 } from '../types/nodeset';
 
@@ -32,6 +33,7 @@ export const MENU_ACTIONS = [
   'importNodes',
   'exportNodes',
   'addFromCsv',
+  'openModelDesign',
   'compare',
   'undo',
   'redo',
@@ -249,6 +251,7 @@ const EXPORT_FILTERS: Record<ExportFormat, { name: string; extensions: string[] 
   nodeSet: { name: 'NodeSet2 XML', extensions: ['xml'] },
   xmlSchema: { name: 'XML Schema', extensions: ['xsd'] },
   jsonSchema: { name: 'JSON Schema', extensions: ['json'] },
+  modelDesign: { name: 'ModelDesign XML', extensions: ['xml'] },
 };
 
 /** 書き出し先選択ダイアログを開き、選ばれたパスを返す（キャンセル時は null） */
@@ -284,6 +287,20 @@ export async function confirm({
 /** 同梱のサンプル NodeSet を、保存先の無い新しいドキュメントとして開く */
 export async function openSampleNodeSet(): Promise<SampleNodeSet> {
   return invoke<SampleNodeSet>('open_sample_nodeset');
+}
+
+/** UA-ModelCompiler の ModelDesign XML の選択ダイアログを開き、選ばれたパスを返す（キャンセル時は null） */
+export async function pickModelDesignFile(): Promise<string | null> {
+  return open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: 'ModelDesign XML', extensions: ['xml'] }],
+  });
+}
+
+/** ModelDesign XML から NodeSet を作り、保存先の無い新しいドキュメントとして開く */
+export async function openModelDesign(path: string): Promise<ImportedModelDesign> {
+  return invoke<ImportedModelDesign>('open_model_design', { path });
 }
 
 /** ヘルプなど、Frontend が処理するメニュー項目が選ばれるのを監視する。戻り値は監視を解除する関数 */

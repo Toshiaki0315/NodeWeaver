@@ -116,6 +116,62 @@ pub(super) fn instantiate(
     Ok(instance_id)
 }
 
+/// すでにあるインスタンス `instance_id` に、型 `type_id` の Mandatory なインスタンス宣言のうち、
+/// 同じ BrowseName の子がまだ無いものを複製して加える。`mandatory` なら加えた子に
+/// ModellingRule Mandatory を付ける（型の中のインスタンス宣言に補うとき）
+pub(super) fn add_mandatory_members(
+    set: &mut NodeSet,
+    library: &ReferenceLibrary,
+    instance_id: &NodeId,
+    type_id: &NodeId,
+    mandatory: bool,
+) -> Result<(), EditError> {
+    let existing: HashSet<QualifiedName> = children(set, instance_id)
+        .into_iter()
+        .map(|(_, node)| node.base().browse_name.clone())
+        .collect();
+    let types = Types {
+        local: set,
+        library,
+    };
+    let mut copied = HashSet::new();
+    let mut declarations = Vec::new();
+    for member in members(&types, type_id)? {
+        if existing.contains(
+            &member
+                .source
+                .qualified_name(&member.node.base().browse_name)?,
+        ) {
+            continue;
+        }
+        declarations.extend(plan(
+            set,
+            member.source,
+            member.node,
+            &member.reference_type,
+            &mut copied,
+        )?);
+    }
+    for mut declaration in declarations {
+        if mandatory {
+            mark_mandatory(&mut declaration);
+        }
+        insert(set, declaration, instance_id);
+    }
+    Ok(())
+}
+
+fn mark_mandatory(declaration: &mut Declaration) {
+    declaration.node.base_mut().references.push(Reference {
+        reference_type: "HasModellingRule".into(),
+        is_forward: true,
+        target: ns0(MANDATORY_ID),
+    });
+    for child in &mut declaration.children {
+        mark_mandatory(child);
+    }
+}
+
 /// 型と宣言を読む NodeSet。参照用 NodeSet なら、編集中の NodeSet の名前空間番号への対応も持つ
 #[derive(Clone, Copy)]
 pub(super) struct Source<'a> {

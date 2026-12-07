@@ -53,6 +53,8 @@ import {
   pasteNodes,
   onMenuAction,
   openSampleNodeSet,
+  openModelDesign,
+  pickModelDesignFile,
   loadReferenceNodeSet,
   onCloseRequested,
   openImportSource,
@@ -136,6 +138,12 @@ describe('tauriClient', () => {
     expect(saveDialogMock).toHaveBeenLastCalledWith({
       defaultPath: '/out/model.schema.json',
       filters: [{ name: 'JSON Schema', extensions: ['json'] }],
+    });
+    saveDialogMock.mockResolvedValueOnce(null);
+    await pickExportPath('modelDesign', '/out/model.ModelDesign.xml');
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: '/out/model.ModelDesign.xml',
+      filters: [{ name: 'ModelDesign XML', extensions: ['xml'] }],
     });
   });
 
@@ -251,6 +259,25 @@ describe('tauriClient', () => {
     expect(invokeMock).toHaveBeenLastCalledWith('import_nodes', {
       nodeIds: ['ns=1;i=1'],
       parent,
+    });
+  });
+
+  it('openModelDesign invokes its command with the path', async () => {
+    const opened = { name: 'Boiler.NodeSet2.xml', view: sampleView, unresolved: [] };
+    invokeMock.mockResolvedValueOnce(opened);
+    await expect(openModelDesign('/a/Boiler.ModelDesign.xml')).resolves.toBe(opened);
+    expect(invokeMock).toHaveBeenLastCalledWith('open_model_design', {
+      path: '/a/Boiler.ModelDesign.xml',
+    });
+  });
+
+  it('pickModelDesignFile opens an XML file dialog', async () => {
+    openDialogMock.mockResolvedValueOnce('/a/Boiler.ModelDesign.xml');
+    await expect(pickModelDesignFile()).resolves.toBe('/a/Boiler.ModelDesign.xml');
+    expect(openDialogMock).toHaveBeenLastCalledWith({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'ModelDesign XML', extensions: ['xml'] }],
     });
   });
 

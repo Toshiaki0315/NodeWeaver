@@ -22,6 +22,8 @@ import {
   openImportSource,
   openNodeSet,
   openSampleNodeSet,
+  openModelDesign,
+  pickModelDesignFile,
   pasteNodes,
   previewCsvNodes,
   pickCsvFile,
@@ -88,6 +90,8 @@ vi.mock('../services/tauriClient', async (importOriginal) => ({
   pasteNodes: vi.fn(),
   onMenuAction: vi.fn(),
   openSampleNodeSet: vi.fn(),
+  openModelDesign: vi.fn(),
+  pickModelDesignFile: vi.fn(),
   getRecentFiles: vi.fn(),
   clearRecentFiles: vi.fn(),
   onOpenRecent: vi.fn(),
@@ -152,6 +156,8 @@ const pasteMock = vi.mocked(pasteNodes);
 const menuActionMock = vi.mocked(onMenuAction);
 const menuStateMock = vi.mocked(setMenuState);
 const openSampleMock = vi.mocked(openSampleNodeSet);
+const openModelDesignMock = vi.mocked(openModelDesign);
+const pickModelDesignMock = vi.mocked(pickModelDesignFile);
 const recentMock = vi.mocked(getRecentFiles);
 const clearRecentMock = vi.mocked(clearRecentFiles);
 const openRecentMock = vi.mocked(onOpenRecent);
@@ -272,6 +278,7 @@ const MENU_OF: Record<string, string> = {
   'Import nodes…': 'File',
   'Export…': 'File',
   'Add from CSV…': 'File',
+  'Open ModelDesign…': 'File',
   'Compare…': 'File',
   Undo: 'Edit',
   Redo: 'Edit',
@@ -1581,6 +1588,65 @@ describe('App', () => {
       expect(screen.queryByLabelText('Unsaved changes')).toBeNull();
     });
 
+    it('opens a ModelDesign as an unsaved NodeSet', async () => {
+      renderInEnglish(<App />);
+      pickModelDesignMock.mockResolvedValueOnce(null);
+      fireEvent.click(menuItem('Open ModelDesign…'));
+      await waitFor(() => expect(pickModelDesignMock).toHaveBeenCalledTimes(1));
+      expect(openModelDesignMock).not.toHaveBeenCalled();
+
+      pickModelDesignMock.mockResolvedValueOnce('/designs/Boiler.ModelDesign.xml');
+      openModelDesignMock.mockResolvedValueOnce({
+        name: 'Boiler.NodeSet2.xml',
+        view: sampleView,
+        unresolved: [],
+      });
+      fireEvent.click(menuItem('Open ModelDesign…'));
+      await screen.findByRole('tree', { name: 'Nodes' });
+      expect(openModelDesignMock).toHaveBeenCalledWith('/designs/Boiler.ModelDesign.xml');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('Boiler.NodeSet2.xml');
+      expect(screen.getByTestId('status-text')).toHaveTextContent(
+        'Made Boiler.NodeSet2.xml from Boiler.ModelDesign.xml. Choose where to save it',
+      );
+
+      // 解決できなかった名前を知らせる
+      pickModelDesignMock.mockResolvedValueOnce('/designs/Pump.ModelDesign.xml');
+      openModelDesignMock.mockResolvedValueOnce({
+        name: 'Pump.NodeSet2.xml',
+        view: sampleView,
+        unresolved: ['ua:NoSuchType', 'urn:other:MotorType'],
+      });
+      fireEvent.click(menuItem('Open ModelDesign…'));
+      await waitFor(() =>
+        expect(screen.getByTestId('status-text')).toHaveTextContent(
+          'Made Pump.NodeSet2.xml from Pump.ModelDesign.xml. 2 names could not be resolved: ua:NoSuchType, urn:other:MotorType',
+        ),
+      );
+    });
+
+    it('asks before replacing unsaved changes with a ModelDesign and shows why it failed', async () => {
+      renderInEnglish(<App />);
+      const handler = await menuHandler();
+      await openAndEdit();
+      confirmMock.mockResolvedValueOnce(false);
+      act(() => handler('openModelDesign'));
+      await waitFor(() =>
+        expect(confirmMock).toHaveBeenCalledWith(messages.en.discardDialog('model.xml')),
+      );
+      expect(pickModelDesignMock).not.toHaveBeenCalled();
+
+      confirmMock.mockResolvedValueOnce(true);
+      pickModelDesignMock.mockResolvedValueOnce('/designs/x.xml');
+      openModelDesignMock.mockRejectedValueOnce({
+        code: 'notModelDesign',
+        element: 'UANodeSet',
+        message: '',
+      });
+      act(() => handler('openModelDesign'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('UANodeSet');
+      expect(screen.getByTestId('file-name')).toHaveTextContent('model.xml');
+    });
+
     it('shows why the sample could not be opened', async () => {
       renderInEnglish(<App />);
       const handler = await menuHandler();
@@ -1836,6 +1902,19 @@ describe('App', () => {
         'nodeSet',
         [],
         '/out/temperature.xml',
+      );
+    });
+
+    it('exports a ModelDesign next to the opened file', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      fireEvent.click(menuItem('Export…'));
+      const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'ModelDesign XML' }));
+      pickExportMock.mockResolvedValueOnce(null);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+      await waitFor(() =>
+        expect(pickExportMock).toHaveBeenCalledWith('modelDesign', '/models/model.ModelDesign.xml'),
       );
     });
 

@@ -91,6 +91,7 @@ fn builds_the_standard_menus_in_the_chosen_language() {
             "Import nodes…",
             "Export…",
             "Add from CSV…",
+            "Open ModelDesign…",
             "",
             "Compare…",
             "",

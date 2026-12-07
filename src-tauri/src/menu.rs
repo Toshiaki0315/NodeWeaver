@@ -287,6 +287,7 @@ pub const FILE_ITEMS: &[Option<ActionItem>] = &[
     item("importNodes", None),
     item("exportNodes", None),
     item("addFromCsv", None),
+    item("openModelDesign", None),
     None,
     item("compare", None),
 ];
@@ -332,6 +333,7 @@ pub const ACTIONS: &[&str] = &[
     "importNodes",
     "exportNodes",
     "addFromCsv",
+    "openModelDesign",
     "compare",
     "undo",
     "redo",
@@ -366,6 +368,7 @@ pub fn action_label(language: Language, app_name: &str, action: &str) -> String 
         "importNodes" => ("取り込み…", "Import nodes…"),
         "exportNodes" => ("書き出し…", "Export…"),
         "addFromCsv" => ("CSV から追加…", "Add from CSV…"),
+        "openModelDesign" => ("ModelDesign を開く…", "Open ModelDesign…"),
         "compare" => ("比較…", "Compare…"),
         "undo" => ("取り消す", "Undo"),
         "redo" => ("やり直す", "Redo"),
@@ -594,6 +597,7 @@ mod tests {
                 "importNodes",
                 "exportNodes",
                 "addFromCsv",
+                "openModelDesign",
                 "-",
                 "compare",
             ]

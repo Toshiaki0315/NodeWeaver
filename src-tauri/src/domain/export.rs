@@ -1,5 +1,5 @@
 //! ノードの一覧を CSV・Markdown の表に、選んだノードを部分的な NodeSet2.xml に、
-//! または DataType の定義を XML Schema・JSON Schema に書き出す
+//! DataType の定義を XML Schema・JSON Schema に、または ModelDesign XML に書き出す
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use super::editor::same_reference_type;
 use super::hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
+use super::model_design::to_model_design;
 use super::release_filter::without_release_status;
 use super::schema::{json_schema, xml_schema};
 use super::subset::subset_nodeset;
@@ -25,6 +26,8 @@ pub enum ExportFormat {
     XmlSchema,
     /// 選んだノードが使う DataType の JSON Schema（OPC UA の JSON エンコーディング）
     JsonSchema,
+    /// 選んだノードとその依存先の、UA-ModelCompiler の入力形式（ModelDesign XML）
+    ModelDesign,
 }
 
 const COLUMNS: [&str; 8] = [
@@ -73,6 +76,9 @@ pub fn export_nodes(
         ExportFormat::NodeSet => crate::xml::write_nodeset(&chosen()),
         ExportFormat::XmlSchema => xml_schema(&chosen()),
         ExportFormat::JsonSchema => json_schema(&chosen()),
+        ExportFormat::ModelDesign => {
+            crate::xml::model_design::write_model_design(&to_model_design(&chosen()))
+        }
     })
 }
 
@@ -290,7 +296,8 @@ in degrees</Description>
             "markdown",
             "nodeSet",
             "xmlSchema",
-            "jsonSchema"
+            "jsonSchema",
+            "modelDesign"
         ]))
         .unwrap();
         assert_eq!(
@@ -300,7 +307,8 @@ in degrees</Description>
                 ExportFormat::Markdown,
                 ExportFormat::NodeSet,
                 ExportFormat::XmlSchema,
-                ExportFormat::JsonSchema
+                ExportFormat::JsonSchema,
+                ExportFormat::ModelDesign
             ]
         );
     }
@@ -388,6 +396,28 @@ in degrees</Description>
                 .collect::<Vec<_>>(),
             ["Mode", "Settings"]
         );
+    }
+
+    #[test]
+    fn writes_the_chosen_nodes_as_a_model_design() {
+        use crate::domain::model_design::to_model_design;
+        use crate::xml::model_design::{read_model_design, write_model_design};
+        let all = export_nodes(&plant(), &[], ExportFormat::ModelDesign, &[]).unwrap();
+        assert_eq!(all, write_model_design(&to_model_design(&plant())));
+        let chosen = export_nodes(
+            &plant(),
+            &ids(&["ns=1;i=10"]),
+            ExportFormat::ModelDesign,
+            &[],
+        )
+        .unwrap();
+        let design = read_model_design(&chosen).unwrap();
+        let names: Vec<&str> = design
+            .nodes
+            .iter()
+            .map(|n| n.symbolic_name.as_str())
+            .collect();
+        assert_eq!(names, ["BoilerType"]);
     }
 
     #[test]

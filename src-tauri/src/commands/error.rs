@@ -108,6 +108,7 @@ fn xml_details(err: &XmlError) -> Details {
         XmlError::EmptyContent => ("emptyContent", vec![]),
         XmlError::Malformed(detail) => ("malformedXml", vec![("detail", detail.clone())]),
         XmlError::UnexpectedRoot(element) => ("unexpectedRoot", vec![("element", element.clone())]),
+        XmlError::NotModelDesign(element) => ("notModelDesign", vec![("element", element.clone())]),
         XmlError::MissingAttribute { element, attribute } => (
             "missingAttribute",
             vec![
@@ -450,6 +451,11 @@ mod tests {
             (
                 XmlError::UnexpectedRoot("X".into()).into(),
                 "unexpectedRoot",
+                json!({ "element": "X" }),
+            ),
+            (
+                XmlError::NotModelDesign("X".into()).into(),
+                "notModelDesign",
                 json!({ "element": "X" }),
             ),
             (

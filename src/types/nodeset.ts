@@ -474,6 +474,15 @@ export interface SampleNodeSet {
   view: EditorView;
 }
 
+/** Rust 側 `commands::ImportedModelDesign`（ModelDesign から作った NodeSet。保存先はまだ無い） */
+export interface ImportedModelDesign {
+  /** 保存するときの既定のファイル名 */
+  name: string;
+  view: EditorView;
+  /** 解決できなかった名前 */
+  unresolved: string[];
+}
+
 /** Rust 側 `commands::ImportSource`（ノードを選んで取り込む元の NodeSet） */
 export interface ImportSource {
   /** ファイル名 */
@@ -570,7 +579,13 @@ export interface NodeSetComparison {
 }
 
 /** 書き出す表の形式（Rust 側 `domain::ExportFormat`） */
-export type ExportFormat = 'csv' | 'markdown' | 'nodeSet' | 'xmlSchema' | 'jsonSchema';
+export type ExportFormat =
+  | 'csv'
+  | 'markdown'
+  | 'nodeSet'
+  | 'xmlSchema'
+  | 'jsonSchema'
+  | 'modelDesign';
 
 export interface RestoreReport {
   /** 読み込み直した NodeSet のファイル名 */
