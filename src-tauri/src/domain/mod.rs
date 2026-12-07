@@ -1,6 +1,7 @@
 pub mod analog;
 pub mod argument;
 pub mod clipboard;
+pub mod cloud_library;
 pub mod csv_nodes;
 pub mod data_type;
 pub mod defaults;

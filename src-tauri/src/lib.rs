@@ -13,6 +13,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::AppState::default())
+        .manage(commands::cloud::CloudState::default())
         .manage(menu::MenuState::default())
         .menu(|app| menu::build(app, menu::Language::default()))
         .on_menu_event(menu::handle_event)
@@ -22,6 +23,10 @@ pub fn run() {
                 state.set_reference_store(dir.join("reference-nodesets.json"));
                 state.set_recent_store(dir.join("recent-files.json"));
                 state.set_validation_store(dir.join("validation-options.json"));
+            }
+            if let Ok(dir) = app.path().app_data_dir() {
+                let cloud = app.state::<commands::cloud::CloudState>();
+                cloud.set_download_dir(dir.join("cloud-library"));
             }
             quit_guard::install(app.handle());
             Ok(())
@@ -45,6 +50,10 @@ pub fn run() {
             commands::get_type_hierarchy,
             commands::get_units,
             commands::get_validation_options,
+            commands::has_cloud_api_key,
+            commands::set_cloud_api_key,
+            commands::search_cloud_library,
+            commands::download_cloud_nodeset,
             commands::set_validation_options,
             commands::restore_reference_nodesets,
             commands::load_reference_nodeset,

@@ -14,6 +14,8 @@ export type CommandError = { message: string } & (
         | 'noDocument'
         | 'noImportSource'
         | 'nothingCopied'
+        | 'cloudNoApiKey'
+        | 'cloudUnauthorized'
         | 'csvEmpty'
         | 'noNodesToAdd'
         | 'notSavedYet'
@@ -54,6 +56,9 @@ export type CommandError = { message: string } & (
     }
   | { code: 'lowAboveHigh'; name: string; low: string; high: string }
   | { code: 'menuFailed' | 'malformedXml'; detail: string }
+  | { code: 'cloudConnection' | 'cloudInvalidResponse' | 'cloudKeyStore'; detail: string }
+  | { code: 'cloudNotFound' | 'cloudNoNodeSetXml'; identifier: string }
+  | { code: 'cloudStatus'; status: string }
   | { code: 'unexpectedRoot'; element: string }
   | { code: 'missingAttribute'; element: string; attribute: string }
   | {

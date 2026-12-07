@@ -122,7 +122,12 @@ fn builds_the_standard_menus_in_the_chosen_language() {
         .is_some());
     assert_eq!(
         texts(&menus[3]),
-        ["Model info…", "Reference NodeSets…", "Validation settings…"]
+        [
+            "Model info…",
+            "Reference NodeSets…",
+            "Search UA Cloud Library…",
+            "Validation settings…"
+        ]
     );
     assert_eq!(
         texts(&menus[6]),

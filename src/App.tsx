@@ -7,6 +7,7 @@ import { MenuBar } from './components/MenuBar';
 import { MultiNodeActions } from './components/MultiNodeActions';
 import { ReferenceNodeSetsDialog } from './components/ReferenceNodeSetsDialog';
 import { ValidationOptionsDialog } from './components/ValidationOptionsDialog';
+import { CloudLibraryDialog } from './components/CloudLibraryDialog';
 import { ImportNodesDialog } from './components/ImportNodesDialog';
 import { ExportDialog, type ExportScope } from './components/ExportDialog';
 import { HelpDialog } from './components/HelpDialog';
@@ -44,6 +45,10 @@ import {
   getUnits,
   getValidationOptions,
   setValidationOptions,
+  hasCloudApiKey,
+  setCloudApiKey,
+  searchCloudLibrary,
+  downloadCloudNodeSet,
   importNodes,
   loadReferenceNodeSet,
   openImportSource,
@@ -92,7 +97,9 @@ import type {
   UANode,
   VariableUpdate,
   ValidationOptions,
+  CloudNodeSet,
 } from './types/nodeset';
+import { CLOUD_PAGE_SIZE } from './types/nodeset';
 
 interface OpenedFile {
   /** 新規作成して一度も保存していなければ null */
@@ -244,6 +251,15 @@ export function App() {
   const [modelDialog, setModelDialog] = useState<{ error?: Localized } | null>(null);
   /** 参照 NodeSet ダイアログの状態（閉じていれば null） */
   const [referenceDialog, setReferenceDialog] = useState<{ error?: Localized } | null>(null);
+  /** UA Cloud Library のダイアログ（API キーの有無・検索結果・通信中か・前回の失敗の理由） */
+  const [cloudDialog, setCloudDialog] = useState<{
+    hasApiKey: boolean;
+    query: string;
+    results: CloudNodeSet[] | null;
+    canLoadMore: boolean;
+    busy: boolean;
+    error?: Localized;
+  } | null>(null);
   /** 検証の設定のダイアログ（開いたときの設定と、前回の適用に失敗した理由） */
   const [validationDialog, setValidationDialog] = useState<{
     options: ValidationOptions;
@@ -499,6 +515,66 @@ export function App() {
   };
 
   /** 比べるファイルを選んで比べる（選ぶのをやめたら何もしない） */
+  /** UA Cloud Library のダイアログを開く */
+  const handleOpenCloudLibrary = async () => {
+    try {
+      const hasApiKey = await hasCloudApiKey();
+      setCloudDialog({ hasApiKey, query: '', results: null, canLoadMore: false, busy: false });
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  /** UA Cloud Library との通信。終わったら `work` の結果をダイアログに反映し、失敗したら理由を表示する */
+  const cloudTask = async (work: () => Promise<Partial<NonNullable<typeof cloudDialog>>>) => {
+    setCloudDialog((dialog) => dialog && { ...dialog, busy: true, error: undefined });
+    try {
+      const change = await work();
+      setCloudDialog((dialog) => dialog && { ...dialog, ...change, busy: false });
+    } catch (err) {
+      const error = describeError(err);
+      setCloudDialog((dialog) => dialog && { ...dialog, busy: false, error });
+    }
+  };
+
+  const handleSaveCloudApiKey = (key: string) =>
+    cloudTask(async () => {
+      await setCloudApiKey(key);
+      return { hasApiKey: await hasCloudApiKey() };
+    });
+
+  const handleSearchCloud = (query: string) =>
+    cloudTask(async () => {
+      const results = await searchCloudLibrary(query, 0);
+      return { query, results, canLoadMore: results.length === CLOUD_PAGE_SIZE };
+    });
+
+  /** 検索結果の続きを読む */
+  const handleLoadMoreCloud = (query: string, shown: CloudNodeSet[]) =>
+    cloudTask(async () => {
+      const more = await searchCloudLibrary(query, shown.length);
+      return { results: [...shown, ...more], canLoadMore: more.length === CLOUD_PAGE_SIZE };
+    });
+
+  /** ダウンロードして参照用 NodeSet として読み込む（ダイアログは開いたまま） */
+  const handleUseCloudAsReference = (nodeset: CloudNodeSet) =>
+    cloudTask(async () => {
+      const path = await downloadCloudNodeSet(nodeset.identifier);
+      showView(await loadReferenceNodeSet(path), true);
+      setStatus((m) => m.cloudReferenceLoaded(nodeset.title));
+      return {};
+    });
+
+  /** ダウンロードして取り込み元にし、ノードの取り込みのダイアログを開く */
+  const handleImportFromCloud = (nodeset: CloudNodeSet) =>
+    cloudTask(async () => {
+      const path = await downloadCloudNodeSet(nodeset.identifier);
+      setImportSource(await openImportSource(path));
+      setCloudDialog(null);
+      setImportDialog({});
+      return {};
+    });
+
   /** 検証の設定を読み込んでダイアログを開く */
   const handleOpenValidationOptions = async () => {
     try {
@@ -930,6 +1006,7 @@ export function App() {
       : null,
     modelInfo: view ? () => setModelDialog({}) : null,
     referenceNodeSets: view ? () => setReferenceDialog({}) : null,
+    cloudLibrary: view ? () => void handleOpenCloudLibrary() : null,
     validationOptions: () => void handleOpenValidationOptions(),
     help: () => setHelpOpen(true),
     openSample: () => void handleOpenSample(),
@@ -1333,6 +1410,24 @@ export function App() {
           onLoad={handleLoadReference}
           onRemove={handleRemoveReference}
           onClose={() => setReferenceDialog(null)}
+        />
+      )}
+
+      {cloudDialog && view && (
+        <CloudLibraryDialog
+          hasApiKey={cloudDialog.hasApiKey}
+          results={cloudDialog.results}
+          canLoadMore={cloudDialog.canLoadMore}
+          busy={cloudDialog.busy}
+          error={cloudDialog.error?.(t)}
+          onSaveApiKey={(key) => void handleSaveCloudApiKey(key)}
+          onSearch={(query) => void handleSearchCloud(query)}
+          onLoadMore={() =>
+            void handleLoadMoreCloud(cloudDialog.query, cloudDialog.results ?? [])
+          }
+          onUseAsReference={(nodeset) => void handleUseCloudAsReference(nodeset)}
+          onImportFrom={(nodeset) => void handleImportFromCloud(nodeset)}
+          onClose={() => setCloudDialog(null)}
         />
       )}
 

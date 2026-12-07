@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, open, save } from '@tauri-apps/plugin-dialog';
 import type { ConfirmDialog, Language } from '../i18n/messages';
 import type {
+  CloudNodeSet,
   CsvRow,
   Edit,
   EditorView,
@@ -39,6 +40,7 @@ export const MENU_ACTIONS = [
   'search',
   'modelInfo',
   'referenceNodeSets',
+  'cloudLibrary',
   'validationOptions',
   'help',
   'openSample',
@@ -158,6 +160,26 @@ export async function getInheritedMembers(nodeId: string): Promise<InheritedMemb
 /** NodeSet の型と、その上位の型の継承関係 */
 export async function getTypeHierarchy(): Promise<TypeTreeItem[]> {
   return invoke<TypeTreeItem[]>('get_type_hierarchy');
+}
+
+/** UA Cloud Library の API キーを設定してあるか */
+export async function hasCloudApiKey(): Promise<boolean> {
+  return invoke<boolean>('has_cloud_api_key');
+}
+
+/** UA Cloud Library の API キーをキーチェーンに覚える（空なら忘れる） */
+export async function setCloudApiKey(key: string): Promise<void> {
+  await invoke('set_cloud_api_key', { key });
+}
+
+/** UA Cloud Library で `query` の語を含む NodeSet を探す（`offset` 件目から） */
+export async function searchCloudLibrary(query: string, offset: number): Promise<CloudNodeSet[]> {
+  return invoke<CloudNodeSet[]>('search_cloud_library', { query, offset });
+}
+
+/** UA Cloud Library から NodeSet をダウンロードし、置いたファイルのパスを返す */
+export async function downloadCloudNodeSet(identifier: number): Promise<string> {
+  return invoke<string>('download_cloud_nodeset', { identifier });
 }
 
 /** 検証の設定 */

@@ -112,6 +112,14 @@ describe('messages', () => {
       { code: 'invalidPublicationDate', value: 'soon', message: '' },
       { code: 'referenceNotLoaded', uri: 'urn:a', message: '' },
       { code: 'namespaceNotInModel', uri: 'urn:vendor', message: '' },
+      { code: 'cloudNoApiKey', message: '' },
+      { code: 'cloudUnauthorized', message: '' },
+      { code: 'cloudNotFound', identifier: '7', message: '' },
+      { code: 'cloudNoNodeSetXml', identifier: '7', message: '' },
+      { code: 'cloudStatus', status: '500', message: '' },
+      { code: 'cloudConnection', detail: 'offline', message: '' },
+      { code: 'cloudInvalidResponse', detail: 'eof', message: '' },
+      { code: 'cloudKeyStore', detail: 'locked', message: '' },
     ];
     const seen = new Set<string>();
     for (const error of errors) {
