@@ -1810,7 +1810,12 @@ describe('App', () => {
         expect(screen.queryByRole('dialog', { name: 'Export nodes' })).not.toBeInTheDocument(),
       );
       expect(pickExportMock).toHaveBeenCalledWith('markdown', '/models/model.md');
-      expect(exportMock).toHaveBeenCalledWith(['ns=1;i=1002'], 'markdown', '/out/temperature.md');
+      expect(exportMock).toHaveBeenCalledWith(
+        ['ns=1;i=1002'],
+        'markdown',
+        [],
+        '/out/temperature.md',
+      );
       expect(screen.getByTestId('status-text')).toHaveTextContent('Exported to temperature.md');
     });
 
@@ -1826,7 +1831,36 @@ describe('App', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
       await waitFor(() => expect(exportMock).toHaveBeenCalled());
       expect(pickExportMock).toHaveBeenCalledWith('nodeSet', '/models/model.subset.xml');
-      expect(exportMock).toHaveBeenCalledWith(['ns=1;i=1002'], 'nodeSet', '/out/temperature.xml');
+      expect(exportMock).toHaveBeenCalledWith(
+        ['ns=1;i=1002'],
+        'nodeSet',
+        [],
+        '/out/temperature.xml',
+      );
+    });
+
+    it('counts the Draft and Deprecated nodes and leaves them out', async () => {
+      renderInEnglish(<App />);
+      const nodes = sampleView.overview.nodes.map((node, index) =>
+        index === 1 ? { ...node, releaseStatus: 'Draft' as const } : node,
+      );
+      await openFile('/models/model.xml', {
+        ...sampleView,
+        overview: { ...sampleView.overview, nodes },
+      });
+      fireEvent.click(menuItem('Export…'));
+      const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Include Draft nodes (1)' }));
+      expect(
+        within(dialog).getByRole('checkbox', { name: 'Include Deprecated nodes (0)' }),
+      ).toBeChecked();
+      pickExportMock.mockResolvedValueOnce('/out/model.xml');
+      exportMock.mockResolvedValueOnce(undefined);
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'NodeSet2 XML' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+      await waitFor(() =>
+        expect(exportMock).toHaveBeenCalledWith([], 'nodeSet', ['Draft'], '/out/model.xml'),
+      );
     });
 
     it('exports every node of a new NodeSet and keeps the dialog open on failure', async () => {
@@ -1853,7 +1887,7 @@ describe('App', () => {
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
         'You do not have permission to write /out/nodes.csv',
       );
-      expect(exportMock).toHaveBeenCalledWith([], 'csv', '/out/nodes.csv');
+      expect(exportMock).toHaveBeenCalledWith([], 'csv', [], '/out/nodes.csv');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
       expect(screen.queryByRole('dialog', { name: 'Export nodes' })).not.toBeInTheDocument();
     });

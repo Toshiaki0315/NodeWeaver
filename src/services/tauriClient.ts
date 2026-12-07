@@ -16,6 +16,7 @@ import type {
   InheritedMember,
   EuInformation,
   NodeIdAssignment,
+  ReleaseStatus,
   TypeTreeItem,
   RestoreReport,
   SampleNodeSet,
@@ -156,13 +157,17 @@ export async function compareNodeSet(path: string): Promise<NodeSetComparison> {
   return invoke<NodeSetComparison>('compare_nodeset', { path });
 }
 
-/** `nodeIds` のノードとその子孫（空ならすべて）の一覧を、表として `path` に書き出す */
+/**
+ * `nodeIds` のノードとその子孫（空ならすべて）の一覧を、`format` で `path` に書き出す。
+ * ReleaseStatus が `excluded` のノードと、それに依存するノードは書かない
+ */
 export async function exportNodesTable(
   nodeIds: string[],
   format: ExportFormat,
+  excluded: ReleaseStatus[],
   path: string,
 ): Promise<void> {
-  await invoke('export_nodes_table', { nodeIds, format, path });
+  await invoke('export_nodes_table', { nodeIds, format, excluded, path });
 }
 
 /** 指定ノードを中心とした参照関係グラフを取得する */

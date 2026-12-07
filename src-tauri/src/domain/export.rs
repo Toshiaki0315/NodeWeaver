@@ -6,8 +6,9 @@ use serde::Deserialize;
 
 use super::editor::same_reference_type;
 use super::hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
+use super::release_filter::without_release_status;
 use super::subset::subset_nodeset;
-use super::{NodeId, NodeSet, UANode};
+use super::{NodeId, NodeSet, ReleaseStatus, UANode};
 
 /// 書き出す表の形式
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -32,15 +33,25 @@ const COLUMNS: [&str; 8] = [
 
 /// `node_ids` のノードとその子孫（空ならすべてのノード）を、ツリーの順に表にする。
 /// Parent はツリーの親（無ければ NodeSet の外の親）。NodeSet2.xml では依存するノードも書く。
+/// ReleaseStatus が `excluded` のノードと、それに依存するノードは書かない。
 /// NodeSet に無いノードを選んでいれば、その NodeId を返す
 pub fn export_nodes(
     set: &NodeSet,
     node_ids: &[NodeId],
     format: ExportFormat,
+    excluded: &[ReleaseStatus],
 ) -> Result<String, NodeId> {
     if let Some(missing) = node_ids.iter().find(|id| set.find_node(id).is_none()) {
         return Err(missing.clone());
     }
+    // 除いたノードを選んでいても、`node_ids` からは外さない（空にするとすべてのノードになるため）
+    let filtered;
+    let set = if excluded.is_empty() {
+        set
+    } else {
+        filtered = without_release_status(set, excluded);
+        &filtered
+    };
     Ok(match format {
         ExportFormat::Csv => csv(table_rows(set, node_ids)),
         ExportFormat::Markdown => markdown(table_rows(set, node_ids)),
@@ -162,6 +173,7 @@ fn markdown(rows: impl Iterator<Item = [String; 8]>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::ReleaseStatus;
 
     /// Objects ─ Plant ─┬ Boiler ─ Temperature
     ///                  └ Pump
@@ -211,7 +223,7 @@ in degrees</Description>
 
     #[test]
     fn writes_every_node_as_csv_in_tree_order() {
-        let csv = export_nodes(&plant(), &[], ExportFormat::Csv).unwrap();
+        let csv = export_nodes(&plant(), &[], ExportFormat::Csv, &[]).unwrap();
         assert_eq!(
             csv,
             "NodeClass,NodeId,BrowseName,DisplayName,Parent,TypeDefinition,DataType,Description\r\n\
@@ -230,6 +242,7 @@ in degrees</Description>
             &plant(),
             &ids(&["ns=1;i=3", "ns=1;i=2"]),
             ExportFormat::Markdown,
+            &[],
         )
         .unwrap();
         assert_eq!(
@@ -247,7 +260,8 @@ in degrees</Description>
             export_nodes(
                 &plant(),
                 &ids(&["ns=1;i=1", "ns=1;i=99"]),
-                ExportFormat::Csv
+                ExportFormat::Csv,
+                &[]
             ),
             Err(NodeId::numeric(1, 99))
         );
@@ -269,7 +283,7 @@ in degrees</Description>
 
     #[test]
     fn writes_the_chosen_nodes_with_their_dependencies_as_a_nodeset() {
-        let xml = export_nodes(&plant(), &ids(&["ns=1;i=2"]), ExportFormat::NodeSet).unwrap();
+        let xml = export_nodes(&plant(), &ids(&["ns=1;i=2"]), ExportFormat::NodeSet, &[]).unwrap();
         let subset = crate::xml::read_nodeset(&xml).unwrap();
         let written: Vec<String> = subset
             .nodes
@@ -281,8 +295,44 @@ in degrees</Description>
     }
 
     #[test]
+    fn leaves_out_nodes_by_release_status() {
+        let mut set = plant();
+        set.nodes[1].base_mut().release_status = ReleaseStatus::Draft;
+        // 選んだノードが除かれても、ほかのノードは書く
+        let csv = export_nodes(
+            &set,
+            &ids(&["ns=1;i=2", "ns=1;i=4"]),
+            ExportFormat::Csv,
+            &[ReleaseStatus::Draft],
+        )
+        .unwrap();
+        assert_eq!(
+            csv,
+            "NodeClass,NodeId,BrowseName,DisplayName,Parent,TypeDefinition,DataType,Description\r\n\
+             Object,ns=1;i=4,1:Pump,Pump,ns=1;i=1,,,\r\n"
+        );
+        let xml = export_nodes(&set, &[], ExportFormat::NodeSet, &[ReleaseStatus::Draft]).unwrap();
+        let written: Vec<String> = crate::xml::read_nodeset(&xml)
+            .unwrap()
+            .nodes
+            .iter()
+            .map(|n| n.node_id().to_string())
+            .collect();
+        assert_eq!(written, ["ns=1;i=1", "ns=1;i=4", "ns=1;i=10"]);
+        // 選んだノードがすべて除かれたら、何も書かない（すべてのノードにはしない）
+        let xml = export_nodes(
+            &set,
+            &ids(&["ns=1;i=2"]),
+            ExportFormat::NodeSet,
+            &[ReleaseStatus::Draft],
+        )
+        .unwrap();
+        assert!(crate::xml::read_nodeset(&xml).unwrap().nodes.is_empty());
+    }
+
+    #[test]
     fn writes_every_node_as_a_nodeset() {
-        let xml = export_nodes(&plant(), &[], ExportFormat::NodeSet).unwrap();
+        let xml = export_nodes(&plant(), &[], ExportFormat::NodeSet, &[]).unwrap();
         assert_eq!(xml, crate::xml::write_nodeset(&plant()));
     }
 }

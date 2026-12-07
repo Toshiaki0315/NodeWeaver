@@ -12,7 +12,8 @@ use crate::domain::{
     plan_csv_nodes, plan_node_id_assignment, reference_graph, type_hierarchy, unece_units,
     CopiedNodes, CsvRow, Edit, EditError, EditorView, EuInformation, ExportFormat, InheritedMember,
     NodeDiff, NodeId, NodeIdAssignment, NodeSet, NodeSetEditor, ParentLink, ReferenceGraph,
-    ReferenceLibrary, ReferenceNodeSet, TreeItem, TypeTreeItem, UANode, ValidationOptions,
+    ReferenceLibrary, ReferenceNodeSet, ReleaseStatus, TreeItem, TypeTreeItem, UANode,
+    ValidationOptions,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -358,10 +359,11 @@ impl AppState {
         &self,
         node_ids: Vec<NodeId>,
         format: ExportFormat,
+        excluded: Vec<ReleaseStatus>,
         path: String,
     ) -> Result<(), CommandError> {
         self.with_editor(|editor| {
-            let table = export_nodes(editor.set(), &node_ids, format)
+            let table = export_nodes(editor.set(), &node_ids, format, &excluded)
                 .map_err(CommandError::NodeNotFound)?;
             write_atomically(Path::new(&path), &table)
                 .map_err(|source| CommandError::Write { path, source })
@@ -805,15 +807,17 @@ pub fn paste_nodes(
     state.paste_nodes(parent)
 }
 
-/// ノードの一覧を CSV・Markdown の表として書き出す
+/// ノードの一覧を CSV・Markdown の表、または NodeSet2.xml として書き出す
+/// （ReleaseStatus が `excluded` のノードは書かない）
 #[tauri::command]
 pub fn export_nodes_table(
     state: State<'_, AppState>,
     node_ids: Vec<NodeId>,
     format: ExportFormat,
+    excluded: Vec<ReleaseStatus>,
     path: String,
 ) -> Result<(), CommandError> {
-    state.export_nodes(node_ids, format, path)
+    state.export_nodes(node_ids, format, excluded, path)
 }
 
 /// 開いている NodeSet と別の NodeSet2.xml を比べる
@@ -1454,22 +1458,33 @@ mod tests {
         let path = dir.join("nodes.csv");
         let path_text = path.to_string_lossy().into_owned();
         assert!(matches!(
-            AppState::default().export_nodes(vec![], ExportFormat::Csv, path_text.clone()),
+            AppState::default().export_nodes(vec![], ExportFormat::Csv, vec![], path_text.clone()),
             Err(CommandError::NoDocument)
         ));
 
         let state = opened();
         state
-            .export_nodes(vec![], ExportFormat::Csv, path_text.clone())
+            .export_nodes(vec![], ExportFormat::Csv, vec![], path_text.clone())
             .unwrap();
         let csv = std::fs::read_to_string(&path).unwrap();
         assert!(csv.starts_with("NodeClass,NodeId,"));
         assert_eq!(csv.lines().count(), 3, "header and two nodes");
+        state
+            .export_nodes(
+                vec![],
+                ExportFormat::Csv,
+                vec![ReleaseStatus::Released],
+                path_text.clone(),
+            )
+            .unwrap();
+        let csv = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(csv.lines().count(), 1, "only the header");
 
         state
             .export_nodes(
                 vec![NodeId::numeric(1, 1002)],
                 ExportFormat::Markdown,
+                vec![],
                 path_text.clone(),
             )
             .unwrap();
@@ -1480,6 +1495,7 @@ mod tests {
             .export_nodes(
                 vec![NodeId::numeric(1, 1002)],
                 ExportFormat::NodeSet,
+                vec![],
                 path_text.clone(),
             )
             .unwrap();
@@ -1487,7 +1503,12 @@ mod tests {
         assert!(subset.find_node(&NodeId::numeric(1, 1002)).is_some());
 
         assert!(matches!(
-            state.export_nodes(vec![NodeId::numeric(1, 9)], ExportFormat::Csv, path_text),
+            state.export_nodes(
+                vec![NodeId::numeric(1, 9)],
+                ExportFormat::Csv,
+                vec![],
+                path_text
+            ),
             Err(CommandError::NodeNotFound(_))
         ));
         let missing_dir = dir.join("missing").join("nodes.csv");
@@ -1495,6 +1516,7 @@ mod tests {
             state.export_nodes(
                 vec![],
                 ExportFormat::Csv,
+                vec![],
                 missing_dir.to_string_lossy().into_owned()
             ),
             Err(CommandError::Write { .. })

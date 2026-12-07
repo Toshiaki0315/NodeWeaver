@@ -10,8 +10,8 @@ use super::{NodeId, NodeSet, Reference, UANode};
 
 const ORGANIZES_ID: u32 = 35;
 const HAS_ENCODING_ID: u32 = 38;
-const HAS_TYPE_DEFINITION_ID: u32 = 40;
-const HAS_INTERFACE_ID: u32 = 17603;
+pub(super) const HAS_TYPE_DEFINITION_ID: u32 = 40;
+pub(super) const HAS_INTERFACE_ID: u32 = 17603;
 const OBJECTS_FOLDER_ID: u32 = 85;
 
 /// `roots` のノードとその子孫、それらが依存するノード（TypeDefinition・上位の型・Interface・
@@ -19,24 +19,36 @@ const OBJECTS_FOLDER_ID: u32 = 85;
 /// 残さないノードへの参照は除き、親を失ったインスタンスは Objects フォルダの下に置く
 pub fn subset_nodeset(set: &NodeSet, roots: &[NodeId]) -> NodeSet {
     let included = included_nodes(set, roots);
+    let mut subset = retain_nodes(set, |node_id| included.contains(node_id));
+    attach_orphans(set, &mut subset);
+    subset
+}
+
+/// `keep` が真のノードだけを残した NodeSet。残さないノードへの参照、残さない参照型の参照は除く。
+/// 親を失ったノードはそのまま（[`attach_orphans`] で Objects フォルダの下に置ける）
+pub(super) fn retain_nodes(set: &NodeSet, keep: impl Fn(&NodeId) -> bool) -> NodeSet {
     let local_namespaces: HashSet<u16> = set
         .nodes
         .iter()
         .map(|node| node.node_id().namespace_index)
         .collect();
-    let dropped = |target: &NodeId| {
-        local_namespaces.contains(&target.namespace_index) && !included.contains(target)
-    };
+    let dropped =
+        |target: &NodeId| local_namespaces.contains(&target.namespace_index) && !keep(target);
 
     let mut nodes: Vec<UANode> = set
         .nodes
         .iter()
-        .filter(|node| included.contains(node.node_id()))
+        .filter(|node| keep(node.node_id()))
         .cloned()
         .collect();
     for node in &mut nodes {
         let base = node.base_mut();
-        base.references.retain(|r| !dropped(&r.target));
+        base.references.retain(|r| {
+            !dropped(&r.target)
+                && !set
+                    .resolve_node_id(&r.reference_type)
+                    .is_ok_and(|reference_type| dropped(&reference_type))
+        });
         match node {
             UANode::Object(n) if n.parent_node_id.as_ref().is_some_and(dropped) => {
                 n.parent_node_id = None;
@@ -50,12 +62,10 @@ pub fn subset_nodeset(set: &NodeSet, roots: &[NodeId]) -> NodeSet {
             _ => {}
         }
     }
-    let mut subset = NodeSet {
+    NodeSet {
         nodes,
         ..set.clone()
-    };
-    attach_orphans(set, &mut subset);
-    subset
+    }
 }
 
 /// 残すノードの NodeId
@@ -74,35 +84,54 @@ fn included_nodes(set: &NodeSet, roots: &[NodeId]) -> HashSet<NodeId> {
                 .into_iter()
                 .map(|(_, child)| child.node_id().clone()),
         );
-        pending.extend(supertype(set, &node_id));
-        for r in &node.base().references {
-            let is_dependency = r.is_forward
-                && [HAS_TYPE_DEFINITION_ID, HAS_INTERFACE_ID, HAS_ENCODING_ID]
-                    .iter()
-                    .any(|id| is_reference_type(set, &r.reference_type, *id));
-            if is_dependency {
-                pending.push(r.target.clone());
-            }
-            pending.extend(set.resolve_node_id(&r.reference_type).ok());
-        }
-        let data_types: Vec<&str> = match node {
-            UANode::Variable(n) => vec![n.data_type.as_str()],
-            UANode::VariableType(n) => vec![n.data_type.as_str()],
-            UANode::DataType(n) => n
-                .definition
-                .iter()
-                .flat_map(|definition| definition.fields.iter())
-                .map(|field| field.data_type.as_str())
-                .collect(),
-            _ => Vec::new(),
-        };
+        pending.extend(dependencies(
+            set,
+            node,
+            &[HAS_TYPE_DEFINITION_ID, HAS_INTERFACE_ID, HAS_ENCODING_ID],
+        ));
         pending.extend(
-            data_types
-                .into_iter()
-                .filter_map(|raw| set.resolve_node_id(raw).ok()),
+            node.base()
+                .references
+                .iter()
+                .filter_map(|r| set.resolve_node_id(&r.reference_type).ok()),
         );
     }
     included
+}
+
+/// ノードが無いと成り立たないノード: 上位の型、`reference_types` の順方向の参照先、
+/// Variable・VariableType の DataType、DataType の定義のフィールドの DataType
+pub(super) fn dependencies(set: &NodeSet, node: &UANode, reference_types: &[u32]) -> Vec<NodeId> {
+    let mut found: Vec<NodeId> = supertype(set, node.node_id()).into_iter().collect();
+    found.extend(
+        node.base()
+            .references
+            .iter()
+            .filter(|r| {
+                r.is_forward
+                    && reference_types
+                        .iter()
+                        .any(|id| is_reference_type(set, &r.reference_type, *id))
+            })
+            .map(|r| r.target.clone()),
+    );
+    let data_types: Vec<&str> = match node {
+        UANode::Variable(n) => vec![n.data_type.as_str()],
+        UANode::VariableType(n) => vec![n.data_type.as_str()],
+        UANode::DataType(n) => n
+            .definition
+            .iter()
+            .flat_map(|definition| definition.fields.iter())
+            .map(|field| field.data_type.as_str())
+            .collect(),
+        _ => Vec::new(),
+    };
+    found.extend(
+        data_types
+            .into_iter()
+            .filter_map(|raw| set.resolve_node_id(raw).ok()),
+    );
+    found
 }
 
 /// 階層参照の親を持つか（親側からの順方向の参照も含む）
@@ -118,7 +147,7 @@ fn has_parent(set: &NodeSet, node_id: &NodeId) -> bool {
 
 /// 元の NodeSet では階層参照の親があったのに、それを失った Object・Variable を、
 /// Objects フォルダの下に置く
-fn attach_orphans(original: &NodeSet, subset: &mut NodeSet) {
+pub(super) fn attach_orphans(original: &NodeSet, subset: &mut NodeSet) {
     let orphans: Vec<usize> = subset
         .nodes
         .iter()

@@ -354,10 +354,11 @@ describe('tauriClient', () => {
 
   it('exportNodesTable invokes export_nodes_table', async () => {
     invokeMock.mockResolvedValueOnce(undefined);
-    await exportNodesTable(['ns=1;i=1'], 'markdown', '/out/nodes.md');
+    await exportNodesTable(['ns=1;i=1'], 'markdown', ['Draft'], '/out/nodes.md');
     expect(invokeMock).toHaveBeenLastCalledWith('export_nodes_table', {
       nodeIds: ['ns=1;i=1'],
       format: 'markdown',
+      excluded: ['Draft'],
       path: '/out/nodes.md',
     });
   });

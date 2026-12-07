@@ -23,6 +23,7 @@ pub mod nodeset;
 pub mod overview;
 pub mod property;
 pub mod references;
+pub mod release_filter;
 pub mod renumber;
 pub mod subset;
 pub mod subtree;
