@@ -95,6 +95,7 @@ describe('messages', () => {
       { code: 'duplicateModelUri', uri: 'urn:a', message: '' },
       { code: 'invalidPublicationDate', value: 'soon', message: '' },
       { code: 'referenceNotLoaded', uri: 'urn:a', message: '' },
+      { code: 'namespaceNotInModel', uri: 'urn:vendor', message: '' },
     ];
     const seen = new Set<string>();
     for (const error of errors) {

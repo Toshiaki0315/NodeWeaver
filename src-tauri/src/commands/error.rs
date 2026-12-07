@@ -148,6 +148,7 @@ fn edit_details(err: &EditError) -> Details {
         EditError::NotAVariable(id) => ("notAVariable", node(id)),
         EditError::NotAType(id) => ("notAType", node(id)),
         EditError::AbstractType(id) => ("abstractType", node(id)),
+        EditError::NamespaceNotInModel(uri) => ("namespaceNotInModel", vec![("uri", uri.clone())]),
         EditError::NotAMethod(id) => ("notAMethod", node(id)),
         EditError::EmptyArgumentName => ("emptyArgumentName", vec![]),
         EditError::DuplicateArgumentName(name) => {
@@ -401,6 +402,11 @@ mod tests {
                 EditError::AbstractType(node()).into(),
                 "abstractType",
                 json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NamespaceNotInModel("urn:vendor".into()).into(),
+                "namespaceNotInModel",
+                json!({ "uri": "urn:vendor" }),
             ),
             (
                 EditError::NotAMethod(node()).into(),

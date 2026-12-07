@@ -93,6 +93,25 @@ impl ReferenceLibrary {
         }
         view
     }
+
+    /// 編集中の NodeSet（名前空間 URI が `target`）の NodeId `node_id` に当たる、参照用 NodeSet のノード。
+    /// 先に読み込んだ NodeSet から探し、見つかった NodeSet の番号と名前空間の対応も返す
+    pub(super) fn find<'a>(
+        &'a self,
+        target: &'a [String],
+        node_id: &NodeId,
+    ) -> Option<(usize, NamespaceMapping<'a>, &'a UANode)> {
+        self.nodesets
+            .iter()
+            .enumerate()
+            .find_map(|(index, loaded)| {
+                let mapping = NamespaceMapping {
+                    from: &loaded.set,
+                    to: target,
+                };
+                mapping.find(node_id).map(|node| (index, mapping, node))
+            })
+    }
 }
 
 /// NodeSet が定義する名前空間の URI（最初のモデル、無ければ最初の名前空間、それも無ければ基本モデル）
@@ -115,14 +134,53 @@ fn is_type(node: &UANode) -> bool {
 }
 
 /// 参照用 NodeSet の名前空間番号を、編集中の NodeSet の番号に直す
-struct NamespaceMapping<'a> {
-    from: &'a NodeSet,
-    to: &'a [String],
+#[derive(Debug, Clone, Copy)]
+pub(super) struct NamespaceMapping<'a> {
+    /// 参照用 NodeSet
+    pub(super) from: &'a NodeSet,
+    /// 編集中の NodeSet の名前空間 URI（ns=1 から）
+    pub(super) to: &'a [String],
 }
 
-impl NamespaceMapping<'_> {
+impl<'a> NamespaceMapping<'a> {
+    /// 参照用 NodeSet の名前空間番号の URI（NamespaceUris に無ければ "ns=番号"）
+    pub(super) fn uri(&self, index: u16) -> String {
+        match index {
+            0 => OPC_UA_NAMESPACE_URI.to_string(),
+            _ => self
+                .from
+                .namespace_uris
+                .get(usize::from(index) - 1)
+                .cloned()
+                .unwrap_or_else(|| format!("ns={index}")),
+        }
+    }
+
+    /// 編集中の NodeSet の名前空間番号を、参照用 NodeSet の番号に戻す。参照用 NodeSet に無い名前空間なら None
+    fn source_index(&self, index: u16) -> Option<u16> {
+        if index == 0 {
+            return Some(0);
+        }
+        let uri = self.to.get(usize::from(index) - 1)?;
+        let position = self
+            .from
+            .namespace_uris
+            .iter()
+            .position(|candidate| candidate == uri)?;
+        u16::try_from(position + 1).ok()
+    }
+
+    /// 編集中の NodeSet の NodeId `node_id` に当たる、参照用 NodeSet のノード
+    fn find(&self, node_id: &NodeId) -> Option<&'a UANode> {
+        let source_id = NodeId {
+            namespace_index: self.source_index(node_id.namespace_index)?,
+            identifier: node_id.identifier.clone(),
+        };
+        self.from.find_node(&source_id)
+    }
+
     /// 名前空間番号を直す。編集中の NodeSet に無い名前空間なら None
-    fn index(&self, index: u16) -> Option<u16> {
+    pub(super) fn index(&self, index: u16) -> Option<u16> {
         if index == 0 {
             return Some(0);
         }
@@ -326,6 +384,28 @@ mod tests {
         assert!(library.remove(DI));
         assert!(!library.remove(DI));
         assert_eq!(library.view(&target).nodesets.len(), 1);
+    }
+
+    #[test]
+    fn finds_nodes_by_the_node_ids_of_the_target() {
+        let mut library = ReferenceLibrary::default();
+        library.add(reference("base.xml", BASE_XML));
+        library.add(reference("di.xml", DI_XML));
+        let uris = vec!["urn:boiler".to_string(), DI.to_string()];
+        let id = |text: &str| text.parse::<NodeId>().unwrap();
+
+        let (index, mapping, node) = library.find(&uris, &id("ns=2;i=1002")).unwrap();
+        assert_eq!(index, 1);
+        assert_eq!(node.base().browse_name.to_string(), "1:DeviceType");
+        assert_eq!(mapping.index(1), Some(2));
+        assert_eq!(mapping.uri(1), DI);
+        assert_eq!(mapping.uri(0), OPC_UA_NAMESPACE_URI);
+        assert_eq!(mapping.uri(5), "ns=5");
+        // ns=0 は基本モデルから探す
+        assert_eq!(library.find(&uris, &id("i=58")).unwrap().0, 0);
+        // ns=1 は DI ではない
+        assert!(library.find(&uris, &id("ns=1;i=1002")).is_none());
+        assert!(library.find(&uris, &id("ns=9;i=1002")).is_none());
     }
 
     #[test]

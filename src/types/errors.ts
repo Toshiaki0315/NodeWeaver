@@ -70,7 +70,11 @@ export type CommandError = { message: string } & (
     }
   | {
       code:
-        'reservedNamespaceUri' | 'duplicateNamespaceUri' | 'unknownModelUri' | 'duplicateModelUri';
+        | 'reservedNamespaceUri'
+        | 'duplicateNamespaceUri'
+        | 'unknownModelUri'
+        | 'duplicateModelUri'
+        | 'namespaceNotInModel';
       uri: string;
     }
   | { code: 'namespaceInUse'; index: string; uri: string }

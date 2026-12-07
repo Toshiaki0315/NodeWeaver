@@ -58,7 +58,7 @@ impl AppState {
 
     pub fn apply(&self, edit: Edit) -> Result<EditorView, CommandError> {
         self.with_editor(|editor| {
-            let focus = editor.apply(edit)?;
+            let focus = editor.apply_with_references(edit, &self.lock_references())?;
             Ok(self.view(editor, focus))
         })
     }
@@ -514,6 +514,33 @@ mod tests {
             err.to_string(),
             "No reference NodeSet defines http://opcfoundation.org/UA/DI/"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn instantiates_types_of_reference_nodesets() {
+        let dir = scratch_dir("instantiate-reference");
+        let state = opened();
+        state.load_reference(write_di_nodeset(&dir)).unwrap();
+        state.apply(add_di_namespace()).unwrap();
+
+        let view = state
+            .apply(Edit::Instantiate {
+                type_id: "ns=2;i=1002".parse().unwrap(),
+                browse_name: crate::domain::QualifiedName::parse("1:Device1").unwrap(),
+                parent: None,
+            })
+            .unwrap();
+        let focus = view.focus_node_id.unwrap();
+        let instance = view
+            .overview
+            .nodes
+            .iter()
+            .find(|node| node.node_id() == &focus)
+            .unwrap();
+        assert!(instance.base().references.iter().any(|r| {
+            r.reference_type == "HasTypeDefinition" && r.target.to_string() == "ns=2;i=1002"
+        }));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

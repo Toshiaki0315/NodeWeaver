@@ -1,12 +1,17 @@
 //! 型（ObjectType / VariableType）からのインスタンス生成。
-//! 型と、NodeSet 内にあるその上位の型が持つ Mandatory なインスタンス宣言を、子孫まで複製する
+//! 型と、その上位の型が持つ Mandatory なインスタンス宣言を、子孫まで複製する。
+//! 型と宣言は編集中の NodeSet から探し、無ければ参照用 NodeSet から探して名前空間番号を直す
 
 use std::collections::HashSet;
 
-use super::editor::{next_numeric_node_id, ns0, same_reference_type, EditError, ParentLink};
+use super::editor::{
+    next_numeric_node_id, ns0, parent_node_id_mut, same_reference_type, EditError, ParentLink,
+};
 use super::hierarchy::is_hierarchical_reference_type;
+use super::references::{NamespaceMapping, ReferenceLibrary};
 use super::{
-    defaults, NodeBase, NodeId, NodeSet, QualifiedName, Reference, UANode, UAObject, UAVariable,
+    defaults, NodeBase, NodeId, NodeSet, QualifiedName, Reference, UAMethod, UANode, UAObject,
+    UAVariable,
 };
 
 /// 参照型と標準ノード（ns=0 の数値 NodeId）
@@ -19,18 +24,24 @@ const MANDATORY_ID: u32 = 78;
 const OBJECTS_FOLDER_ID: u32 = 85;
 
 /// `type_id` の型のインスタンスを作り、その NodeId を返す。`parent` が無ければ Objects フォルダの下に置く。
-/// 新しいノードの NodeId は BrowseName の名前空間で空いている数値を割り当てる
+/// 型は編集中の NodeSet になければ `library`（参照用 NodeSet）から探す。
+/// 新しいノードの NodeId は BrowseName の名前空間で空いている数値を割り当てる。
+/// 失敗したときは `set` を変更しない
 pub(super) fn instantiate(
     set: &mut NodeSet,
+    library: &ReferenceLibrary,
     type_id: &NodeId,
     browse_name: QualifiedName,
     parent: Option<ParentLink>,
 ) -> Result<NodeId, EditError> {
-    let type_node = set
-        .find_node(type_id)
-        .ok_or_else(|| EditError::NodeNotFound(type_id.clone()))?
-        .clone();
-    let is_abstract = match &type_node {
+    let types = Types {
+        local: set,
+        library,
+    };
+    let (source, type_node) = types
+        .find(type_id)
+        .ok_or_else(|| EditError::NodeNotFound(type_id.clone()))?;
+    let is_abstract = match type_node {
         UANode::ObjectType(object_type) => object_type.is_abstract,
         UANode::VariableType(variable_type) => variable_type.is_abstract,
         _ => return Err(EditError::NotAType(type_id.clone())),
@@ -55,9 +66,19 @@ pub(super) fn instantiate(
         ),
     };
 
-    let members = members(set, type_id);
-    let instance_id = next_numeric_node_id(set, browse_name.namespace_index);
-    let mut base = NodeBase::new(instance_id.clone(), browse_name);
+    // 先に複製する内容をすべて組み立て、名前空間を直せないときはここで失敗する
+    let mut copied = HashSet::new();
+    let mut declarations = Vec::new();
+    for member in members(&types, type_id)? {
+        declarations.extend(plan(
+            set,
+            member.source,
+            member.node,
+            &member.reference_type,
+            &mut copied,
+        )?);
+    }
+    let mut base = NodeBase::new(NodeId::numeric(0, 0), browse_name);
     base.references = vec![
         Reference {
             reference_type: link.reference_type,
@@ -66,17 +87,17 @@ pub(super) fn instantiate(
         },
         type_definition_reference(type_id.clone()),
     ];
-    let instance = match type_node {
+    let mut instance = match type_node {
         UANode::VariableType(variable_type) => UANode::Variable(UAVariable {
             base,
             parent_node_id,
-            data_type: variable_type.data_type,
+            data_type: source.type_name(&variable_type.data_type, set)?,
             value_rank: variable_type.value_rank,
-            array_dimensions: variable_type.array_dimensions,
+            array_dimensions: variable_type.array_dimensions.clone(),
             access_level: defaults::ACCESS_LEVEL,
             user_access_level: defaults::ACCESS_LEVEL,
             historizing: false,
-            value: variable_type.value,
+            value: variable_type.value.clone(),
         }),
         _ => UANode::Object(UAObject {
             base,
@@ -84,13 +105,96 @@ pub(super) fn instantiate(
             event_notifier: defaults::EVENT_NOTIFIER,
         }),
     };
-    set.nodes.push(instance);
 
-    let mut copied = HashSet::new();
-    for (reference_type, declaration) in members {
-        copy_declaration(set, &declaration, reference_type, &instance_id, &mut copied);
+    let instance_id = next_numeric_node_id(set, instance.base().browse_name.namespace_index);
+    instance.base_mut().node_id = instance_id.clone();
+    set.nodes.push(instance);
+    for declaration in declarations {
+        insert(set, declaration, &instance_id);
     }
     Ok(instance_id)
+}
+
+/// 型と宣言を読む NodeSet。参照用 NodeSet なら、編集中の NodeSet の名前空間番号への対応も持つ
+#[derive(Clone, Copy)]
+struct Source<'a> {
+    set: &'a NodeSet,
+    /// 参照用 NodeSet の番号と名前空間の対応（編集中の NodeSet なら None）
+    reference: Option<(usize, NamespaceMapping<'a>)>,
+}
+
+impl Source<'_> {
+    /// 名前空間番号を編集中の NodeSet の番号に直す
+    fn index(&self, index: u16) -> Result<u16, EditError> {
+        match &self.reference {
+            None => Ok(index),
+            Some((_, mapping)) => mapping
+                .index(index)
+                .ok_or_else(|| EditError::NamespaceNotInModel(mapping.uri(index))),
+        }
+    }
+
+    fn node_id(&self, node_id: &NodeId) -> Result<NodeId, EditError> {
+        Ok(NodeId {
+            namespace_index: self.index(node_id.namespace_index)?,
+            identifier: node_id.identifier.clone(),
+        })
+    }
+
+    fn qualified_name(&self, name: &QualifiedName) -> Result<QualifiedName, EditError> {
+        Ok(QualifiedName::new(
+            self.index(name.namespace_index)?,
+            name.name.clone(),
+        ))
+    }
+
+    /// 参照型・DataType（Alias 名 または NodeId 文字列）を編集中の NodeSet `target` で通じる形にする。
+    /// `target` で同じノードを指すならそのまま、そうでなければ直した NodeId にする
+    fn type_name(&self, raw: &str, target: &NodeSet) -> Result<String, EditError> {
+        if self.reference.is_none() {
+            return Ok(raw.to_string());
+        }
+        let Ok(id) = self.set.resolve_node_id(raw) else {
+            // Alias でも NodeId でもない名前（"HasComponent" など）はそのまま使う
+            return Ok(raw.to_string());
+        };
+        let mapped = self.node_id(&id)?;
+        if target.resolve_node_id(raw).as_ref() == Ok(&mapped) {
+            Ok(raw.to_string())
+        } else {
+            Ok(mapped.to_string())
+        }
+    }
+
+    /// 複製済みかを記録するときの、宣言の識別子（NodeSet と NodeId）
+    fn key(&self, node_id: &NodeId) -> (Option<usize>, NodeId) {
+        (self.reference.map(|(index, _)| index), node_id.clone())
+    }
+}
+
+/// 型を探す場所（編集中の NodeSet と参照用 NodeSet）
+struct Types<'a> {
+    local: &'a NodeSet,
+    library: &'a ReferenceLibrary,
+}
+
+impl<'a> Types<'a> {
+    /// 編集中の NodeSet の NodeId `node_id` のノードと、それを読む NodeSet。編集中の NodeSet を先に探す
+    fn find(&self, node_id: &NodeId) -> Option<(Source<'a>, &'a UANode)> {
+        if let Some(node) = self.local.find_node(node_id) {
+            let source = Source {
+                set: self.local,
+                reference: None,
+            };
+            return Some((source, node));
+        }
+        let (index, mapping, node) = self.library.find(&self.local.namespace_uris, node_id)?;
+        let source = Source {
+            set: mapping.from,
+            reference: Some((index, mapping)),
+        };
+        Some((source, node))
+    }
 }
 
 fn type_definition_reference(target: NodeId) -> Reference {
@@ -119,9 +223,9 @@ fn is_mandatory(set: &NodeSet, node: &UANode) -> bool {
     })
 }
 
-/// `parent` の Mandatory な子（親から子への参照型, 子の NodeId）。NodeSet 内の出現順。
+/// `parent` の Mandatory な子（親から子への参照型, 子）。NodeSet 内の出現順。
 /// 参照は子の逆方向参照・親の順方向参照のどちらに記録されていてもよい
-fn mandatory_children(set: &NodeSet, parent: &NodeId) -> Vec<(String, NodeId)> {
+fn mandatory_children<'a>(set: &'a NodeSet, parent: &NodeId) -> Vec<(String, &'a UANode)> {
     let parent_references = set
         .find_node(parent)
         .map(|node| node.base().references.as_slice())
@@ -139,7 +243,7 @@ fn mandatory_children(set: &NodeSet, parent: &NodeId) -> Vec<(String, NodeId)> {
             });
             recorded_by_child
                 .or(recorded_by_parent)
-                .map(|r| (r.reference_type.clone(), child.clone()))
+                .map(|r| (r.reference_type.clone(), node))
         })
         .collect()
 }
@@ -161,22 +265,39 @@ pub(super) fn supertype(set: &NodeSet, type_id: &NodeId) -> Option<NodeId> {
     })
 }
 
-/// 型と NodeSet 内の上位の型が持つ Mandatory なインスタンス宣言。同じ BrowseName なら派生側を使う
-fn members(set: &NodeSet, type_id: &NodeId) -> Vec<(String, NodeId)> {
+/// 型が持つ Mandatory なインスタンス宣言
+struct Member<'a> {
+    source: Source<'a>,
+    /// 型から宣言への参照型（`source` での表記）
+    reference_type: String,
+    node: &'a UANode,
+}
+
+/// 型と上位の型が持つ Mandatory なインスタンス宣言。同じ BrowseName なら派生側を使う。
+/// 上位の型は編集中の NodeSet になければ参照用 NodeSet から探す
+fn members<'a>(types: &Types<'a>, type_id: &NodeId) -> Result<Vec<Member<'a>>, EditError> {
     let mut result = Vec::new();
     let mut names = HashSet::new();
     let mut visited = HashSet::new();
     let mut current = Some(type_id.clone());
     while let Some(type_id) = current.filter(|id| visited.insert(id.clone())) {
-        for (reference_type, child) in mandatory_children(set, &type_id) {
-            let name = set.find_node(&child).map(|n| n.base().browse_name.clone());
-            if names.insert(name) {
-                result.push((reference_type, child));
+        let Some((source, type_node)) = types.find(&type_id) else {
+            break;
+        };
+        for (reference_type, node) in mandatory_children(source.set, type_node.node_id()) {
+            if names.insert(source.qualified_name(&node.base().browse_name)?) {
+                result.push(Member {
+                    source,
+                    reference_type,
+                    node,
+                });
             }
         }
-        current = supertype(set, &type_id);
+        current = supertype(source.set, type_node.node_id())
+            .map(|id| source.node_id(&id))
+            .transpose()?;
     }
-    result
+    Ok(result)
 }
 
 fn type_definition(set: &NodeSet, node: &UANode) -> Option<NodeId> {
@@ -187,67 +308,100 @@ fn type_definition(set: &NodeSet, node: &UANode) -> Option<NodeId> {
         .map(|r| r.target.clone())
 }
 
-/// インスタンス宣言を `parent` の子として複製し、その Mandatory な子も複製する。
-/// 名前・説明と属性を引き継ぎ、ModellingRule は付けない
-fn copy_declaration(
-    set: &mut NodeSet,
-    declaration_id: &NodeId,
+/// 複製するインスタンス宣言。名前・属性・参照は編集中の NodeSet の表記に直してある。
+/// NodeId と親は追加するときに決める
+struct Declaration {
+    /// 親から子への参照型
     reference_type: String,
-    parent: &NodeId,
-    copied: &mut HashSet<NodeId>,
-) {
-    if !copied.insert(declaration_id.clone()) {
-        return;
+    node: UANode,
+    children: Vec<Declaration>,
+}
+
+/// インスタンス宣言と、その Mandatory な子の複製を組み立てる。
+/// 名前・説明と属性を引き継ぎ、ModellingRule は付けない。複製済みの宣言と Object・Variable・Method 以外は None
+fn plan(
+    target: &NodeSet,
+    source: Source<'_>,
+    declaration: &UANode,
+    reference_type: &str,
+    copied: &mut HashSet<(Option<usize>, NodeId)>,
+) -> Result<Option<Declaration>, EditError> {
+    let declaration_id = declaration.node_id();
+    if !copied.insert(source.key(declaration_id)) {
+        return Ok(None);
     }
-    let Some(declaration) = set.find_node(declaration_id).cloned() else {
-        return;
-    };
-    let node_id = next_numeric_node_id(set, parent.namespace_index);
-    let source = declaration.base();
-    let mut base = NodeBase::new(node_id.clone(), source.browse_name.clone());
-    base.display_name = source.display_name.clone();
-    base.additional_display_names = source.additional_display_names.clone();
-    base.description = source.description.clone();
-    base.additional_descriptions = source.additional_descriptions.clone();
-    base.references.push(Reference {
-        reference_type,
-        is_forward: false,
-        target: parent.clone(),
-    });
-    if let Some(target) = type_definition(set, &declaration) {
-        base.references.push(type_definition_reference(target));
+    let original = declaration.base();
+    let mut base = NodeBase::new(
+        declaration_id.clone(),
+        source.qualified_name(&original.browse_name)?,
+    );
+    base.display_name = original.display_name.clone();
+    base.additional_display_names = original.additional_display_names.clone();
+    base.description = original.description.clone();
+    base.additional_descriptions = original.additional_descriptions.clone();
+    if let Some(target) = type_definition(source.set, declaration) {
+        base.references
+            .push(type_definition_reference(source.node_id(&target)?));
     }
-    let parent_node_id = Some(parent.clone());
-    let copy = match declaration {
+    let node = match declaration {
         UANode::Object(object) => UANode::Object(UAObject {
             base,
-            parent_node_id,
-            ..object
+            ..object.clone()
         }),
         UANode::Variable(variable) => UANode::Variable(UAVariable {
             base,
-            parent_node_id,
-            ..variable
+            data_type: source.type_name(&variable.data_type, target)?,
+            ..variable.clone()
         }),
-        UANode::Method(method) => UANode::Method(super::UAMethod {
+        UANode::Method(method) => UANode::Method(UAMethod {
             base,
-            parent_node_id,
-            method_declaration_id: Some(declaration_id.clone()),
-            ..method
+            method_declaration_id: Some(source.node_id(declaration_id)?),
+            ..method.clone()
         }),
-        _ => return,
+        _ => return Ok(None),
     };
-    let children = mandatory_children(set, declaration_id);
-    set.nodes.push(copy);
-    for (child_reference, child) in children {
-        copy_declaration(set, &child, child_reference, &node_id, copied);
+    let mut children = Vec::new();
+    for (child_reference, child) in mandatory_children(source.set, declaration_id) {
+        children.extend(plan(target, source, child, &child_reference, copied)?);
+    }
+    Ok(Some(Declaration {
+        reference_type: source.type_name(reference_type, target)?,
+        node,
+        children,
+    }))
+}
+
+/// 組み立てた複製を `parent` の子として追加する
+fn insert(set: &mut NodeSet, declaration: Declaration, parent: &NodeId) {
+    let Declaration {
+        reference_type,
+        mut node,
+        children,
+    } = declaration;
+    let node_id = next_numeric_node_id(set, parent.namespace_index);
+    let base = node.base_mut();
+    base.node_id = node_id.clone();
+    base.references.insert(
+        0,
+        Reference {
+            reference_type,
+            is_forward: false,
+            target: parent.clone(),
+        },
+    );
+    if let Some(parent_node_id) = parent_node_id_mut(&mut node) {
+        *parent_node_id = Some(parent.clone());
+    }
+    set.nodes.push(node);
+    for child in children {
+        insert(set, child, &node_id);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{Reference, UANode};
+    use crate::domain::{Reference, ReferenceNodeSet, UANode};
 
     const MANDATORY: &str = r#"<Reference ReferenceType="HasModellingRule">i=78</Reference>"#;
     const OPTIONAL: &str = r#"<Reference ReferenceType="HasModellingRule">i=80</Reference>"#;
@@ -361,6 +515,11 @@ mod tests {
         crate::xml::read_nodeset(&xml).unwrap()
     }
 
+    /// 参照用 NodeSet を読み込んでいない状態
+    fn local() -> ReferenceLibrary {
+        ReferenceLibrary::default()
+    }
+
     fn id(text: &str) -> NodeId {
         text.parse().unwrap()
     }
@@ -405,7 +564,14 @@ mod tests {
     #[test]
     fn creates_an_object_with_its_type_definition_under_the_objects_folder() {
         let mut set = types();
-        let instance = instantiate(&mut set, &id("ns=1;i=1001"), name("1:Boiler1"), None).unwrap();
+        let instance = instantiate(
+            &mut set,
+            &local(),
+            &id("ns=1;i=1001"),
+            name("1:Boiler1"),
+            None,
+        )
+        .unwrap();
 
         let UANode::Object(object) = node(&set, &instance) else {
             panic!("an Object was expected");
@@ -427,7 +593,14 @@ mod tests {
     fn copies_only_mandatory_instance_declarations_with_their_mandatory_children() {
         let mut set = types();
         let before = set.nodes.len();
-        let instance = instantiate(&mut set, &id("ns=1;i=1001"), name("1:Boiler1"), None).unwrap();
+        let instance = instantiate(
+            &mut set,
+            &local(),
+            &id("ns=1;i=1001"),
+            name("1:Boiler1"),
+            None,
+        )
+        .unwrap();
 
         let names: Vec<_> = children(&set, &instance)
             .into_iter()
@@ -447,7 +620,14 @@ mod tests {
     #[test]
     fn copies_the_attributes_and_type_definitions_of_declarations() {
         let mut set = types();
-        let instance = instantiate(&mut set, &id("ns=1;i=1001"), name("1:Boiler1"), None).unwrap();
+        let instance = instantiate(
+            &mut set,
+            &local(),
+            &id("ns=1;i=1001"),
+            name("1:Boiler1"),
+            None,
+        )
+        .unwrap();
 
         let temperature = child(&set, &instance, "1:Temperature");
         let UANode::Variable(var) = node(&set, &temperature) else {
@@ -488,7 +668,14 @@ mod tests {
     #[test]
     fn inherits_members_of_supertypes_in_the_nodeset_with_the_subtype_overriding() {
         let mut set = types();
-        let instance = instantiate(&mut set, &id("ns=1;i=1010"), name("1:Steam"), None).unwrap();
+        let instance = instantiate(
+            &mut set,
+            &local(),
+            &id("ns=1;i=1010"),
+            name("1:Steam"),
+            None,
+        )
+        .unwrap();
 
         let names: Vec<_> = children(&set, &instance)
             .into_iter()
@@ -505,7 +692,14 @@ mod tests {
     #[test]
     fn creates_a_variable_from_a_variable_type() {
         let mut set = types();
-        let instance = instantiate(&mut set, &id("ns=1;i=1030"), name("1:Range"), None).unwrap();
+        let instance = instantiate(
+            &mut set,
+            &local(),
+            &id("ns=1;i=1030"),
+            name("1:Range"),
+            None,
+        )
+        .unwrap();
 
         let UANode::Variable(var) = node(&set, &instance) else {
             panic!("a Variable was expected");
@@ -537,6 +731,7 @@ mod tests {
         };
         let instance = instantiate(
             &mut set,
+            &local(),
             &id("ns=1;i=1001"),
             name("1:Boiler2"),
             Some(parent),
@@ -555,8 +750,8 @@ mod tests {
     #[test]
     fn gives_every_new_node_its_own_id() {
         let mut set = types();
-        instantiate(&mut set, &id("ns=1;i=1001"), name("1:A"), None).unwrap();
-        instantiate(&mut set, &id("ns=1;i=1001"), name("1:B"), None).unwrap();
+        instantiate(&mut set, &local(), &id("ns=1;i=1001"), name("1:A"), None).unwrap();
+        instantiate(&mut set, &local(), &id("ns=1;i=1001"), name("1:B"), None).unwrap();
         let mut ids: Vec<_> = set.nodes.iter().map(|n| n.node_id().clone()).collect();
         let count = ids.len();
         ids.sort_by_key(|id| id.to_string());
@@ -569,15 +764,15 @@ mod tests {
         let mut set = types();
         let original = set.clone();
         assert_eq!(
-            instantiate(&mut set, &id("ns=1;i=9999"), name("1:X"), None),
+            instantiate(&mut set, &local(), &id("ns=1;i=9999"), name("1:X"), None),
             Err(EditError::NodeNotFound(id("ns=1;i=9999")))
         );
         assert_eq!(
-            instantiate(&mut set, &id("ns=1;i=5000"), name("1:X"), None),
+            instantiate(&mut set, &local(), &id("ns=1;i=5000"), name("1:X"), None),
             Err(EditError::NotAType(id("ns=1;i=5000")))
         );
         assert_eq!(
-            instantiate(&mut set, &id("ns=1;i=1020"), name("1:X"), None),
+            instantiate(&mut set, &local(), &id("ns=1;i=1020"), name("1:X"), None),
             Err(EditError::AbstractType(id("ns=1;i=1020")))
         );
         let missing = ParentLink {
@@ -585,9 +780,310 @@ mod tests {
             reference_type: "HasComponent".into(),
         };
         assert_eq!(
-            instantiate(&mut set, &id("ns=1;i=1001"), name("1:X"), Some(missing)),
+            instantiate(
+                &mut set,
+                &local(),
+                &id("ns=1;i=1001"),
+                name("1:X"),
+                Some(missing)
+            ),
             Err(EditError::ParentNotFound(id("ns=1;i=777")))
         );
         assert_eq!(set, original);
+    }
+
+    const DI: &str = "http://opcfoundation.org/UA/DI/";
+    const VENDOR: &str = "urn:vendor";
+
+    /// DI の一部（DI の名前空間が ns=1、ベンダーの名前空間が ns=2）。
+    /// DeviceType は抽象型 TopologyElementType を継承する
+    fn di() -> ReferenceLibrary {
+        let xml = format!(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd">
+  <NamespaceUris><Uri>{DI}</Uri><Uri>{VENDOR}</Uri></NamespaceUris>
+  <Models><Model ModelUri="{DI}" Version="1.04.0"/></Models>
+  <Aliases>
+    <Alias Alias="String">i=12</Alias><Alias Alias="Int32">i=6</Alias>
+    <Alias Alias="DeviceHealth">ns=1;i=6244</Alias>
+    <Alias Alias="HasComponent">i=47</Alias><Alias Alias="HasProperty">i=46</Alias>
+    <Alias Alias="HasSubtype">i=45</Alias><Alias Alias="HasTypeDefinition">i=40</Alias>
+    <Alias Alias="HasModellingRule">i=37</Alias>
+  </Aliases>
+  <UAObjectType NodeId="ns=1;i=1001" BrowseName="1:TopologyElementType" IsAbstract="true">
+    <DisplayName>TopologyElementType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference></References>
+  </UAObjectType>
+  <UAObject NodeId="ns=1;i=5002" BrowseName="1:ParameterSet" ParentNodeId="ns=1;i=1001">
+    <DisplayName>ParameterSet</DisplayName>
+    <References>
+      <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=1001</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=58</Reference>
+      {MANDATORY}
+    </References>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=6002" BrowseName="1:Count" ParentNodeId="ns=1;i=5002" DataType="Int32">
+    <DisplayName>Count</DisplayName>
+    <References>
+      <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=5002</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=63</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+  <UAObjectType NodeId="ns=1;i=1002" BrowseName="1:DeviceType">
+    <DisplayName>DeviceType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=1001</Reference></References>
+  </UAObjectType>
+  <UAVariable NodeId="ns=1;i=6001" BrowseName="1:SerialNumber" ParentNodeId="ns=1;i=1002" DataType="String">
+    <DisplayName>SerialNumber</DisplayName>
+    <Description>Serial number of the device</Description>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1002</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+  <UAVariable NodeId="ns=1;i=6003" BrowseName="1:DeviceHealth" ParentNodeId="ns=1;i=1002" DataType="DeviceHealth">
+    <DisplayName>DeviceHealth</DisplayName>
+    <References>
+      <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=1002</Reference>
+      <Reference ReferenceType="HasTypeDefinition">ns=1;i=2001</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+  <UAMethod NodeId="ns=1;i=7001" BrowseName="1:Reset" ParentNodeId="ns=1;i=1002">
+    <DisplayName>Reset</DisplayName>
+    <References>
+      <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=1002</Reference>
+      {MANDATORY}
+    </References>
+  </UAMethod>
+  <UAVariable NodeId="ns=1;i=6004" BrowseName="1:Manufacturer" ParentNodeId="ns=1;i=1002" DataType="String">
+    <DisplayName>Manufacturer</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1002</Reference>
+      {OPTIONAL}
+    </References>
+  </UAVariable>
+  <UAVariableType NodeId="ns=1;i=2001" BrowseName="1:HealthType" DataType="DeviceHealth">
+    <DisplayName>HealthType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=63</Reference></References>
+    <Value><uax:Int32>0</uax:Int32></Value>
+  </UAVariableType>
+  <UADataType NodeId="ns=1;i=6244" BrowseName="1:DeviceHealthEnumeration">
+    <DisplayName>DeviceHealthEnumeration</DisplayName>
+  </UADataType>
+  <UAObjectType NodeId="ns=1;i=1003" BrowseName="1:VendorDeviceType">
+    <DisplayName>VendorDeviceType</DisplayName>
+  </UAObjectType>
+  <UAVariable NodeId="ns=2;i=1" BrowseName="2:Secret" ParentNodeId="ns=1;i=1003" DataType="String">
+    <DisplayName>Secret</DisplayName>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1003</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+</UANodeSet>"#
+        );
+        let mut library = ReferenceLibrary::default();
+        library.add(ReferenceNodeSet {
+            name: "Opc.Ua.Di.NodeSet2.xml".into(),
+            set: crate::xml::read_nodeset(&xml).unwrap(),
+        });
+        library
+    }
+
+    /// DI を ns=2 に持つ編集中の NodeSet。DI の DeviceType を継承する BoilerDeviceType を持つ
+    fn device_model() -> NodeSet {
+        let xml = format!(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:boiler</Uri><Uri>{DI}</Uri></NamespaceUris>
+  <Aliases><Alias Alias="String">i=12</Alias><Alias Alias="HasComponent">i=47</Alias></Aliases>
+  <UAObjectType NodeId="ns=1;i=3000" BrowseName="1:BoilerDeviceType">
+    <DisplayName>BoilerDeviceType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=2;i=1002</Reference></References>
+  </UAObjectType>
+  <UAVariable NodeId="ns=1;i=3001" BrowseName="1:Pressure" ParentNodeId="ns=1;i=3000" DataType="Double">
+    <DisplayName>Pressure</DisplayName>
+    <References>
+      <Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=3000</Reference>
+      {MANDATORY}
+    </References>
+  </UAVariable>
+  <UAObject NodeId="ns=1;i=5000" BrowseName="1:Plant">
+    <DisplayName>Plant</DisplayName>
+    <References><Reference ReferenceType="Organizes" IsForward="false">i=85</Reference></References>
+  </UAObject>
+</UANodeSet>"#
+        );
+        crate::xml::read_nodeset(&xml).unwrap()
+    }
+
+    fn child_names(set: &NodeSet, parent: &NodeId) -> Vec<String> {
+        children(set, parent).into_iter().map(|(n, _)| n).collect()
+    }
+
+    #[test]
+    fn instantiates_a_type_of_a_reference_nodeset_with_inherited_mandatory_members() {
+        let mut set = device_model();
+        let before = set.nodes.len();
+        let instance =
+            instantiate(&mut set, &di(), &id("ns=2;i=1002"), name("1:Device1"), None).unwrap();
+
+        let UANode::Object(object) = node(&set, &instance) else {
+            panic!("an Object was expected");
+        };
+        assert_eq!(instance.namespace_index, 1);
+        assert_eq!(
+            object.base.references,
+            [
+                reference("Organizes", false, "i=85"),
+                reference("HasTypeDefinition", true, "ns=2;i=1002"),
+            ],
+            "HasTypeDefinition points at the DI type in the namespace of the model"
+        );
+        // DeviceType 自身の宣言、続いて上位の型 TopologyElementType の宣言（DI の ns=1 は ns=2 になる）
+        assert_eq!(
+            child_names(&set, &instance),
+            [
+                "2:SerialNumber",
+                "2:DeviceHealth",
+                "2:Reset",
+                "2:ParameterSet"
+            ]
+        );
+        let parameter_set = child(&set, &instance, "2:ParameterSet");
+        assert_eq!(child_names(&set, &parameter_set), ["2:Count"]);
+        // インスタンス、SerialNumber、DeviceHealth、Reset、ParameterSet、Count。すべて ns=1 に作る
+        assert_eq!(set.nodes.len(), before + 6);
+        assert!(set.nodes[before..]
+            .iter()
+            .all(|n| n.node_id().namespace_index == 1));
+    }
+
+    #[test]
+    fn maps_the_attributes_of_declarations_from_a_reference_nodeset() {
+        let mut set = device_model();
+        let instance =
+            instantiate(&mut set, &di(), &id("ns=2;i=1002"), name("1:Device1"), None).unwrap();
+
+        let health = child(&set, &instance, "2:DeviceHealth");
+        let UANode::Variable(var) = node(&set, &health) else {
+            panic!("a Variable was expected");
+        };
+        assert_eq!(var.parent_node_id, Some(instance.clone()));
+        assert_eq!(
+            var.data_type, "ns=2;i=6244",
+            "the DI alias is resolved and mapped"
+        );
+        assert_eq!(
+            var.base.references,
+            [
+                // 編集中の NodeSet にある Alias はそのまま使う
+                reference("HasComponent", false, &instance.to_string()),
+                reference("HasTypeDefinition", true, "ns=2;i=2001"),
+            ]
+        );
+
+        let serial = child(&set, &instance, "2:SerialNumber");
+        let UANode::Variable(var) = node(&set, &serial) else {
+            panic!("a Variable was expected");
+        };
+        assert_eq!(var.data_type, "String");
+        assert_eq!(
+            var.base.description.as_ref().unwrap().text,
+            "Serial number of the device"
+        );
+        assert_eq!(
+            var.base.references,
+            [
+                // 編集中の NodeSet に無い Alias は NodeId にする
+                reference("i=46", false, &instance.to_string()),
+                reference("HasTypeDefinition", true, "i=68"),
+            ]
+        );
+
+        let reset = child(&set, &instance, "2:Reset");
+        let UANode::Method(method) = node(&set, &reset) else {
+            panic!("a Method was expected");
+        };
+        assert_eq!(method.method_declaration_id, Some(id("ns=2;i=7001")));
+    }
+
+    #[test]
+    fn a_local_subtype_inherits_members_of_a_reference_type() {
+        let mut set = device_model();
+        let parent = ParentLink {
+            node_id: id("ns=1;i=5000"),
+            reference_type: "HasComponent".into(),
+        };
+        let instance = instantiate(
+            &mut set,
+            &di(),
+            &id("ns=1;i=3000"),
+            name("1:Boiler1"),
+            Some(parent),
+        )
+        .unwrap();
+        assert_eq!(
+            child_names(&set, &instance),
+            [
+                "1:Pressure",
+                "2:SerialNumber",
+                "2:DeviceHealth",
+                "2:Reset",
+                "2:ParameterSet"
+            ]
+        );
+    }
+
+    #[test]
+    fn creates_a_variable_from_a_variable_type_of_a_reference_nodeset() {
+        let mut set = device_model();
+        let instance =
+            instantiate(&mut set, &di(), &id("ns=2;i=2001"), name("1:Health"), None).unwrap();
+        let UANode::Variable(var) = node(&set, &instance) else {
+            panic!("a Variable was expected");
+        };
+        assert_eq!(var.data_type, "ns=2;i=6244");
+        assert_eq!(
+            var.value.as_deref().map(str::trim),
+            Some("<uax:Int32>0</uax:Int32>")
+        );
+        assert!(var
+            .base
+            .references
+            .contains(&reference("HasTypeDefinition", true, "ns=2;i=2001")));
+    }
+
+    #[test]
+    fn rejects_reference_types_that_cannot_be_instantiated() {
+        let mut set = device_model();
+        let original = set.clone();
+        let library = di();
+        assert_eq!(
+            instantiate(&mut set, &library, &id("ns=2;i=1001"), name("1:X"), None),
+            Err(EditError::AbstractType(id("ns=2;i=1001")))
+        );
+        assert_eq!(
+            instantiate(&mut set, &library, &id("ns=2;i=6244"), name("1:X"), None),
+            Err(EditError::NotAType(id("ns=2;i=6244")))
+        );
+        // 宣言の名前空間（ベンダー）が編集中の NodeSet に無い
+        assert_eq!(
+            instantiate(&mut set, &library, &id("ns=2;i=1003"), name("1:X"), None),
+            Err(EditError::NamespaceNotInModel(VENDOR.into()))
+        );
+        assert_eq!(set, original);
+
+        // DI の名前空間が無い NodeSet からは DI の型が見えない
+        let mut set = types();
+        assert_eq!(
+            instantiate(&mut set, &library, &id("ns=2;i=1002"), name("1:X"), None),
+            Err(EditError::NodeNotFound(id("ns=2;i=1002")))
+        );
+        assert_eq!(
+            EditError::NamespaceNotInModel(VENDOR.into()).to_string(),
+            "Namespace urn:vendor is not in the namespace table of the model"
+        );
     }
 }

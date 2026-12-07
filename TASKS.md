@@ -43,4 +43,5 @@
 - [x] 検証を強化し（兄弟ノード間の BrowseName の重複、型の Mandatory な子ノードの欠落、存在しない DataType・型定義の指定など）、問題一覧から該当ノードへ移動できるようにする
 - [x] 名前空間 URI とモデル情報（ModelUri・Version・PublicationDate・RequiredModel）を編集できるようにする（Undo/Redo 対応）
 - [x] RequiredModel の NodeSet を参照用に読み込み、他の名前空間の型・DataType を選択肢や表示名に使えるようにする（編集・保存の対象にはしない）
+- [x] 参照用 NodeSet の ObjectType・VariableType からインスタンスを作れるようにする（上位の型の Mandatory な子ノードも、名前空間番号を直して複製する）
 - [x] 子ノードを含むノードの複製と、別の親への移動をできるようにする（Undo/Redo 対応）
