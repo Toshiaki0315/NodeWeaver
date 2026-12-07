@@ -126,7 +126,10 @@ fn builds_the_standard_menus_in_the_chosen_language() {
             "Model info…",
             "Reference NodeSets…",
             "Search UA Cloud Library…",
-            "Validation settings…"
+            "Validation settings…",
+            "",
+            "Export NodeId CSV…",
+            "Assign NodeIds from CSV…"
         ]
     );
     assert_eq!(

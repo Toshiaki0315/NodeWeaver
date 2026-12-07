@@ -218,6 +218,7 @@ fn edit_details(err: &EditError) -> Details {
             ("csvUnterminatedQuote", vec![("line", line.to_string())])
         }
         EditError::NoNodesToAdd => ("noNodesToAdd", vec![]),
+        EditError::NoNodeIdsToAssign => ("noNodeIdsToAssign", vec![]),
         EditError::DuplicateNamespaceUri(uri) => {
             ("duplicateNamespaceUri", vec![("uri", uri.clone())])
         }
@@ -405,6 +406,11 @@ mod tests {
                 json!({ "detail": "locked" }),
             ),
             (EditError::NoNodesToAdd.into(), "noNodesToAdd", json!({})),
+            (
+                EditError::NoNodeIdsToAssign.into(),
+                "noNodeIdsToAssign",
+                json!({}),
+            ),
             (
                 EditError::Csv(CsvError::Empty).into(),
                 "csvEmpty",

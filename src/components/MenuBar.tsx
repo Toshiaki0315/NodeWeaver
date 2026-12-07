@@ -30,7 +30,18 @@ const MENUS: readonly { id: MenuId; items: readonly (MenuAction | typeof RECENT 
     id: 'edit',
     items: ['undo', 'redo', null, 'copyNodes', 'pasteNodes', 'duplicate', 'remove', null, 'search'],
   },
-  { id: 'model', items: ['modelInfo', 'referenceNodeSets', 'cloudLibrary', 'validationOptions'] },
+  {
+    id: 'model',
+    items: [
+      'modelInfo',
+      'referenceNodeSets',
+      'cloudLibrary',
+      'validationOptions',
+      null,
+      'exportNodeIds',
+      'assignNodeIds',
+    ],
+  },
   { id: 'help', items: ['help', 'openSample'] },
 ];
 

@@ -290,6 +290,8 @@ const en = {
         return `A quoted value starting on line ${error.line} is not closed`;
       case 'noNodesToAdd':
         return 'No row of the CSV file can be added';
+      case 'noNodeIdsToAssign':
+        return 'No node of the CSV file needs a new NodeId';
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} is not valid`;
       case 'unsupportedValue':
@@ -453,6 +455,17 @@ const en = {
   chooseAnotherFile: 'Choose another file…',
   csvNodesAdded: (count: number, fileName: string) =>
     `Added ${count} node${count === 1 ? '' : 's'} from ${fileName}`,
+  nodeIdAssignmentTitle: 'Assign NodeIds from CSV',
+  nodeIdAssignmentHelp:
+    'Each line of a UA-ModelCompiler NodeId CSV file is “SymbolicName,Number,NodeClass”. The SymbolicName of a child is joined to its parent with “_”, as in BoilerType_Drum_Level. Nodes with the same SymbolicName and NodeClass get the numeric NodeId of that line, and references to them are changed too.',
+  nodeIdUnchanged: 'Every NodeId already matches the CSV file.',
+  currentNodeId: 'Current NodeId',
+  nodeIdsUnmatched: (names: string[]) => `No node matches: ${names.join(', ')}`,
+  nodeIdConflict: (nodeId: string, name: string) => `${nodeId} is used by another node: ${name}`,
+  nodeIdInvalidLines: (lines: number[]) => `Lines that could not be read: ${lines.join(', ')}`,
+  assignNodeIds: (count: number) => `Change ${count} NodeId${count === 1 ? '' : 's'}`,
+  nodeIdsAssigned: (count: number, fileName: string) =>
+    `Changed ${count} NodeId${count === 1 ? '' : 's'} to match ${fileName}`,
   comparisonTitle: (name: string) => `Differences from ${name}`,
   comparisonSummary: (added: number, removed: number, changed: number) =>
     `${added} added, ${removed} removed, ${changed} changed`,
@@ -538,6 +551,8 @@ const en = {
     referenceNodeSets: 'Reference NodeSets…',
     cloudLibrary: 'Search UA Cloud Library…',
     validationOptions: 'Validation settings…',
+    exportNodeIds: 'Export NodeId CSV…',
+    assignNodeIds: 'Assign NodeIds from CSV…',
     help: 'NodeWeaver Help',
     openSample: 'Open Sample NodeSet',
     clearRecent: 'Clear Menu',
@@ -595,6 +610,7 @@ const en = {
         '“Export…” writes a table of the nodes as CSV or Markdown, or the chosen nodes with the nodes they depend on as a new NodeSet2 XML, and “Add from CSV…” creates nodes from the rows of a CSV file, including ObjectTypes with their Properties, Variables and Methods.',
         '“Compare…” lists the differences between the open NodeSet and another file.',
         '“Model info…” in the Model menu edits the namespace URIs and the model table.',
+        '“Export NodeId CSV…” writes the numeric NodeIds as a UA-ModelCompiler NodeId CSV file (SymbolicName, Number, NodeClass), and “Assign NodeIds from CSV…” changes NodeIds to match such a file, for example to keep the NodeIds of an earlier release.',
       ],
     },
     {
@@ -904,6 +920,8 @@ const ja: Messages = {
         return `${error.line} 行目から始まる引用符が閉じていません`;
       case 'noNodesToAdd':
         return 'CSV に追加できる行がありません';
+      case 'noNodeIdsToAssign':
+        return 'CSV に合わせて NodeId を変えるノードがありません';
       case 'invalidValueRank':
         return `ValueRank ${error.valueRank} は正しくありません`;
       case 'unsupportedValue':
@@ -1060,6 +1078,16 @@ const ja: Messages = {
   addCsvNodes: (count) => `${count} 件追加`,
   chooseAnotherFile: '別のファイルを選ぶ…',
   csvNodesAdded: (count, fileName) => `${fileName} から ${count} 件のノードを追加しました`,
+  nodeIdAssignmentTitle: 'NodeId 一覧 CSV に合わせる',
+  nodeIdAssignmentHelp:
+    'UA-ModelCompiler の NodeId 一覧 CSV は、1 行が「SymbolicName,番号,NodeClass」です。子の SymbolicName は親の名前と「_」でつなぎます（例: BoilerType_Drum_Level）。SymbolicName と NodeClass が同じノードに、その行の番号の NodeId を割り当て、そのノードへの参照も書き換えます。',
+  nodeIdUnchanged: 'すべての NodeId が CSV と同じです。',
+  currentNodeId: '今の NodeId',
+  nodeIdsUnmatched: (names) => `合うノードがありません: ${names.join('、')}`,
+  nodeIdConflict: (nodeId, name) => `${nodeId} はほかのノードが使っています: ${name}`,
+  nodeIdInvalidLines: (lines) => `読めなかった行: ${lines.join('、')}`,
+  assignNodeIds: (count) => `NodeId を ${count} 件変える`,
+  nodeIdsAssigned: (count, fileName) => `${fileName} に合わせて ${count} 件の NodeId を変えました`,
   comparisonTitle: (name) => `${name} との違い`,
   comparisonSummary: (added, removed, changed) => `追加 ${added}・削除 ${removed}・変更 ${changed}`,
   comparisonHelp:
@@ -1142,6 +1170,8 @@ const ja: Messages = {
     referenceNodeSets: '参照 NodeSet…',
     cloudLibrary: 'UA Cloud Library で探す…',
     validationOptions: '検証の設定…',
+    exportNodeIds: 'NodeId 一覧 CSV を書き出す…',
+    assignNodeIds: 'NodeId 一覧 CSV に合わせる…',
     help: 'NodeWeaver ヘルプ',
     openSample: 'サンプル NodeSet を開く',
     clearRecent: 'メニューを消去',
@@ -1200,6 +1230,7 @@ const ja: Messages = {
         '「書き出し…」でノードの一覧を CSV・Markdown の表に、または選んだノードと依存するノードを新しい NodeSet2 XML に書き出し、「CSV から追加…」で CSV の行からノードをまとめて作ります（ObjectType も、その Property・Variable・Method ごと作れます）。',
         '「比較…」で、開いている NodeSet と別のファイルの違いを一覧します。',
         '「モデル」メニューの「モデル情報…」で、名前空間 URI とモデル表を編集します。',
+        '「NodeId 一覧 CSV を書き出す…」は数値の NodeId を UA-ModelCompiler 形式の CSV（SymbolicName・番号・NodeClass）に書き出し、「NodeId 一覧 CSV に合わせる…」はその CSV に合わせて NodeId を変えます（以前のリリースの NodeId を引き継ぐときなど）。',
       ],
     },
     {

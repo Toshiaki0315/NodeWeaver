@@ -18,6 +18,7 @@ export type CommandError = { message: string } & (
         | 'cloudUnauthorized'
         | 'csvEmpty'
         | 'noNodesToAdd'
+        | 'noNodeIdsToAssign'
         | 'notSavedYet'
         | 'emptyContent'
         | 'nothingToUndo'

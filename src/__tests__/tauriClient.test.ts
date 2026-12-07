@@ -29,6 +29,9 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 
 import {
   addCsvNodes,
+  assignNodeIds,
+  exportNodeIdCsv,
+  previewNodeIdAssignment,
   compareNodeSet,
   applyEdit,
   confirm,
@@ -313,6 +316,23 @@ describe('tauriClient', () => {
     invokeMock.mockResolvedValueOnce(sampleView);
     await expect(addCsvNodes('/in/nodes.csv')).resolves.toBe(sampleView);
     expect(invokeMock).toHaveBeenLastCalledWith('add_csv_nodes', { path: '/in/nodes.csv' });
+  });
+
+  it('exports, previews and assigns ModelCompiler NodeIds', async () => {
+    invokeMock.mockResolvedValueOnce(undefined);
+    await exportNodeIdCsv('/out/Model.NodeIds.csv');
+    expect(invokeMock).toHaveBeenLastCalledWith('export_node_id_csv_file', {
+      path: '/out/Model.NodeIds.csv',
+    });
+    const plan = { assigned: [], unmatched: [], conflicts: [], invalidLines: [] };
+    invokeMock.mockResolvedValueOnce(plan);
+    await expect(previewNodeIdAssignment('/in/ids.csv')).resolves.toBe(plan);
+    expect(invokeMock).toHaveBeenLastCalledWith('preview_node_id_assignment', {
+      path: '/in/ids.csv',
+    });
+    invokeMock.mockResolvedValueOnce(sampleView);
+    await expect(assignNodeIds('/in/ids.csv')).resolves.toBe(sampleView);
+    expect(invokeMock).toHaveBeenLastCalledWith('assign_node_ids', { path: '/in/ids.csv' });
   });
 
   it('compareNodeSet invokes compare_nodeset with the path', async () => {
