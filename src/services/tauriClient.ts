@@ -311,6 +311,16 @@ export async function getNetworkGraph(): Promise<NetworkGraph> {
   return invoke<NetworkGraph>('get_network_graph');
 }
 
+/** PNG の保存先選択ダイアログを開き、選ばれたパスを返す（キャンセル時は null） */
+export async function pickImagePath(defaultPath: string): Promise<string | null> {
+  return save({ defaultPath, filters: [{ name: 'PNG', extensions: ['png'] }] });
+}
+
+/** 画面で作った画像を `path` に保存する */
+export async function saveImage(path: string, data: Uint8Array): Promise<void> {
+  return invoke<void>('save_image', { path, data: Array.from(data) });
+}
+
 /** このウインドウが前面に来たときに handler を呼ぶ。戻り値は監視を解除する関数 */
 export async function onWindowFocus(handler: () => void): Promise<() => void> {
   return getCurrentWindow().onFocusChanged(({ payload: focused }) => {

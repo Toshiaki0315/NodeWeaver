@@ -447,7 +447,7 @@ impl AppState {
     /// UA-ModelCompiler 形式の NodeId 一覧 CSV を `path` に書き出す
     pub fn export_node_id_csv(&self, path: String) -> Result<(), CommandError> {
         self.with_editor(|editor| {
-            write_atomically(Path::new(&path), &export_node_id_csv(editor.set()))
+            write_atomically(Path::new(&path), export_node_id_csv(editor.set()))
                 .map_err(|source| CommandError::Write { path, source })
         })
     }
@@ -646,12 +646,12 @@ fn read_file(path: &str) -> Result<String, CommandError> {
 }
 
 /// 同じディレクトリの一時ファイルへ書いてから置き換え、途中で失敗しても既存のファイルを壊さない
-fn write_atomically(path: &Path, contents: &str) -> std::io::Result<()> {
+fn write_atomically(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
     let file_name = path.file_name().unwrap_or_default().to_string_lossy();
     let temp = path.with_file_name(format!(".{file_name}.nodeweaver-tmp"));
     let result = (|| {
         let mut file = std::fs::File::create(&temp)?;
-        file.write_all(contents.as_bytes())?;
+        file.write_all(contents.as_ref())?;
         file.sync_all()?;
         if let Ok(metadata) = std::fs::metadata(path) {
             std::fs::set_permissions(&temp, metadata.permissions())?;
@@ -971,6 +971,12 @@ pub fn preview_csv_nodes(
 #[tauri::command]
 pub fn add_csv_nodes(state: State<'_, AppState>, path: String) -> Result<EditorView, CommandError> {
     state.add_csv_nodes(path)
+}
+
+/// 画面で作った画像（ネットワーク図の PNG）を `path` に保存する
+#[tauri::command(async)]
+pub fn save_image(path: String, data: Vec<u8>) -> Result<(), CommandError> {
+    write_atomically(Path::new(&path), data).map_err(|source| CommandError::Write { path, source })
 }
 
 /// UA-ModelCompiler 形式の NodeId 一覧 CSV を書き出す
@@ -1890,6 +1896,26 @@ mod tests {
             .iter()
             .any(|edge| edge.target == device.id && edge.hierarchical));
         assert!(graph.nodes.len() > 1000);
+    }
+
+    #[test]
+    fn saves_an_image_made_by_the_frontend() {
+        let dir = scratch_dir("image");
+        let path = dir.join("network.png");
+        // PNG の先頭 8 バイト（テキストとしては正しくない UTF-8）
+        let png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        save_image(path.to_string_lossy().into_owned(), png.clone()).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), png);
+        assert!(matches!(
+            save_image(
+                dir.join("missing")
+                    .join("a.png")
+                    .to_string_lossy()
+                    .into_owned(),
+                png
+            ),
+            Err(CommandError::Write { .. })
+        ));
     }
 
     #[test]

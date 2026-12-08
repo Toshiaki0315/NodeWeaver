@@ -3,7 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderInEnglish } from './i18n';
 import { fitViewMock, setCenterMock } from './flowStub';
 import { NetworkApp } from '../network/NetworkApp';
-import { confirm, getNetworkGraph, onWindowFocus } from '../services/tauriClient';
+import {
+  confirm,
+  getNetworkGraph,
+  onWindowFocus,
+  pickImagePath,
+  saveImage,
+} from '../services/tauriClient';
+import { renderPng } from '../network/exportImage';
 import { LANGUAGE_STORAGE_KEY } from '../i18n/I18nProvider';
 import { messages } from '../i18n/messages';
 import {
@@ -23,11 +30,20 @@ vi.mock('../services/tauriClient', () => ({
   getNetworkGraph: vi.fn(),
   onWindowFocus: vi.fn(),
   confirm: vi.fn(),
+  pickImagePath: vi.fn(),
+  saveImage: vi.fn(),
+}));
+vi.mock('../network/exportImage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../network/exportImage')>()),
+  renderPng: vi.fn(),
 }));
 
 const graphMock = vi.mocked(getNetworkGraph);
 const focusMock = vi.mocked(onWindowFocus);
 const confirmMock = vi.mocked(confirm);
+const pickImageMock = vi.mocked(pickImagePath);
+const saveImageMock = vi.mocked(saveImage);
+const renderPngMock = vi.mocked(renderPng);
 const unlisten = vi.fn();
 
 const button = (name: string) => screen.getByRole('button', { name });
@@ -43,6 +59,9 @@ describe('NetworkApp', () => {
     graphMock.mockReset().mockResolvedValue(pumpGraph);
     focusMock.mockReset().mockResolvedValue(unlisten);
     confirmMock.mockReset();
+    pickImageMock.mockReset();
+    saveImageMock.mockReset();
+    renderPngMock.mockReset();
     unlisten.mockReset();
     fitViewMock.mockReset();
     setCenterMock.mockReset();
@@ -146,6 +165,37 @@ describe('NetworkApp', () => {
     expect(setCenterMock).toHaveBeenCalledTimes(1);
     fireEvent.click(button('Show Pump'));
     expect(setCenterMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('exports the nodes that are shown as a PNG', async () => {
+    renderInEnglish(<NetworkApp />);
+    expect(button('Export PNG…')).toBeDisabled();
+    await screen.findByText('3 of 6 nodes shown');
+    // 選択による強調は画像に入れない
+    fireEvent.click(screen.getByText('Types'));
+
+    pickImageMock.mockResolvedValueOnce(null);
+    fireEvent.click(button('Export PNG…'));
+    await waitFor(() => expect(pickImageMock).toHaveBeenCalledWith('network.png'));
+    expect(renderPngMock).not.toHaveBeenCalled();
+
+    const png = new Uint8Array([1, 2, 3]);
+    pickImageMock.mockResolvedValueOnce('/out/pump.png');
+    renderPngMock.mockResolvedValueOnce(png);
+    saveImageMock.mockResolvedValueOnce(undefined);
+    fireEvent.click(button('Export PNG…'));
+    expect(await screen.findByRole('status')).toHaveTextContent('Exported pump.png');
+    expect(saveImageMock).toHaveBeenCalledWith('/out/pump.png', png);
+    const { content } = renderPngMock.mock.calls[0][0];
+    expect(content.match(/<ellipse /g)).toHaveLength(3);
+    expect(content).toContain('>Objects</text>');
+    expect(content).not.toContain('opacity="0.15"');
+
+    pickImageMock.mockResolvedValueOnce('/out/pump.png');
+    renderPngMock.mockRejectedValueOnce(new Error('The image could not be drawn'));
+    fireEvent.click(button('Export PNG…'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The image could not be drawn');
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('remembers where a node was dragged to', async () => {

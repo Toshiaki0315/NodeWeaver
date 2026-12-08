@@ -52,6 +52,7 @@ pub fn run() {
             commands::get_reference_graph,
             commands::get_network_graph,
             commands::open_network_window,
+            commands::save_image,
             commands::get_inherited_members,
             commands::get_available_members,
             commands::get_type_hierarchy,

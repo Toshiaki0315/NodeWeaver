@@ -22,18 +22,27 @@
 }
 
 .network-summary {
+  min-width: 0;
+  overflow: hidden;
   color: #627d98;
   font-size: 12px;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .network-buttons {
   display: flex;
+  flex: none;
   gap: 6px;
   margin-left: auto;
 }
 
+.network-buttons button {
+  white-space: nowrap;
+}
+
 .network-error,
+.network-notice,
 .network-unresolved {
   margin: 0;
   padding: 6px 12px;
@@ -183,7 +192,8 @@
 /* 検索 */
 .network-search {
   position: relative;
-  width: 260px;
+  flex: 0 1 260px;
+  min-width: 120px;
 }
 
 .network-search input {

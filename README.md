@@ -20,7 +20,7 @@ NodeWeaver はアドホック証明書で署名しており、Apple の公証を
 - 「ヘルプ」→「サンプル NodeSet を開く」で、ボイラー設備のサンプル（型・列挙型・Structure・インスタンスを含む）を開いて操作を試せる。
 - OPC Foundation のツールと組み合わせて使える: UA Cloud Library の NodeSet の検索・読み込み（「モデル」→「UA Cloud Library で探す…」）、UA-ModelCompiler の ModelDesign XML の読み込み（「ファイル」→「ModelDesign を開く…」）と書き出し、NodeId 一覧 CSV の書き出し・割り当て。
 - open62541 などのスタックに渡せる: NodeSet2.xml に加えて、NodeId 一覧 CSV（「モデル」→「NodeId 一覧 CSV を書き出す…」）と、カスタムデータ型の型辞書 `.bsd`（「書き出し…」→「Binary Schema (BSD)」）を書き出せる。open62541 v1.4.14 の Nodeset Compiler・NodeId ヘッダー生成・データ型生成に通ることを確認済み。
-- 「モデル」→「ネットワーク図を開く」で、NodeSet と参照用 NodeSet のノードを、折り畳めるネットワーク図として別ウインドウに表示できる（NodeClass ごとの形と色、参照型ごとの線、ノードの検索、選んだノードの属性と参照の一覧、標準ノードの日本語名）。
+- 「モデル」→「ネットワーク図を開く」で、NodeSet と参照用 NodeSet のノードを、折り畳めるネットワーク図として別ウインドウに表示できる（NodeClass ごとの形と色、参照型ごとの線、ノードの検索、選んだノードの属性と参照の一覧、標準ノードの日本語名、PNG への書き出し）。
 - OPC UA の基本 NodeSet（v1.05.07）を同梱しているので、AnalogItemType やアラームなどの標準の型を、ファイルを読み込まずに使える。アクセス権（RolePermissions など）、イベントとアラームの参照、ステートマシン、設計メモ、名前空間メタデータ（「モデル」→「モデル情報…」）も編集できる。
 
 ## 技術スタック
