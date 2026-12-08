@@ -39,6 +39,8 @@ const MENUS: readonly { id: MenuId; items: readonly (MenuAction | typeof RECENT 
       'cloudLibrary',
       'validationOptions',
       null,
+      'networkView',
+      null,
       'exportNodeIds',
       'assignNodeIds',
     ],

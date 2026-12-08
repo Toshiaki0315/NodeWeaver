@@ -45,6 +45,7 @@ import {
   onOpenRecent,
   getValidationOptions,
   setValidationOptions,
+  openNetworkWindow,
   hasCloudApiKey,
   setCloudApiKey,
   searchCloudLibrary,
@@ -100,6 +101,7 @@ vi.mock('../services/tauriClient', async (importOriginal) => ({
   clearRecentFiles: vi.fn(),
   onOpenRecent: vi.fn(),
   getValidationOptions: vi.fn(),
+  openNetworkWindow: vi.fn(),
   setValidationOptions: vi.fn(),
   hasCloudApiKey: vi.fn(),
   setCloudApiKey: vi.fn(),
@@ -168,6 +170,7 @@ const recentMock = vi.mocked(getRecentFiles);
 const clearRecentMock = vi.mocked(clearRecentFiles);
 const openRecentMock = vi.mocked(onOpenRecent);
 const getValidationMock = vi.mocked(getValidationOptions);
+const openNetworkMock = vi.mocked(openNetworkWindow);
 const setValidationMock = vi.mocked(setValidationOptions);
 const hasCloudKeyMock = vi.mocked(hasCloudApiKey);
 const setCloudKeyMock = vi.mocked(setCloudApiKey);
@@ -305,6 +308,7 @@ const MENU_OF: Record<string, string> = {
   'Model info…': 'Model',
   'Reference NodeSets…': 'Model',
   'Validation settings…': 'Model',
+  'Open Network View': 'Model',
   'Search UA Cloud Library…': 'Model',
   'Export NodeId CSV…': 'Model',
   'Assign NodeIds from CSV…': 'Model',
@@ -1445,6 +1449,27 @@ describe('App', () => {
       select('Reset');
       select('Reset');
       expect(menuStateMock.mock.calls.length).toBeLessThanOrEqual(calls + 1);
+    });
+
+    it('opens the network view of the open NodeSet in its own window', async () => {
+      renderInEnglish(<App />);
+      expect(menuItem('Open Network View')).toBeDisabled();
+      await openFile('/models/model.xml');
+      openNetworkMock.mockResolvedValueOnce(undefined);
+      fireEvent.click(menuItem('Open Network View'));
+      await waitFor(() =>
+        expect(openNetworkMock).toHaveBeenCalledWith('model.xml — Network view'),
+      );
+
+      openNetworkMock.mockRejectedValueOnce({
+        code: 'windowFailed',
+        detail: 'no display',
+        message: '',
+      });
+      fireEvent.click(menuItem('Open Network View'));
+      expect(
+        await screen.findByText('Failed to open the window: no display'),
+      ).toBeInTheDocument();
     });
 
     it('runs the items chosen in the menu bar', async () => {

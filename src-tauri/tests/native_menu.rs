@@ -129,6 +129,8 @@ fn builds_the_standard_menus_in_the_chosen_language() {
             "Search UA Cloud Library…",
             "Validation settings…",
             "",
+            "Open Network View",
+            "",
             "Export NodeId CSV…",
             "Assign NodeIds from CSV…"
         ]

@@ -35,6 +35,8 @@ pub enum CommandError {
     NodeNotFound(NodeId),
     #[error("Failed to update the menu: {0}")]
     Menu(String),
+    #[error("Failed to open the window: {0}")]
+    Window(String),
     #[error(transparent)]
     NewNodeSet(#[from] NewNodeSetError),
     #[error("This NodeSet has not been saved yet. Choose where to save it")]
@@ -75,6 +77,7 @@ impl CommandError {
             Self::Edit(err) => edit_details(err),
             Self::NodeNotFound(node_id) => ("nodeNotFound", node(node_id)),
             Self::Menu(detail) => ("menuFailed", vec![("detail", detail.clone())]),
+            Self::Window(detail) => ("windowFailed", vec![("detail", detail.clone())]),
             Self::NewNodeSet(err) => new_nodeset_details(err),
             Self::NotSavedYet => ("notSavedYet", vec![]),
             Self::ReferenceNotLoaded(uri) => ("referenceNotLoaded", vec![("uri", uri.clone())]),
@@ -489,6 +492,11 @@ mod tests {
                 CommandError::Menu("gone".into()),
                 "menuFailed",
                 json!({ "detail": "gone" }),
+            ),
+            (
+                CommandError::Window("no display".into()),
+                "windowFailed",
+                json!({ "detail": "no display" }),
             ),
             (XmlError::EmptyContent.into(), "emptyContent", json!({})),
             (

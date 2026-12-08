@@ -309,6 +309,8 @@ const en = {
         return `There are not enough free numbers after ${error.nodeId}`;
       case 'menuFailed':
         return `Failed to update the menu: ${error.detail}`;
+      case 'windowFailed':
+        return `Failed to open the window: ${error.detail}`;
       case 'malformedXml':
         return `The XML is malformed: ${error.detail}`;
       case 'unexpectedRoot':
@@ -669,6 +671,7 @@ const en = {
     referenceNodeSets: 'Reference NodeSets…',
     cloudLibrary: 'Search UA Cloud Library…',
     validationOptions: 'Validation settings…',
+    networkView: 'Open Network View',
     exportNodeIds: 'Export NodeId CSV…',
     assignNodeIds: 'Assign NodeIds from CSV…',
     help: 'NodeWeaver Help',
@@ -676,6 +679,48 @@ const en = {
     clearRecent: 'Clear Menu',
   } satisfies Record<MenuAction, string>,
   menuOpenRecent: 'Open Recent',
+  /** ネットワーク図のウインドウ */
+  network: {
+    title: 'Network view',
+    windowTitle: (fileName: string) => `${fileName} — Network view`,
+    figure: 'Network of nodes',
+    loading: 'Loading the nodes…',
+    summary: (shown: number, total: number) => `${shown} of ${total} nodes shown`,
+    unresolved: (count: number) =>
+      count === 1
+        ? '1 reference points to a node that is not loaded'
+        : `${count} references point to nodes that are not loaded`,
+    edgeLabelsHidden: 'Reference names are hidden while many references are shown',
+    expandAll: 'Expand all',
+    collapseAll: 'Collapse all',
+    relayout: 'Rearrange',
+    reload: 'Reload',
+    expandAllDialog: (count: number): ConfirmDialog => ({
+      title: 'Expand all',
+      message: `This shows ${count} nodes and may be slow. Expand all?`,
+      okLabel: 'Expand',
+      cancelLabel: 'Cancel',
+    }),
+    search: 'Find nodes',
+    searchPlaceholder: 'Find nodes (2 or more letters)',
+    noMatch: 'No nodes found',
+    properties: 'Properties',
+    selectHint: 'Click a node to see its details',
+    namespace: 'Namespace',
+    origin: 'Defined in',
+    ownNode: 'This NodeSet',
+    referenceNode: 'Reference NodeSet',
+    description: 'Description',
+    references: 'References',
+    noReferences: 'None',
+    showNode: (label: string) => `Show ${label}`,
+    legend: 'Legend',
+    nodeClasses: 'NodeClass',
+    referenceTypes: 'Reference types',
+    otherReferences: 'Others',
+    legendHint: 'Click a node marked ＋n to show or hide its children',
+    hiddenChildren: (count: number) => `${count} hidden children`,
+  },
   sampleOpened: (fileName: string) => `Opened the sample ${fileName}. Choose where to save it`,
   modelDesignOpened: (fileName: string, source: string, unresolved: string[]) =>
     unresolved.length === 0
@@ -729,6 +774,7 @@ const en = {
       items: [
         '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app. “Search UA Cloud Library…” finds NodeSets published by the OPC Foundation and loads them as reference NodeSets or imports nodes from them, using your API key of the UA Cloud Library. “Validation settings…” chooses which checks run and whether their problems are errors or warnings.',
         'The “Type hierarchy” tab above the tree shows the types of the NodeSet under their supertypes. The details of a type list the members it inherits from its supertypes and Interfaces, and which type each comes from. An ObjectType whose supertype is FiniteStateMachineType (i=2771) gets a “State machine” section, which lists its States and Transitions and adds new ones (a StateType or InitialStateType Object with its StateNumber, and a TransitionType Object with its TransitionNumber and its FromState and ToState references). “Show types of reference NodeSets” adds the types of the bundled base NodeSet and the loaded reference NodeSets to the tree; choosing one shows its attributes and members (read-only).',
+        '“Open Network View” in the Model menu opens a second window that draws the nodes of the NodeSet and of the reference NodeSets as a network. Clicking a node marked ＋n shows or hides its children; the panel on the right shows its attributes and references, and clicking a reference shows the node at the other end. The search box finds a node by name or NodeId and brings it into view. Nodes can be dragged, and “Rearrange” lays them out again. The window follows the edits when it gets focus.',
         'In the File menu, “Import nodes…” copies nodes with their children from another NodeSet.',
         '“Export…” writes a table of the nodes as CSV or Markdown, the chosen nodes with the nodes they depend on as a new NodeSet2 XML, their DataTypes as an XML Schema or a JSON Schema, the nodes as a UA-ModelCompiler ModelDesign XML, or their DataTypes as an OPC Binary type dictionary (.bsd) for tools such as open62541, optionally leaving out Draft or Deprecated nodes, and “Add from CSV…” creates nodes from the rows of a CSV file, including ObjectTypes with their Properties, Variables and Methods.',
         '“Open ModelDesign…” makes a new NodeSet from a UA-ModelCompiler ModelDesign XML file. Instances get the Mandatory children of their types, and the status bar lists the names that could not be resolved.',
@@ -1062,6 +1108,8 @@ const ja: Messages = {
         return `${error.nodeId} 以降に空いている番号が足りません`;
       case 'menuFailed':
         return `メニューを更新できませんでした: ${error.detail}`;
+      case 'windowFailed':
+        return `ウインドウを開けませんでした: ${error.detail}`;
       case 'malformedXml':
         return `XML の形式が正しくありません: ${error.detail}`;
       case 'unexpectedRoot':
@@ -1411,6 +1459,7 @@ const ja: Messages = {
     referenceNodeSets: '参照 NodeSet…',
     cloudLibrary: 'UA Cloud Library で探す…',
     validationOptions: '検証の設定…',
+    networkView: 'ネットワーク図を開く',
     exportNodeIds: 'NodeId 一覧 CSV を書き出す…',
     assignNodeIds: 'NodeId 一覧 CSV に合わせる…',
     help: 'NodeWeaver ヘルプ',
@@ -1418,6 +1467,44 @@ const ja: Messages = {
     clearRecent: 'メニューを消去',
   },
   menuOpenRecent: '最近使ったファイルを開く',
+  network: {
+    title: 'ネットワーク図',
+    windowTitle: (fileName: string) => `${fileName} — ネットワーク図`,
+    figure: 'ノードのネットワーク図',
+    loading: 'ノードを読み込んでいます…',
+    summary: (shown: number, total: number) => `${total} 個のノードのうち ${shown} 個を表示`,
+    unresolved: (count: number) => `読み込まれていないノードへの参照が ${count} 個あります`,
+    edgeLabelsHidden: '参照が多いあいだは、参照型の名前を表示しません',
+    expandAll: 'すべて展開',
+    collapseAll: 'すべて折り畳む',
+    relayout: '並べ直す',
+    reload: '読み込み直す',
+    expandAllDialog: (count: number): ConfirmDialog => ({
+      title: 'すべて展開',
+      message: `${count} 個のノードを表示するため、動作が重くなることがあります。すべて展開しますか？`,
+      okLabel: '展開',
+      cancelLabel: 'キャンセル',
+    }),
+    search: 'ノードを検索',
+    searchPlaceholder: 'ノードを検索（2 文字以上）',
+    noMatch: '該当するノードはありません',
+    properties: 'プロパティ',
+    selectHint: 'ノードをクリックすると詳細を表示します',
+    namespace: '名前空間',
+    origin: '定義元',
+    ownNode: 'この NodeSet',
+    referenceNode: '参照用 NodeSet',
+    description: '説明',
+    references: '参照の一覧',
+    noReferences: 'なし',
+    showNode: (label: string) => `${label} を表示`,
+    legend: '凡例',
+    nodeClasses: 'ノードの種類（NodeClass）',
+    referenceTypes: '参照の種類',
+    otherReferences: 'その他',
+    legendHint: '＋n の付いたノードをクリックすると、子ノードを表示・非表示にできます',
+    hiddenChildren: (count: number) => `隠れている子ノード ${count} 個`,
+  },
   sampleOpened: (fileName) =>
     `サンプル ${fileName} を開きました。保存するときは保存先を選んでください`,
   modelDesignOpened: (fileName, source, unresolved) =>
@@ -1472,6 +1559,7 @@ const ja: Messages = {
       items: [
         '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。「UA Cloud Library で探す…」では、OPC Foundation が公開している NodeSet を、UA Cloud Library の API キーを使って探し、参照用に読み込んだりノードを取り込んだりできます。「検証の設定…」では、実行する検証の項目と、問題をエラー・警告のどちらにするかを選べます。',
         'ツリーの上の「型階層」タブで、NodeSet の型を上位の型の下に並べて表示します。型の詳細には、上位の型や Interface から継承した子ノードと、その継承元を表示します。上位の型が FiniteStateMachineType（i=2771）の ObjectType には「ステートマシン」の欄が出て、State と Transition を一覧し、追加できます（StateType・InitialStateType の Object と StateNumber、TransitionType の Object と TransitionNumber、FromState・ToState の参照を作ります）。「参照用 NodeSet の型も表示」にチェックを入れると、同梱の基本 NodeSet と読み込んだ参照用 NodeSet の型も木に並び、選ぶとその属性とメンバーを表示します（閲覧のみ）。',
+        '「モデル」メニューの「ネットワーク図を開く」で、NodeSet と参照用 NodeSet のノードをネットワーク図で表示する別ウインドウを開きます。＋n の付いたノードをクリックすると、子ノードを表示・非表示にできます。右のパネルには選んだノードの属性と参照の一覧が出て、参照をクリックすると相手のノードを表示します。検索欄では名前や NodeId でノードを探して、図に表示できます。ノードはドラッグで動かせ、「並べ直す」で配置し直せます。編集した内容は、ウインドウを前面に出したときに反映されます。',
         '「ファイル」メニューの「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
         '「書き出し…」でノードの一覧を CSV・Markdown の表に、選んだノードと依存するノードを新しい NodeSet2 XML に、その DataType を XML Schema・JSON Schema に、ノードを UA-ModelCompiler の ModelDesign XML に、DataType を open62541 などが使う型辞書（.bsd）に書き出し（Draft・Deprecated のノードは除くこともできます）、「CSV から追加…」で CSV の行からノードをまとめて作ります（ObjectType も、その Property・Variable・Method ごと作れます）。',
         '「ModelDesign を開く…」で、UA-ModelCompiler の ModelDesign XML から新しい NodeSet を作ります。インスタンスには型の Mandatory な子を補い、解決できなかった名前はステータスバーに表示します。',
