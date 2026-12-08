@@ -10,8 +10,7 @@ use super::editor::EditError;
 use super::graph::node_label;
 use super::hierarchy::is_child_reference;
 use super::instantiate::{
-    children, insert, interfaces, mark_mandatory, plan, supertype, type_definition, Declaration,
-    Source, Types,
+    children, insert, interfaces, mark_mandatory, plan, supertype, Declaration, Source, Types,
 };
 use super::lookup::existing_node;
 use super::references::ReferenceLibrary;
@@ -125,7 +124,7 @@ fn counterparts<'a>(
     if is_object_or_variable_type(parent) {
         // 型の直下の宣言は、上位の型・Interface の同じ名前の宣言を上書きしている
         type_chain(types, parent.node_id(), &mut visited, &mut containers);
-    } else if let Some(type_id) = type_definition(local, parent) {
+    } else if let Some(type_id) = local.type_definition(parent) {
         type_chain(types, &type_id, &mut visited, &mut containers);
     }
     containers.extend(counterparts(types, parent, depth + 1));
@@ -150,7 +149,7 @@ fn counterparts<'a>(
 fn candidates<'a>(types: &Types<'a>, node: &'a UANode) -> Vec<Candidate<'a>> {
     let local = types.local;
     let mut containers = Vec::new();
-    if let Some(type_id) = type_definition(local, node) {
+    if let Some(type_id) = local.type_definition(node) {
         type_chain(types, &type_id, &mut HashSet::new(), &mut containers);
     }
     containers.extend(counterparts(types, node, 0));
@@ -591,7 +590,7 @@ mod tests {
         // インスタンスには ModellingRule を付けない
         assert_eq!(modelling_rule(&set, notes), None);
         assert_eq!(
-            type_definition(&set, child(&set, &id(20), "1:Flow")),
+            set.type_definition(child(&set, &id(20), "1:Flow")),
             Some(NodeId::numeric(0, 63))
         );
         // 追加したものは候補から消える

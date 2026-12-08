@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use super::csv_nodes::own_namespace;
 use super::definition::{definition_kind, update_definition, DefinitionKind};
 use super::hierarchy::is_hierarchical_reference_type;
-use super::instantiate::{add_mandatory_members, supertype, type_definition};
+use super::instantiate::{add_mandatory_members, supertype};
 use super::method_arguments::{method_arguments, update_method_arguments, ArgumentDirection};
 use super::model_compiler::parents;
 use super::new_nodeset::new_nodeset;
@@ -438,7 +438,7 @@ impl<'a> DesignWriter<'a> {
                     _ => false,
                 };
                 generated_property
-                    || type_definition(set, node) == Some(ns0(DATA_TYPE_ENCODING_TYPE_ID))
+                    || set.type_definition(node) == Some(ns0(DATA_TYPE_ENCODING_TYPE_ID))
             })
             .map(|(index, _)| index)
             .collect();
@@ -528,7 +528,7 @@ impl<'a> DesignWriter<'a> {
         let set = self.set;
         let node = &set.nodes[index];
         let base = node.base();
-        let type_definition = type_definition(set, node);
+        let type_definition = set.type_definition(node);
         let class = match node {
             UANode::ObjectType(_) => DesignClass::ObjectType,
             UANode::VariableType(_) => DesignClass::VariableType,
@@ -804,7 +804,7 @@ fn add_mandatory_children(
             let node_id = &ids[&item.symbolic_id];
             let type_id = set
                 .find_node(node_id)
-                .and_then(|node| type_definition(set, node));
+                .and_then(|node| set.type_definition(node));
             if let Some(type_id) = type_id {
                 // 型が NodeSet に無ければ（標準の型など）何もしない
                 let _ = add_mandatory_members(set, &library, node_id, &type_id, in_type);

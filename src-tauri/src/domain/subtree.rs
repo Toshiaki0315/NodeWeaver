@@ -258,21 +258,15 @@ pub(super) fn parent_reference_type(set: &NodeSet, node_id: &NodeId) -> Option<S
 /// Objects フォルダーやフォルダー（FolderType）の下は Organizes、プロパティ（PropertyType）は HasProperty、
 /// それ以外は HasComponent
 pub(super) fn child_reference_type(set: &NodeSet, parent: &NodeId, node: &UANode) -> String {
-    let type_definition = |node: &UANode| {
-        node.base()
-            .references
-            .iter()
-            .find(|r| {
-                r.is_forward && same_reference_type(set, &r.reference_type, "HasTypeDefinition")
-            })
-            .map(|r| r.target.clone())
-    };
     let parent_is_folder = *parent == ns0(OBJECTS_FOLDER)
-        || set.find_node(parent).and_then(type_definition) == Some(ns0(FOLDER_TYPE));
+        || set
+            .find_node(parent)
+            .and_then(|parent| set.type_definition(parent))
+            == Some(ns0(FOLDER_TYPE));
     if parent_is_folder {
         "Organizes".into()
     } else if matches!(node, UANode::Variable(_))
-        && type_definition(node) == Some(ns0(PROPERTY_TYPE))
+        && set.type_definition(node) == Some(ns0(PROPERTY_TYPE))
     {
         "HasProperty".into()
     } else {
