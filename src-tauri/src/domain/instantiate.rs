@@ -9,8 +9,7 @@ use super::hierarchy::is_child_reference;
 use super::property::is_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
 use super::standard_ids::{
-    ns0, HAS_INTERFACE_ID, HAS_MODELLING_RULE_ID, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION_ID,
-    MANDATORY_ID, OBJECTS_FOLDER_ID,
+    ns0, HAS_INTERFACE_ID, HAS_MODELLING_RULE_ID, HAS_SUBTYPE_ID, MANDATORY_ID, OBJECTS_FOLDER_ID,
 };
 use super::type_attributes::modelling_rule;
 use super::{
@@ -425,14 +424,6 @@ impl<'a> Members<'a> {
     }
 }
 
-pub(super) fn type_definition(set: &NodeSet, node: &UANode) -> Option<NodeId> {
-    node.base()
-        .references
-        .iter()
-        .find(|r| r.is_forward && is_reference_type(set, &r.reference_type, HAS_TYPE_DEFINITION_ID))
-        .map(|r| r.target.clone())
-}
-
 /// 複製するインスタンス宣言。名前・属性・参照は編集中の NodeSet の表記に直してある。
 /// NodeId と親は追加するときに決める
 pub(super) struct Declaration {
@@ -486,7 +477,9 @@ fn plan_expanding(
     base.additional_display_names = original.additional_display_names.clone();
     base.description = original.description.clone();
     base.additional_descriptions = original.additional_descriptions.clone();
-    let type_id = type_definition(source.set, declaration)
+    let type_id = source
+        .set
+        .type_definition(declaration)
         .map(|target| source.node_id(&target))
         .transpose()?;
     if let Some(type_id) = &type_id {

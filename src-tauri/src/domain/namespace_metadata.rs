@@ -2,8 +2,10 @@
 //! モデル情報（Model の ModelUri・Version・PublicationDate）から作る
 
 use super::csv_nodes::own_namespace;
-use super::editor::{insert_node, next_numeric_node_id, EditError, ParentLink};
-use super::instantiate::{children, type_definition};
+use super::editor::{
+    insert_node, next_numeric_node_id, set_type_definition, EditError, ParentLink,
+};
+use super::instantiate::children;
 use super::property::find_property;
 use super::references::defining_namespace;
 use super::standard_ids::{alias_or_node_id, ns0, HAS_COMPONENT_ID, HAS_PROPERTY_ID};
@@ -46,7 +48,7 @@ fn value(name: &str, uri: &str, version: Option<&str>, date: Option<&str>) -> Op
 fn find_metadata(set: &NodeSet, uri: &str) -> Option<NodeId> {
     set.nodes
         .iter()
-        .filter(|node| type_definition(set, node) == Some(ns0(NAMESPACE_METADATA_TYPE_ID)))
+        .filter(|node| set.type_definition(node) == Some(ns0(NAMESPACE_METADATA_TYPE_ID)))
         .map(|node| node.node_id())
         .find(|id| {
             find_property(set, id, &QualifiedName::new(0, NAMESPACE_URI))
@@ -87,11 +89,7 @@ pub(super) fn add_namespace_metadata(set: &mut NodeSet) -> Result<NodeId, EditEr
                 None,
             );
             let inserted = set.nodes.last_mut().expect("the node was just inserted");
-            for reference in &mut inserted.base_mut().references {
-                if reference.is_forward && reference.reference_type == "HasTypeDefinition" {
-                    reference.target = ns0(NAMESPACE_METADATA_TYPE_ID);
-                }
-            }
+            set_type_definition(inserted, ns0(NAMESPACE_METADATA_TYPE_ID));
             node_id
         }
     };

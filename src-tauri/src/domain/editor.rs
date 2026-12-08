@@ -1240,6 +1240,18 @@ pub(super) fn insert_node(
     node_id
 }
 
+/// `insert_node` が付けた既定の TypeDefinition を `target` に差し替える
+pub(super) fn set_type_definition(node: &mut UANode, target: NodeId) {
+    if let Some(reference) = node
+        .base_mut()
+        .references
+        .iter_mut()
+        .find(|r| r.is_forward && r.reference_type == HAS_TYPE_DEFINITION)
+    {
+        reference.target = target;
+    }
+}
+
 /// ノードクラスごとの仕様既定値でノードを生成する
 fn new_node(class: NodeClass, base: NodeBase, parent_node_id: Option<NodeId>) -> UANode {
     match class {
@@ -1441,6 +1453,32 @@ mod tests {
             ]
         );
         assert!(editor.can_undo());
+    }
+
+    #[test]
+    fn changes_the_type_definition_an_inserted_node_was_given() {
+        let mut set = NodeSet::default();
+        let parent = ParentLink {
+            node_id: NodeId::numeric(0, 85),
+            reference_type: "Organizes".into(),
+        };
+        let id = NodeId::numeric(1, 1);
+        insert_node(
+            &mut set,
+            NodeClass::Object,
+            QualifiedName::new(1, "Motor"),
+            id.clone(),
+            Some(parent),
+            None,
+        );
+        set_type_definition(&mut set.nodes[0], NodeId::numeric(0, 61));
+        assert_eq!(
+            set.nodes[0].base().references,
+            [
+                reference("Organizes", false, NodeId::numeric(0, 85)),
+                reference("HasTypeDefinition", true, NodeId::numeric(0, 61)),
+            ]
+        );
     }
 
     #[test]

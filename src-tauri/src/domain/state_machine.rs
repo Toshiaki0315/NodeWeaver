@@ -6,8 +6,10 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use super::editor::{insert_node, next_numeric_node_id, EditError, ParentLink};
-use super::instantiate::{children, type_definition, Types};
+use super::editor::{
+    insert_node, next_numeric_node_id, set_type_definition, EditError, ParentLink,
+};
+use super::instantiate::{children, Types};
 use super::lookup::existing_node;
 use super::members::type_chain;
 use super::property::{find_property, is_reference_type};
@@ -109,7 +111,7 @@ fn is_state_machine_type(set: &NodeSet, library: &ReferenceLibrary, type_id: &No
 fn read(set: &NodeSet, owner: &NodeId) -> StateMachineView {
     let mut view = StateMachineView::default();
     for (_, child) in children(set, owner) {
-        let Some(kind) = type_definition(set, child) else {
+        let Some(kind) = set.type_definition(child) else {
             continue;
         };
         let node_id = child.node_id().clone();
@@ -199,11 +201,7 @@ fn insert_element(
         Some(owner.clone()),
     );
     let element = set.nodes.last_mut().expect("the node was just inserted");
-    for reference in &mut element.base_mut().references {
-        if reference.is_forward && reference.reference_type == "HasTypeDefinition" {
-            reference.target = ns0(type_id);
-        }
-    }
+    set_type_definition(element, ns0(type_id));
     let property_id = next_numeric_node_id(set, owner.namespace_index);
     let parent = link(set, 46, &node_id);
     insert_node(

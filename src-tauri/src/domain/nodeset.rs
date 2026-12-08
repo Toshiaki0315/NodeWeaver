@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::property::is_reference_type;
+use super::standard_ids::HAS_TYPE_DEFINITION_ID;
 use super::{DomainError, NodeId, RolePermission, UANode, XmlExtras, OPC_UA_NAMESPACE_URI};
 
 /// `<Aliases>` 内の `<Alias Alias="...">NodeId</Alias>`
@@ -88,6 +90,17 @@ impl NodeSet {
             .map_or_else(|| node_id.to_string(), |alias| alias.alias.clone())
     }
 
+    /// `node` の TypeDefinition（順方向の HasTypeDefinition の参照先。Alias・NodeId 表記を問わない）
+    pub fn type_definition(&self, node: &UANode) -> Option<NodeId> {
+        node.base()
+            .references
+            .iter()
+            .find(|r| {
+                r.is_forward && is_reference_type(self, &r.reference_type, HAS_TYPE_DEFINITION_ID)
+            })
+            .map(|r| r.target.clone())
+    }
+
     /// NamespaceUris に書かれた、名前空間番号 `index`（1 から）の URI
     pub fn namespace_uri(&self, index: u16) -> Option<&str> {
         let position = usize::from(index.checked_sub(1)?);
@@ -117,7 +130,7 @@ impl NodeSet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{NodeBase, QualifiedName, UAObject};
+    use crate::domain::{NodeBase, QualifiedName, Reference, UAObject};
 
     fn nodeset() -> NodeSet {
         NodeSet {
@@ -166,6 +179,31 @@ mod tests {
             "HasComponent"
         );
         assert_eq!(set.alias_or_node_id(&NodeId::numeric(0, 46)), "i=46");
+    }
+
+    #[test]
+    fn finds_the_type_definition_written_in_any_notation() {
+        let set = nodeset();
+        let with = |references: Vec<Reference>| {
+            let mut node = set.nodes[0].clone();
+            node.base_mut().references = references;
+            node
+        };
+        let reference = |reference_type: &str, is_forward: bool, id: u32| Reference {
+            reference_type: reference_type.into(),
+            is_forward,
+            target: NodeId::numeric(0, id),
+        };
+        for notation in ["HasTypeDefinition", "i=40"] {
+            let node = with(vec![
+                reference("HasComponent", false, 85),
+                reference(notation, true, 58),
+            ]);
+            assert_eq!(set.type_definition(&node), Some(NodeId::numeric(0, 58)));
+        }
+        let inverse = with(vec![reference("HasTypeDefinition", false, 58)]);
+        assert_eq!(set.type_definition(&inverse), None);
+        assert_eq!(set.type_definition(&set.nodes[0]), None);
     }
 
     #[test]

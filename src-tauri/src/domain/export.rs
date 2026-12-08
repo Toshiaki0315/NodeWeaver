@@ -9,7 +9,6 @@ use serde::Deserialize;
 use super::analog::analog_view;
 use super::binary_schema::export_binary_schema;
 use super::design_notes::{design_notes, DesignNotes};
-use super::editor::same_reference_type;
 use super::hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
 use super::model_design::to_model_design;
 use super::references::ReferenceLibrary;
@@ -171,11 +170,7 @@ fn row(set: &NodeSet, node: &UANode, parent: Option<&UANode>) -> [String; 14] {
             .find(|r| !r.is_forward && is_hierarchical_reference_type(set, &r.reference_type))
             .map(|r| r.target.to_string())
     });
-    let type_definition = base
-        .references
-        .iter()
-        .find(|r| r.is_forward && same_reference_type(set, &r.reference_type, "HasTypeDefinition"))
-        .map(|r| r.target.to_string());
+    let type_definition = set.type_definition(node).map(|id| id.to_string());
     let (data_type, value_rank, access_level, value) = match node {
         UANode::Variable(v) => (
             v.data_type.clone(),

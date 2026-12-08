@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::editor::{delete_node, next_numeric_node_id, EditError};
 use super::instantiate::supertype;
 use super::lookup::existing_node;
-use super::property::{find_property, is_reference_type};
+use super::property::find_property;
 use super::standard_ids::{
     alias_or_node_id, ns0, HAS_MODELLING_RULE_ID, HAS_PROPERTY_ID, HAS_TYPE_DEFINITION_ID,
     MANDATORY_ID, OPTIONAL_ID, PROPERTY_TYPE_ID,
@@ -75,11 +75,9 @@ fn is_analog_type(set: &NodeSet, type_id: &NodeId) -> bool {
 pub fn analog_view(set: &NodeSet, node: &UANode) -> Option<AnalogView> {
     let owner = node.node_id();
     let is_analog = match node {
-        UANode::Variable(var) => var.base.references.iter().any(|r| {
-            r.is_forward
-                && is_reference_type(set, &r.reference_type, HAS_TYPE_DEFINITION_ID)
-                && is_analog_type(set, &r.target)
-        }),
+        UANode::Variable(_) => set
+            .type_definition(node)
+            .is_some_and(|type_id| is_analog_type(set, &type_id)),
         UANode::VariableType(_) => is_analog_type(set, owner),
         _ => return None,
     } || [ENGINEERING_UNITS, EU_RANGE, INSTRUMENT_RANGE]

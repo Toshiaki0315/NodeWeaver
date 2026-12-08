@@ -7,7 +7,7 @@ use serde::Serialize;
 use thiserror::Error;
 
 use super::analog::{update_analog, AnalogUpdate};
-use super::editor::{insert_node, top_level_parent, ParentLink};
+use super::editor::{insert_node, set_type_definition, top_level_parent, ParentLink};
 use super::method_arguments::data_type_id;
 use super::references::defining_namespace;
 use super::standard_ids::{ns0, OBJECTS_FOLDER_ID, PROPERTY_TYPE_ID};
@@ -122,20 +122,14 @@ pub(super) fn add_csv_nodes(set: &mut NodeSet, csv: &str) -> Result<Vec<NodeId>,
             node.parent_node_id,
         );
         let inserted = set.nodes.last_mut().expect("the node was just inserted");
+        if let Some(type_definition) = node.type_definition {
+            set_type_definition(inserted, type_definition);
+        }
         let base = inserted.base_mut();
         if let Some(text) = node.display_name {
             base.display_name = LocalizedText::new(text);
         }
         base.description = node.description.map(LocalizedText::new);
-        if let Some(type_definition) = node.type_definition {
-            if let Some(r) = base
-                .references
-                .iter_mut()
-                .find(|r| r.is_forward && r.reference_type == "HasTypeDefinition")
-            {
-                r.target = type_definition;
-            }
-        }
         if let Some(data_type) = node.data_type {
             match inserted {
                 UANode::Variable(v) => v.data_type = data_type,
