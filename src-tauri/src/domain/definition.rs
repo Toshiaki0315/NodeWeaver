@@ -8,6 +8,7 @@ use super::editor::{normalize_array_dimensions, EditError, MIN_VALUE_RANK};
 use super::instantiate::supertype;
 use super::method_arguments::data_type_id;
 use super::property::{find_property, is_reference_type};
+use super::standard_ids::{ENUMERATION_ID, HAS_SUBTYPE_ID, STRUCTURE_ID, UNION_ID};
 use super::{
     DataTypeDefinition, DataTypeField, Identifier, LocalizedText, NodeId, NodeSet, QualifiedName,
     UADataType, UANode,
@@ -15,11 +16,7 @@ use super::{
 use crate::xml::enum_values::{enum_strings_xml, enum_values_xml, EnumValue};
 
 /// 定義の種類を決める標準の DataType（ns=0 の数値 NodeId）
-const STRUCTURE_ID: u32 = 22;
-const ENUMERATION_ID: u32 = 29;
 const OPTION_SET_STRUCTURE_ID: u32 = 12755;
-const UNION_ID: u32 = 12756;
-const HAS_SUBTYPE_ID: u32 = 45;
 
 /// 定義を持てる DataType の種類
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

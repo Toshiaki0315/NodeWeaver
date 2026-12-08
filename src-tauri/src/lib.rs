@@ -6,6 +6,8 @@ pub mod network_window;
 pub mod quit_guard;
 pub mod reference_store;
 pub mod sample;
+#[cfg(test)]
+mod test_support;
 pub mod xml;
 
 use tauri::Manager;

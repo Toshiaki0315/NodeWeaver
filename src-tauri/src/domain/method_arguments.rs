@@ -8,6 +8,7 @@ use super::editor::{
     delete_node, next_numeric_node_id, normalize_array_dimensions, ns0, EditError, MIN_VALUE_RANK,
 };
 use super::property::{find_property, is_reference_type};
+use super::standard_ids::{HAS_MODELLING_RULE_ID, MANDATORY_ID, PROPERTY_TYPE_ID};
 use super::{
     defaults, Argument, NodeBase, NodeId, NodeSet, QualifiedName, Reference, UANode, UAVariable,
 };
@@ -18,9 +19,6 @@ use crate::xml::variant::SCALAR_TYPES;
 const HAS_PROPERTY: &str = "HasProperty";
 const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
 const HAS_MODELLING_RULE: &str = "HasModellingRule";
-const HAS_MODELLING_RULE_ID: u32 = 37;
-const PROPERTY_TYPE_ID: u32 = 68;
-const MANDATORY_ID: u32 = 78;
 const ARGUMENT_ID: u32 = 296;
 /// 引数のプロパティは Argument の 1 次元配列
 const ARGUMENTS_VALUE_RANK: i32 = 1;

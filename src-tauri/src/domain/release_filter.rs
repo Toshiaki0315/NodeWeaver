@@ -3,7 +3,8 @@
 use std::collections::HashSet;
 
 use super::instantiate::children;
-use super::subset::{dependencies, retain_nodes, HAS_INTERFACE_ID, HAS_TYPE_DEFINITION_ID};
+use super::standard_ids::{HAS_INTERFACE_ID, HAS_TYPE_DEFINITION_ID};
+use super::subset::{dependencies, retain_nodes};
 use super::{NodeId, NodeSet, ReleaseStatus};
 
 /// ReleaseStatus が `excluded` のノードと、それが無いと成り立たないノード（子孫、子型、

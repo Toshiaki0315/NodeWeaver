@@ -22,6 +22,7 @@ use super::model_info::update_model_info;
 use super::namespace_metadata::add_namespace_metadata;
 use super::references::{ReferenceLibrary, ReferenceView};
 use super::renumber::{change_node_ids, renumber_nodes};
+use super::standard_ids::{HAS_PROPERTY_ID, OBJECTS_FOLDER_ID, PROPERTY_TYPE_ID, STRUCTURE_ID};
 use super::state_machine::{add_state, add_transition};
 use super::subtree::{duplicate_node, duplicate_nodes, move_node, move_nodes, move_nodes_into};
 use super::supertype::change_supertype;
@@ -42,13 +43,9 @@ use crate::xml::variant::{scalar_value_xml, VariantError};
 const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
 const ORGANIZES: &str = "Organizes";
 const HAS_SUBTYPE: &str = "HasSubtype";
-const STRUCTURE_ID: u32 = 22;
 const NON_HIERARCHICAL_REFERENCES_ID: u32 = 32;
-const OBJECTS_FOLDER_ID: u32 = 85;
-const HAS_PROPERTY_ID: u32 = 46;
 const BASE_OBJECT_TYPE_ID: u32 = 58;
 const BASE_DATA_VARIABLE_TYPE_ID: u32 = 63;
-const PROPERTY_TYPE_ID: u32 = 68;
 
 /// 保持する Undo 履歴の最大数（超えた分は古いものから捨てる）
 pub const HISTORY_LIMIT: usize = 100;

@@ -13,11 +13,11 @@ use super::instantiate::{
     type_definition, Declaration, Source, Types,
 };
 use super::references::ReferenceLibrary;
+use super::standard_ids::OPTIONAL_ID;
 use super::type_attributes::{modelling_rule, ModellingRule};
 use super::{LocalizedText, NodeClass, NodeId, NodeSet, QualifiedName, Reference, UANode};
 
 const HAS_MODELLING_RULE: &str = "HasModellingRule";
-const OPTIONAL_ID: u32 = 80;
 /// 親をたどる深さの上限（参照が循環していても止まるように）
 const MAX_DEPTH: usize = 64;
 

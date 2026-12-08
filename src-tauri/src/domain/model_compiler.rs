@@ -10,9 +10,8 @@ use super::editor::EditError;
 use super::hierarchy::is_hierarchical_reference_type;
 use super::property::is_reference_type;
 use super::renumber::change_node_ids;
+use super::standard_ids::HAS_SUBTYPE_ID;
 use super::{Identifier, NodeId, NodeSet};
-
-const HAS_SUBTYPE_ID: u32 = 45;
 
 /// CSV に合わせて NodeId を変えるノード
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
