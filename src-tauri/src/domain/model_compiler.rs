@@ -172,12 +172,7 @@ fn class_name(class: super::NodeClass) -> &'static str {
 
 /// 各ノードの、型の継承以外の階層参照の親（ノードの番号）
 pub(super) fn parents(set: &NodeSet) -> HashMap<usize, usize> {
-    let index_of: HashMap<&NodeId, usize> = set
-        .nodes
-        .iter()
-        .enumerate()
-        .map(|(i, node)| (node.node_id(), i))
-        .collect();
+    let index_of = set.node_positions();
     let mut is_parent_link: HashMap<&str, bool> = HashMap::new();
     let mut parents: HashMap<usize, usize> = HashMap::new();
     // ノード自身が書いた親への逆参照を先に、親が書いた子への参照を後に使う

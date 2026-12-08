@@ -425,12 +425,7 @@ impl<'a> DesignWriter<'a> {
             .and_then(|index| set.namespace_uris.get(index))
             .cloned()
             .unwrap_or_default();
-        let index_of: HashMap<&NodeId, usize> = set
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(index, node)| (node.node_id(), index))
-            .collect();
+        let index_of = set.node_positions();
         let hierarchy = parents(set);
         let skipped: HashSet<usize> = set
             .nodes

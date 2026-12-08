@@ -253,13 +253,12 @@ fn is_older(loaded: &str, wanted: &str) -> bool {
     date(loaded) < date(wanted)
 }
 
-/// NodeId から `set.nodes` での位置への索引（同じ NodeId が複数あれば最初のもの）
+/// NodeId から `set.nodes` での位置への索引（`set` と一緒にしまうので、NodeId は複製して持つ）
 fn node_index(set: &NodeSet) -> HashMap<NodeId, usize> {
-    let mut index = HashMap::with_capacity(set.nodes.len());
-    for (position, node) in set.nodes.iter().enumerate() {
-        index.entry(node.node_id().clone()).or_insert(position);
-    }
-    index
+    set.node_positions()
+        .into_iter()
+        .map(|(node_id, position)| (node_id.clone(), position))
+        .collect()
 }
 
 /// NodeSet が定義する名前空間の URI（最初のモデル、無ければ最初の名前空間、それも無ければ基本モデル）

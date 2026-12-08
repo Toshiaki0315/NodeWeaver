@@ -1,5 +1,7 @@
 //! NodeSet（NodeSet2.xml 1 ファイル分の情報モデル）
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::{DomainError, NodeId, RolePermission, UANode, XmlExtras};
@@ -77,6 +79,15 @@ impl NodeSet {
     pub fn find_node(&self, node_id: &NodeId) -> Option<&UANode> {
         self.nodes.iter().find(|n| n.node_id() == node_id)
     }
+
+    /// NodeId から `nodes` での位置への索引（同じ NodeId が複数あれば、`find_node` と同じく最初のもの）
+    pub fn node_positions(&self) -> HashMap<&NodeId, usize> {
+        let mut positions = HashMap::with_capacity(self.nodes.len());
+        for (position, node) in self.nodes.iter().enumerate() {
+            positions.entry(node.node_id()).or_insert(position);
+        }
+        positions
+    }
 }
 
 #[cfg(test)]
@@ -98,6 +109,18 @@ mod tests {
             })],
             ..NodeSet::default()
         }
+    }
+
+    #[test]
+    fn indexes_node_positions_by_node_id() {
+        let mut set = nodeset();
+        let duplicate = set.nodes[0].clone();
+        set.nodes.push(duplicate);
+        let positions = set.node_positions();
+        // 同じ NodeId が複数あれば、find_node と同じく最初のもの
+        assert_eq!(positions.len(), 1);
+        assert_eq!(positions.get(&NodeId::numeric(1, 1)), Some(&0));
+        assert_eq!(positions.get(&NodeId::numeric(1, 2)), None);
     }
 
     #[test]
