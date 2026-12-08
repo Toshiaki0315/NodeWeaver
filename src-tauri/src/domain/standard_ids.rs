@@ -1,5 +1,12 @@
 //! 複数のモジュールで使う標準ノード（ns=0 の数値 NodeId）の番号
 
+use super::NodeId;
+
+/// 標準ノード（ns=0）の数値 NodeId
+pub(super) fn ns0(id: u32) -> NodeId {
+    NodeId::numeric(0, id)
+}
+
 pub(super) const STRUCTURE_ID: u32 = 22;
 pub(super) const ENUMERATION_ID: u32 = 29;
 pub(super) const HAS_MODELLING_RULE_ID: u32 = 37;

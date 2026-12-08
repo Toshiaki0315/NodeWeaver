@@ -2,6 +2,7 @@
 
 use thiserror::Error;
 
+use super::standard_ids::ns0;
 use super::{Alias, Identifier, ModelTableEntry, NodeId, NodeSet};
 
 /// OPC UA 基本モデル（ns=0）の名前空間 URI
@@ -92,7 +93,7 @@ pub fn new_nodeset(namespace_uri: &str) -> Result<NodeSet, NewNodeSetError> {
             .iter()
             .map(|(alias, id)| Alias {
                 alias: (*alias).into(),
-                node_id: NodeId::numeric(0, *id),
+                node_id: ns0(*id),
             })
             .collect(),
         ..NodeSet::default()

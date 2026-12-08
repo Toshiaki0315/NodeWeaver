@@ -13,7 +13,7 @@ use super::new_nodeset::new_nodeset;
 use super::property::is_reference_type;
 use super::references::ReferenceLibrary;
 use super::standard_ids::{
-    HAS_COMPONENT_ID, HAS_ENCODING_ID, HAS_MODELLING_RULE_ID, HAS_PROPERTY_ID, HAS_SUBTYPE_ID,
+    ns0, HAS_COMPONENT_ID, HAS_ENCODING_ID, HAS_MODELLING_RULE_ID, HAS_PROPERTY_ID, HAS_SUBTYPE_ID,
     HAS_TYPE_DEFINITION_ID, PROPERTY_TYPE_ID, UNION_ID,
 };
 use super::{
@@ -447,8 +447,7 @@ impl<'a> DesignWriter<'a> {
                     _ => false,
                 };
                 generated_property
-                    || type_definition(set, node)
-                        == Some(NodeId::numeric(0, DATA_TYPE_ENCODING_TYPE_ID))
+                    || type_definition(set, node) == Some(ns0(DATA_TYPE_ENCODING_TYPE_ID))
             })
             .map(|(index, _)| index)
             .collect();
@@ -545,9 +544,7 @@ impl<'a> DesignWriter<'a> {
             UANode::DataType(_) => DesignClass::DataType,
             UANode::ReferenceType(_) => DesignClass::ReferenceType,
             UANode::Object(_) => DesignClass::Object,
-            UANode::Variable(_)
-                if type_definition == Some(NodeId::numeric(0, PROPERTY_TYPE_ID)) =>
-            {
+            UANode::Variable(_) if type_definition == Some(ns0(PROPERTY_TYPE_ID)) => {
                 DesignClass::Property
             }
             UANode::Variable(_) => DesignClass::Variable,
@@ -576,15 +573,11 @@ impl<'a> DesignWriter<'a> {
             .find(|r| {
                 r.is_forward && is_reference_type(set, &r.reference_type, HAS_MODELLING_RULE_ID)
             })
-            .and_then(|r| {
-                MODELLING_RULES
-                    .iter()
-                    .find(|(_, id)| NodeId::numeric(0, *id) == r.target)
-            })
+            .and_then(|r| MODELLING_RULES.iter().find(|(_, id)| ns0(*id) == r.target))
             .map(|(name, _)| (*name).to_string());
         let parent_link = parent.and_then(|parent| self.parent_link(index, parent));
         if let Some(link) = &parent_link {
-            if *link != NodeId::numeric(0, class.default_reference_type()) {
+            if *link != ns0(class.default_reference_type()) {
                 design.reference_type = Some(self.name_of(link));
             }
         }
@@ -869,7 +862,7 @@ impl DesignReader {
             STANDARD_NAMES
                 .iter()
                 .find(|(n, _)| *n == name.name)
-                .map(|(_, id)| NodeId::numeric(0, *id))
+                .map(|(_, id)| ns0(*id))
                 .or_else(|| {
                     NodeId::parse(&name.name)
                         .ok()
@@ -898,7 +891,7 @@ impl DesignReader {
     /// 名前を NodeId にする。解決できなければ `fallback`（ns=0 の数値 NodeId）
     fn resolve_or(&mut self, name: Option<&DesignName>, fallback: u32) -> NodeId {
         name.and_then(|name| self.resolve(name))
-            .unwrap_or_else(|| NodeId::numeric(0, fallback))
+            .unwrap_or_else(|| ns0(fallback))
     }
 
     fn node(&mut self, set: &NodeSet, item: &DesignItem<'_>, items: &[DesignItem<'_>]) -> UANode {
@@ -935,11 +928,8 @@ impl DesignReader {
                 _ => 31,
             };
             let base_type = self.resolve_or(design.base_type.as_ref(), default_base);
-            base.references.push(reference(
-                &NodeId::numeric(0, HAS_SUBTYPE_ID),
-                base_type,
-                false,
-            ));
+            base.references
+                .push(reference(&ns0(HAS_SUBTYPE_ID), base_type, false));
         }
         let default_type_definition = match design.class {
             DesignClass::Object => Some(58),
@@ -949,23 +939,22 @@ impl DesignReader {
         };
         if let Some(default) = default_type_definition {
             let type_definition = if design.class == DesignClass::Property {
-                NodeId::numeric(0, default)
+                ns0(default)
             } else {
                 self.resolve_or(design.type_definition.as_ref(), default)
             };
             base.references.push(reference(
-                &NodeId::numeric(0, HAS_TYPE_DEFINITION_ID),
+                &ns0(HAS_TYPE_DEFINITION_ID),
                 type_definition,
                 true,
             ));
         }
         if let Some(rule) = &design.modelling_rule {
             match MODELLING_RULES.iter().find(|(name, _)| name == rule) {
-                Some((_, id)) => base.references.push(reference(
-                    &NodeId::numeric(0, HAS_MODELLING_RULE_ID),
-                    NodeId::numeric(0, *id),
-                    true,
-                )),
+                Some((_, id)) => {
+                    base.references
+                        .push(reference(&ns0(HAS_MODELLING_RULE_ID), ns0(*id), true))
+                }
                 None => {
                     let text = format!("ModellingRule {rule}");
                     if !self.unresolved.contains(&text) {
@@ -1054,7 +1043,7 @@ impl DesignReader {
                 .iter()
                 .map(|field| self.field(set, field))
                 .collect();
-            let is_union = supertype(set, &node_id) == Some(NodeId::numeric(0, UNION_ID));
+            let is_union = supertype(set, &node_id) == Some(ns0(UNION_ID));
             if let Some(UANode::DataType(data_type)) =
                 set.nodes.iter_mut().find(|n| *n.node_id() == node_id)
             {
@@ -1141,20 +1130,20 @@ fn add_property(set: &mut NodeSet, parent: &NodeId, name: &str, data_type: u32) 
     let mut base = NodeBase::new(node_id.clone(), QualifiedName::new(0, name));
     base.references = vec![
         Reference {
-            reference_type: type_text(set, &NodeId::numeric(0, HAS_PROPERTY_ID)),
+            reference_type: type_text(set, &ns0(HAS_PROPERTY_ID)),
             is_forward: false,
             target: parent.clone(),
         },
         Reference {
-            reference_type: type_text(set, &NodeId::numeric(0, HAS_TYPE_DEFINITION_ID)),
+            reference_type: type_text(set, &ns0(HAS_TYPE_DEFINITION_ID)),
             is_forward: true,
-            target: NodeId::numeric(0, PROPERTY_TYPE_ID),
+            target: ns0(PROPERTY_TYPE_ID),
         },
     ];
     set.nodes.push(UANode::Variable(UAVariable {
         base,
         parent_node_id: Some(parent.clone()),
-        data_type: type_text(set, &NodeId::numeric(0, data_type)),
+        data_type: type_text(set, &ns0(data_type)),
         value_rank: 1,
         array_dimensions: None,
         access_level: 1,

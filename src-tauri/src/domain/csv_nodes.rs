@@ -7,10 +7,10 @@ use serde::Serialize;
 use thiserror::Error;
 
 use super::analog::{update_analog, AnalogUpdate};
-use super::editor::{insert_node, ns0, top_level_parent, ParentLink};
+use super::editor::{insert_node, top_level_parent, ParentLink};
 use super::method_arguments::data_type_id;
 use super::references::defining_namespace;
-use super::standard_ids::{OBJECTS_FOLDER_ID, PROPERTY_TYPE_ID};
+use super::standard_ids::{ns0, OBJECTS_FOLDER_ID, PROPERTY_TYPE_ID};
 use super::subtree::NodeIdAllocator;
 use super::type_attributes::{modelling_rule, set_modelling_rule, ModellingRule};
 use super::units::{unece_units, EuInformation, Range};

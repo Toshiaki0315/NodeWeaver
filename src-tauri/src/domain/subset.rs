@@ -7,7 +7,7 @@ use super::hierarchy::is_hierarchical_reference_type;
 use super::instantiate::{children, supertype};
 use super::property::is_reference_type;
 use super::standard_ids::{
-    HAS_ENCODING_ID, HAS_INTERFACE_ID, HAS_TYPE_DEFINITION_ID, OBJECTS_FOLDER_ID,
+    ns0, HAS_ENCODING_ID, HAS_INTERFACE_ID, HAS_TYPE_DEFINITION_ID, OBJECTS_FOLDER_ID,
 };
 use super::{NodeId, NodeSet, Reference, UANode};
 
@@ -164,7 +164,7 @@ pub(super) fn attach_orphans(original: &NodeSet, subset: &mut NodeSet) {
             Reference {
                 reference_type: organizes.clone(),
                 is_forward: false,
-                target: NodeId::numeric(0, OBJECTS_FOLDER_ID),
+                target: ns0(OBJECTS_FOLDER_ID),
             },
         );
     }

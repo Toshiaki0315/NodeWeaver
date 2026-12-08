@@ -2,10 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::editor::{ns0, EditError};
+use super::editor::EditError;
 use super::lookup::{existing_node_mut, node_position};
 use super::property::is_reference_type;
-use super::standard_ids::{HAS_MODELLING_RULE_ID, MANDATORY_ID, OPTIONAL_ID};
+use super::standard_ids::{ns0, HAS_MODELLING_RULE_ID, MANDATORY_ID, OPTIONAL_ID};
 use super::{Identifier, LocalizedText, NodeId, NodeSet, Reference, TreeItem, UANode};
 
 const OPTIONAL_PLACEHOLDER_ID: u32 = 11508;

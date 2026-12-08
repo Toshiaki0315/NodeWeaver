@@ -7,12 +7,13 @@ use std::collections::HashSet;
 use serde::Serialize;
 
 use super::analog::alias_or_node_id;
-use super::editor::{insert_node, next_numeric_node_id, ns0, EditError, ParentLink};
+use super::editor::{insert_node, next_numeric_node_id, EditError, ParentLink};
 use super::instantiate::{children, type_definition, Types};
 use super::lookup::existing_node;
 use super::members::type_chain;
 use super::property::{find_property, is_reference_type};
 use super::references::ReferenceLibrary;
+use super::standard_ids::ns0;
 use super::{NodeClass, NodeId, NodeSet, QualifiedName, Reference, UANode};
 use crate::xml::variant::{scalar_value_text, scalar_value_xml};
 

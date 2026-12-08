@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::editor::{parent_node_id_mut, EditError, ParentLink};
 use super::references::defining_namespace;
+use super::standard_ids::ns0;
 use super::subtree::{is_child_reference, topmost, Hierarchy, NodeIdAllocator};
 use super::{Alias, NodeId, NodeSet, QualifiedName, Reference, UANode};
 use crate::xml::value_ids::{map_value_ids, IdMapper};
@@ -101,7 +102,7 @@ fn attach(node: &mut UANode, parent: Option<&ParentLink>, parent_in_target: bool
         ),
         None if is_instance => (
             Some(ParentLink {
-                node_id: NodeId::numeric(0, OBJECTS_FOLDER),
+                node_id: ns0(OBJECTS_FOLDER),
                 reference_type: ORGANIZES.into(),
             }),
             None,

@@ -9,6 +9,7 @@ use serde_json::{json, Map, Value};
 use super::csv_nodes::own_namespace;
 use super::definition::{definition_kind, DefinitionKind};
 use super::instantiate::supertype;
+use super::standard_ids::ns0;
 use super::{DataTypeField, Identifier, NodeId, NodeSet, UADataType, UANode};
 use crate::xml::variant::TYPES_NAMESPACE;
 
@@ -281,7 +282,7 @@ fn field_type<'a>(set: &NodeSet, types: &[Exported<'a>], data_type: &str) -> Fie
         BUILT_IN_TYPES
             .iter()
             .find(|(_, name)| *name == data_type.trim())
-            .map(|(id, _)| NodeId::numeric(0, *id))
+            .map(|(id, _)| ns0(*id))
     });
     match resolved {
         Some(id) => type_of(set, types, id),
