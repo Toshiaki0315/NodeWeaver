@@ -7,10 +7,8 @@ use serde::Serialize;
 
 use super::csv_nodes::own_namespace;
 use super::editor::EditError;
-use super::hierarchy::is_hierarchical_reference_type;
-use super::property::is_reference_type;
+use super::hierarchy::is_child_reference;
 use super::renumber::change_node_ids;
-use super::standard_ids::HAS_SUBTYPE_ID;
 use super::{Identifier, NodeId, NodeSet};
 
 /// CSV に合わせて NodeId を変えるノード
@@ -189,10 +187,7 @@ pub(super) fn parents(set: &NodeSet) -> HashMap<usize, usize> {
                 };
                 let link = *is_parent_link
                     .entry(r.reference_type.as_str())
-                    .or_insert_with(|| {
-                        is_hierarchical_reference_type(set, &r.reference_type)
-                            && !is_reference_type(set, &r.reference_type, HAS_SUBTYPE_ID)
-                    });
+                    .or_insert_with(|| is_child_reference(set, &r.reference_type));
                 if !link {
                     continue;
                 }
