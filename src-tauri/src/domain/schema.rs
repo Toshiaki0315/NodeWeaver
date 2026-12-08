@@ -268,12 +268,7 @@ fn exported_types(set: &NodeSet) -> Vec<Exported<'_>> {
 }
 
 fn namespace_uri(set: &NodeSet) -> &str {
-    let namespace = usize::from(own_namespace(set));
-    namespace
-        .checked_sub(1)
-        .and_then(|index| set.namespace_uris.get(index))
-        .map(String::as_str)
-        .unwrap_or_default()
+    set.namespace_uri(own_namespace(set)).unwrap_or_default()
 }
 
 /// フィールドの DataType（Alias 名・NodeId・組み込み型の名前）が表す型

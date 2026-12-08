@@ -167,11 +167,9 @@ impl<'a> Importer<'a> {
         }
     }
 
-    fn uri(&self, index: u16) -> Option<&'a String> {
+    fn uri(&self, index: u16) -> Option<&'a str> {
         let source: &'a NodeSet = self.source;
-        index
-            .checked_sub(1)
-            .and_then(|i| source.namespace_uris.get(usize::from(i)))
+        source.namespace_uri(index)
     }
 
     fn node_id(&mut self, id: &NodeId) -> NodeId {

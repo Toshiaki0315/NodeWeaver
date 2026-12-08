@@ -57,7 +57,7 @@ pub fn export_binary_schema(set: &NodeSet, library: &ReferenceLibrary) -> String
     let mut namespaces = String::new();
     let mut imports = format!("  <opc:Import Namespace=\"{OPC_UA_NAMESPACE_URI}\"/>\n");
     for index in &writer.imported {
-        let other = escape(&namespace_uri(set, *index));
+        let other = escape(&set.namespace_uri_text(*index));
         namespaces.push_str(&format!(" xmlns:ns{index}=\"{other}\""));
         imports.push_str(&format!("  <opc:Import Namespace=\"{other}\"/>\n"));
     }
@@ -70,13 +70,6 @@ pub fn export_binary_schema(set: &NodeSet, library: &ReferenceLibrary) -> String
          {imports}{}</opc:TypeDictionary>\n",
         writer.body
     )
-}
-
-fn namespace_uri(set: &NodeSet, index: u16) -> String {
-    set.namespace_uris
-        .get(usize::from(index).wrapping_sub(1))
-        .cloned()
-        .unwrap_or_else(|| format!("ns={index}"))
 }
 
 /// 組み込み型と、値の形が決まっている抽象型の型名
