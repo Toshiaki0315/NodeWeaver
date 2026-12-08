@@ -80,6 +80,14 @@ impl NodeSet {
         self.nodes.iter().find(|n| n.node_id() == node_id)
     }
 
+    /// `node_id` の書き方。Alias があればその名前、無ければ NodeId の表記
+    pub fn alias_or_node_id(&self, node_id: &NodeId) -> String {
+        self.aliases
+            .iter()
+            .find(|alias| alias.node_id == *node_id)
+            .map_or_else(|| node_id.to_string(), |alias| alias.alias.clone())
+    }
+
     /// NamespaceUris に書かれた、名前空間番号 `index`（1 から）の URI
     pub fn namespace_uri(&self, index: u16) -> Option<&str> {
         let position = usize::from(index.checked_sub(1)?);
@@ -148,6 +156,16 @@ mod tests {
         assert_eq!(set.namespace_uri_text(0), "http://opcfoundation.org/UA/");
         assert_eq!(set.namespace_uri_text(1), "urn:test");
         assert_eq!(set.namespace_uri_text(2), "ns=2");
+    }
+
+    #[test]
+    fn writes_node_ids_by_their_alias_when_there_is_one() {
+        let set = nodeset();
+        assert_eq!(
+            set.alias_or_node_id(&NodeId::numeric(0, 47)),
+            "HasComponent"
+        );
+        assert_eq!(set.alias_or_node_id(&NodeId::numeric(0, 46)), "i=46");
     }
 
     #[test]

@@ -9,8 +9,8 @@ use super::instantiate::supertype;
 use super::lookup::existing_node;
 use super::property::{find_property, is_reference_type};
 use super::standard_ids::{
-    ns0, HAS_MODELLING_RULE_ID, HAS_PROPERTY_ID, HAS_TYPE_DEFINITION_ID, MANDATORY_ID, OPTIONAL_ID,
-    PROPERTY_TYPE_ID,
+    alias_or_node_id, ns0, HAS_MODELLING_RULE_ID, HAS_PROPERTY_ID, HAS_TYPE_DEFINITION_ID,
+    MANDATORY_ID, OPTIONAL_ID, PROPERTY_TYPE_ID,
 };
 use super::type_attributes::modelling_rule;
 use super::units::{EuInformation, Range};
@@ -91,16 +91,6 @@ pub fn analog_view(set: &NodeSet, node: &UANode) -> Option<AnalogView> {
         eu_range: property_value(set, owner, EU_RANGE).and_then(range_from_value),
         instrument_range: property_value(set, owner, INSTRUMENT_RANGE).and_then(range_from_value),
     })
-}
-
-/// NodeSet に `id` の Alias があればその名前、無ければ NodeId の表記
-pub(super) fn alias_or_node_id(set: &NodeSet, id: u32) -> String {
-    let node_id = ns0(id);
-    set.aliases
-        .iter()
-        .find(|alias| alias.node_id == node_id)
-        .map(|alias| alias.alias.clone())
-        .unwrap_or_else(|| node_id.to_string())
 }
 
 /// プロパティの定義（BrowseName, DataType, インスタンス宣言での ModellingRule）

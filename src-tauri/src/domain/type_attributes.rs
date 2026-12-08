@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use super::editor::EditError;
 use super::lookup::{existing_node_mut, node_position};
 use super::property::is_reference_type;
-use super::standard_ids::{ns0, HAS_MODELLING_RULE_ID, MANDATORY_ID, OPTIONAL_ID};
+use super::standard_ids::{
+    alias_or_node_id, ns0, HAS_MODELLING_RULE_ID, MANDATORY_ID, OPTIONAL_ID,
+};
 use super::{Identifier, LocalizedText, NodeId, NodeSet, Reference, TreeItem, UANode};
 
 const OPTIONAL_PLACEHOLDER_ID: u32 = 11508;
@@ -114,13 +116,7 @@ fn modelling_rule_notation(set: &NodeSet, node: &UANode) -> String {
         .iter()
         .find(|r| is_modelling_rule_reference(set, r))
         .map(|r| r.reference_type.clone())
-        .or_else(|| {
-            set.aliases
-                .iter()
-                .find(|alias| alias.node_id == ns0(HAS_MODELLING_RULE_ID))
-                .map(|alias| alias.alias.clone())
-        })
-        .unwrap_or_else(|| ns0(HAS_MODELLING_RULE_ID).to_string())
+        .unwrap_or_else(|| alias_or_node_id(set, HAS_MODELLING_RULE_ID))
 }
 
 /// Object・Variable・Method の ModellingRule を置き換える。`None` なら取り除く

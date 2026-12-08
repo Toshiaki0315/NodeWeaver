@@ -8,7 +8,9 @@ use super::editor::{
     delete_node, next_numeric_node_id, normalize_array_dimensions, EditError, MIN_VALUE_RANK,
 };
 use super::property::{find_property, is_reference_type};
-use super::standard_ids::{ns0, HAS_MODELLING_RULE_ID, MANDATORY_ID, PROPERTY_TYPE_ID};
+use super::standard_ids::{
+    alias_or_node_id, ns0, HAS_MODELLING_RULE_ID, MANDATORY_ID, PROPERTY_TYPE_ID,
+};
 use super::{
     defaults, Argument, NodeBase, NodeId, NodeSet, QualifiedName, Reference, UANode, UAVariable,
 };
@@ -177,13 +179,7 @@ fn new_property(
         });
     }
     // NodeSet に Argument の Alias があればそれを使う
-    let argument_type = ns0(ARGUMENT_ID);
-    let data_type = set
-        .aliases
-        .iter()
-        .find(|alias| alias.node_id == argument_type)
-        .map(|alias| alias.alias.clone())
-        .unwrap_or_else(|| argument_type.to_string());
+    let data_type = alias_or_node_id(set, ARGUMENT_ID);
     UAVariable {
         base,
         parent_node_id: Some(method.clone()),

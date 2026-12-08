@@ -2,12 +2,12 @@
 
 use std::collections::HashSet;
 
-use super::analog::alias_or_node_id;
 use super::hierarchy::is_hierarchical_reference_type;
 use super::instantiate::{children, supertype};
 use super::property::is_reference_type;
 use super::standard_ids::{
-    ns0, HAS_ENCODING_ID, HAS_INTERFACE_ID, HAS_TYPE_DEFINITION_ID, OBJECTS_FOLDER_ID,
+    alias_or_node_id, ns0, HAS_ENCODING_ID, HAS_INTERFACE_ID, HAS_TYPE_DEFINITION_ID,
+    OBJECTS_FOLDER_ID,
 };
 use super::{NodeId, NodeSet, Reference, UANode};
 

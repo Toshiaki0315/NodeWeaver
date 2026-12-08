@@ -13,8 +13,8 @@ use super::new_nodeset::new_nodeset;
 use super::property::is_reference_type;
 use super::references::ReferenceLibrary;
 use super::standard_ids::{
-    ns0, HAS_COMPONENT_ID, HAS_ENCODING_ID, HAS_MODELLING_RULE_ID, HAS_PROPERTY_ID, HAS_SUBTYPE_ID,
-    HAS_TYPE_DEFINITION_ID, PROPERTY_TYPE_ID, UNION_ID,
+    alias_or_node_id, ns0, HAS_COMPONENT_ID, HAS_ENCODING_ID, HAS_MODELLING_RULE_ID,
+    HAS_PROPERTY_ID, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION_ID, PROPERTY_TYPE_ID, UNION_ID,
 };
 use super::{
     Argument, DataTypeDefinition, DataTypeField, Identifier, LocalizedText, NodeBase, NodeId,
@@ -899,7 +899,7 @@ impl DesignReader {
         base.description = design.description.clone().map(LocalizedText::new);
         let parent = item.parent.map(|p| self.ids[&items[p].symbolic_id].clone());
         let reference = |reference_type: &NodeId, target: NodeId, is_forward: bool| Reference {
-            reference_type: type_text(set, reference_type),
+            reference_type: set.alias_or_node_id(reference_type),
             is_forward,
             target,
         };
@@ -964,7 +964,7 @@ impl DesignReader {
         }
         let data_type = |reader: &mut Self| {
             let id = reader.resolve_or(design.data_type.as_ref(), 24);
-            type_text(set, &id)
+            set.alias_or_node_id(&id)
         };
         let value_rank = value_rank_of(
             design.value_rank.as_deref(),
@@ -1089,7 +1089,7 @@ impl DesignReader {
         let mut converted = DataTypeField::new(field.name.clone());
         if let Some(data_type) = &field.data_type {
             if let Some(id) = self.resolve(data_type) {
-                converted.data_type = type_text(set, &id);
+                converted.data_type = set.alias_or_node_id(&id);
             }
         }
         converted.value_rank = value_rank_of(field.value_rank.as_deref(), None);
@@ -1121,12 +1121,12 @@ fn add_property(set: &mut NodeSet, parent: &NodeId, name: &str, data_type: u32) 
     let mut base = NodeBase::new(node_id.clone(), QualifiedName::new(0, name));
     base.references = vec![
         Reference {
-            reference_type: type_text(set, &ns0(HAS_PROPERTY_ID)),
+            reference_type: alias_or_node_id(set, HAS_PROPERTY_ID),
             is_forward: false,
             target: parent.clone(),
         },
         Reference {
-            reference_type: type_text(set, &ns0(HAS_TYPE_DEFINITION_ID)),
+            reference_type: alias_or_node_id(set, HAS_TYPE_DEFINITION_ID),
             is_forward: true,
             target: ns0(PROPERTY_TYPE_ID),
         },
@@ -1134,7 +1134,7 @@ fn add_property(set: &mut NodeSet, parent: &NodeId, name: &str, data_type: u32) 
     set.nodes.push(UANode::Variable(UAVariable {
         base,
         parent_node_id: Some(parent.clone()),
-        data_type: type_text(set, &ns0(data_type)),
+        data_type: alias_or_node_id(set, data_type),
         value_rank: 1,
         array_dimensions: None,
         access_level: 1,
@@ -1143,14 +1143,6 @@ fn add_property(set: &mut NodeSet, parent: &NodeId, name: &str, data_type: u32) 
         minimum_sampling_interval: None,
         value: None,
     }));
-}
-
-/// 参照型・DataType の書き方（標準の Alias があればその名前）
-fn type_text(set: &NodeSet, id: &NodeId) -> String {
-    set.aliases
-        .iter()
-        .find(|alias| alias.node_id == *id)
-        .map_or_else(|| id.to_string(), |alias| alias.alias.clone())
 }
 
 #[cfg(test)]
