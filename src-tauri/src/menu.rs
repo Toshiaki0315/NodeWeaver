@@ -313,6 +313,8 @@ pub const MODEL_ITEMS: &[Option<ActionItem>] = &[
     item("cloudLibrary", None),
     item("validationOptions", None),
     None,
+    item("networkView", None),
+    None,
     item("exportNodeIds", None),
     item("assignNodeIds", None),
 ];
@@ -346,6 +348,7 @@ pub const ACTIONS: &[&str] = &[
     "referenceNodeSets",
     "cloudLibrary",
     "validationOptions",
+    "networkView",
     "exportNodeIds",
     "assignNodeIds",
     "help",
@@ -381,6 +384,7 @@ pub fn action_label(language: Language, app_name: &str, action: &str) -> String 
         "referenceNodeSets" => ("参照 NodeSet…", "Reference NodeSets…"),
         "cloudLibrary" => ("UA Cloud Library で探す…", "Search UA Cloud Library…"),
         "validationOptions" => ("検証の設定…", "Validation settings…"),
+        "networkView" => ("ネットワーク図を開く", "Open Network View"),
         "exportNodeIds" => ("NodeId 一覧 CSV を書き出す…", "Export NodeId CSV…"),
         "assignNodeIds" => ("NodeId 一覧 CSV に合わせる…", "Assign NodeIds from CSV…"),
         "help" => {
@@ -625,6 +629,8 @@ mod tests {
                 "referenceNodeSets",
                 "cloudLibrary",
                 "validationOptions",
+                "-",
+                "networkView",
                 "-",
                 "exportNodeIds",
                 "assignNodeIds"

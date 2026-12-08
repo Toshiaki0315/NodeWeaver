@@ -26,6 +26,7 @@ pub mod model_compiler;
 pub mod model_design;
 pub mod model_info;
 pub mod namespace_metadata;
+pub mod network;
 pub mod new_nodeset;
 pub mod node;
 pub mod node_id;
@@ -69,6 +70,7 @@ pub use method_arguments::{method_arguments, ArgumentDirection, MethodArguments}
 pub use model_compiler::{
     export_node_id_csv, plan_node_id_assignment, AssignedNodeId, NodeIdAssignment, NodeIdConflict,
 };
+pub use network::{network_graph, NetworkEdge, NetworkGraph, NetworkNode};
 pub use new_nodeset::{new_nodeset, NewNodeSetError, OPC_UA_NAMESPACE_URI};
 pub use node::{
     LocalizedText, NodeBase, NodeClass, QualifiedName, Reference, ReleaseStatus, RolePermission,

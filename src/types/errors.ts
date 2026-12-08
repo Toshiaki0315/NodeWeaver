@@ -75,7 +75,7 @@ export type CommandError = { message: string } & (
   | { code: 'numberInUse'; number: string }
   | { code: 'childNameInUse'; browseName: string }
   | { code: 'lowAboveHigh'; name: string; low: string; high: string }
-  | { code: 'menuFailed' | 'malformedXml'; detail: string }
+  | { code: 'menuFailed' | 'windowFailed' | 'malformedXml'; detail: string }
   | { code: 'cloudConnection' | 'cloudInvalidResponse' | 'cloudKeyStore'; detail: string }
   | { code: 'cloudNotFound' | 'cloudNoNodeSetXml'; identifier: string }
   | { code: 'cloudStatus'; status: string }

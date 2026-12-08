@@ -25,6 +25,7 @@ import type {
   ImportedModelDesign,
   ValidationOptions,
 } from '../types/nodeset';
+import type { NetworkGraph } from '../types/network';
 
 /** Frontend が処理するメニュー項目の操作（Rust 側 `menu::ACTIONS`） */
 export const MENU_ACTIONS = [
@@ -48,6 +49,7 @@ export const MENU_ACTIONS = [
   'referenceNodeSets',
   'cloudLibrary',
   'validationOptions',
+  'networkView',
   'exportNodeIds',
   'assignNodeIds',
   'help',
@@ -283,6 +285,37 @@ export async function onCloseRequested(handler: () => Promise<boolean>): Promise
   return getCurrentWindow().onCloseRequested(async (event) => {
     if (!(await handler())) {
       event.preventDefault();
+    }
+  });
+}
+
+/** ネットワーク図のウインドウのラベル（Rust 側 `network_window::NETWORK_LABEL`） */
+const NETWORK_WINDOW_LABEL = 'network';
+
+/** このウインドウがネットワーク図のウインドウか（Tauri の外では false） */
+export function isNetworkWindow(): boolean {
+  try {
+    return getCurrentWindow().label === NETWORK_WINDOW_LABEL;
+  } catch {
+    return false;
+  }
+}
+
+/** ネットワーク図のウインドウを開く（すでに開いていれば前面に出す） */
+export async function openNetworkWindow(title: string): Promise<void> {
+  return invoke<void>('open_network_window', { title });
+}
+
+/** 開いている NodeSet と参照用 NodeSet をまとめた、ネットワーク図のデータ */
+export async function getNetworkGraph(): Promise<NetworkGraph> {
+  return invoke<NetworkGraph>('get_network_graph');
+}
+
+/** このウインドウが前面に来たときに handler を呼ぶ。戻り値は監視を解除する関数 */
+export async function onWindowFocus(handler: () => void): Promise<() => void> {
+  return getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+    if (focused) {
+      handler();
     }
   });
 }

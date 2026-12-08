@@ -157,6 +157,11 @@ impl ReferenceLibrary {
         missing
     }
 
+    /// 読み込んだ NodeSet（読み込んだ順）
+    pub(super) fn nodesets(&self) -> &[ReferenceNodeSet] {
+        &self.nodesets
+    }
+
     /// `model_uri` を定義する、読み込んだ NodeSet のモデル
     fn loaded_model(&self, model_uri: &str) -> Option<&ModelTableEntry> {
         self.nodesets

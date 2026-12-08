@@ -6,6 +6,8 @@ const askMock = vi.fn();
 const saveDialogMock = vi.fn();
 const onCloseRequestedMock = vi.fn();
 const listenMock = vi.fn();
+const onFocusChangedMock = vi.fn();
+const windowLabelMock = vi.fn(() => 'main');
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
@@ -17,7 +19,9 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
+    label: windowLabelMock(),
     onCloseRequested: (...args: unknown[]) => onCloseRequestedMock(...args),
+    onFocusChanged: (...args: unknown[]) => onFocusChangedMock(...args),
   }),
 }));
 
@@ -59,6 +63,10 @@ import {
   pickModelDesignFile,
   loadReferenceNodeSet,
   onCloseRequested,
+  getNetworkGraph,
+  isNetworkWindow,
+  onWindowFocus,
+  openNetworkWindow,
   openImportSource,
   openNodeSet,
   previewCsvNodes,
@@ -296,6 +304,41 @@ describe('tauriClient', () => {
     expect(invokeMock).toHaveBeenLastCalledWith('open_sample_nodeset');
   });
 
+  it('reads the network graph and opens the network window', async () => {
+    const graph = { nodes: [], edges: [], roots: [], namespaces: [], unresolved: 0 };
+    invokeMock.mockResolvedValueOnce(graph);
+    await expect(getNetworkGraph()).resolves.toBe(graph);
+    expect(invokeMock).toHaveBeenLastCalledWith('get_network_graph');
+    invokeMock.mockResolvedValueOnce(undefined);
+    await openNetworkWindow('model.xml — Network view');
+    expect(invokeMock).toHaveBeenLastCalledWith('open_network_window', {
+      title: 'model.xml — Network view',
+    });
+  });
+
+  it('tells the network window from the main window', () => {
+    expect(isNetworkWindow()).toBe(false);
+    windowLabelMock.mockReturnValueOnce('network');
+    expect(isNetworkWindow()).toBe(true);
+    // Tauri の外（ブラウザでの表示）ではウインドウを調べられない
+    windowLabelMock.mockImplementationOnce(() => {
+      throw new Error('no Tauri');
+    });
+    expect(isNetworkWindow()).toBe(false);
+  });
+
+  it('onWindowFocus calls the handler when the window gets focus', async () => {
+    const unlisten = vi.fn();
+    onFocusChangedMock.mockResolvedValueOnce(unlisten);
+    const handler = vi.fn();
+    await expect(onWindowFocus(handler)).resolves.toBe(unlisten);
+    const listener = onFocusChangedMock.mock.calls[0][0] as (event: { payload: boolean }) => void;
+    listener({ payload: false });
+    expect(handler).not.toHaveBeenCalled();
+    listener({ payload: true });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
   it('onMenuAction passes the menu items the frontend handles', async () => {
     const unlisten = vi.fn();
     listenMock.mockResolvedValueOnce(unlisten);
@@ -307,8 +350,15 @@ describe('tauriClient', () => {
     listener({ payload: 'openSample' });
     listener({ payload: 'save' });
     listener({ payload: 'copyNodes' });
+    listener({ payload: 'networkView' });
     listener({ payload: 'somethingElse' });
-    expect(handler.mock.calls).toEqual([['help'], ['openSample'], ['save'], ['copyNodes']]);
+    expect(handler.mock.calls).toEqual([
+      ['help'],
+      ['openSample'],
+      ['save'],
+      ['copyNodes'],
+      ['networkView'],
+    ]);
   });
 
   it('reads and clears the recent files', async () => {

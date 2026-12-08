@@ -58,6 +58,7 @@ import {
   getTypeDetails,
   getUnits,
   getValidationOptions,
+  openNetworkWindow,
   setValidationOptions,
   hasCloudApiKey,
   setCloudApiKey,
@@ -94,6 +95,7 @@ import {
 } from './services/tauriClient';
 import { useI18n } from './i18n/I18nProvider';
 import { describeError, type Localized } from './i18n/describeError';
+import { listenWhileMounted } from './services/listenWhileMounted';
 import { LANGUAGES, type Language, type Messages } from './i18n/messages';
 import type {
   AnalogView,
@@ -150,30 +152,6 @@ interface GraphResult {
 
 function nodeIds(nodes: UANode[]): string[] {
   return nodes.map((node) => node.nodeId);
-}
-
-/**
- * Tauri のイベントの監視を登録し、解除する関数を返す（useEffect の後始末に使う）。
- * 登録が終わる前に解除されたら、登録が終わったところで解除する。
- * Tauri 外（ブラウザでの表示確認など）では登録できないが、編集機能はそのまま使える
- */
-function listenWhileMounted(registration: Promise<() => void>): () => void {
-  let disposed = false;
-  let unlisten: (() => void) | undefined;
-  registration.then(
-    (stop) => {
-      if (disposed) {
-        stop();
-      } else {
-        unlisten = stop;
-      }
-    },
-    () => {},
-  );
-  return () => {
-    disposed = true;
-    unlisten?.();
-  };
 }
 
 function baseName(path: string): string {
@@ -1208,6 +1186,9 @@ export function App() {
     referenceNodeSets: view ? () => setReferenceDialog({}) : null,
     cloudLibrary: view ? () => void handleOpenCloudLibrary() : null,
     validationOptions: () => void handleOpenValidationOptions(),
+    networkView: fileLabel
+      ? () => void openNetworkWindow(t.network.windowTitle(fileLabel)).catch(showError)
+      : null,
     exportNodeIds: view ? () => void handleExportNodeIds() : null,
     assignNodeIds: view ? () => void handleChooseNodeIdCsv() : null,
     help: () => setHelpOpen(true),

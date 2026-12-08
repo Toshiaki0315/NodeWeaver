@@ -105,6 +105,7 @@ describe('messages', () => {
       { code: 'symmetricWithInverseName', nodeId: 'ns=1;i=1', message: '' },
       { code: 'lowAboveHigh', name: 'EURange', low: '5', high: '1', message: '' },
       { code: 'menuFailed', detail: 'gone', message: '' },
+      { code: 'windowFailed', detail: 'no display', message: '' },
       { code: 'malformedXml', detail: 'bad tag', message: '' },
       { code: 'unexpectedRoot', element: 'Foo', message: '' },
       { code: 'notModelDesign', element: 'UANodeSet', message: '' },

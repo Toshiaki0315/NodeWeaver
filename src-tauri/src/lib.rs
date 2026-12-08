@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod domain;
 pub mod menu;
+pub mod network_window;
 pub mod quit_guard;
 pub mod reference_store;
 pub mod sample;
@@ -17,6 +18,7 @@ pub fn run() {
         .manage(menu::MenuState::default())
         .menu(|app| menu::build(app, menu::Language::default()))
         .on_menu_event(menu::handle_event)
+        .on_window_event(network_window::handle_window_event)
         .setup(|app| {
             if let Ok(dir) = app.path().app_config_dir() {
                 let state = app.state::<commands::AppState>();
@@ -48,6 +50,8 @@ pub fn run() {
             commands::get_recent_files,
             commands::clear_recent_files,
             commands::get_reference_graph,
+            commands::get_network_graph,
+            commands::open_network_window,
             commands::get_inherited_members,
             commands::get_available_members,
             commands::get_type_hierarchy,

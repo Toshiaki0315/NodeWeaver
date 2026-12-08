@@ -10,12 +10,12 @@ use tauri::{AppHandle, Manager, State};
 use crate::domain::model_design::{from_model_design, nodeset_file_name};
 use crate::domain::{
     available_members, build_tree, diff_nodesets, export_node_id_csv, export_nodes_with_references,
-    inherited_members, new_nodeset, plan_csv_nodes, plan_node_id_assignment, reference_graph,
-    type_details, type_hierarchy, unece_units, with_standard_aliases, AvailableMember, CopiedNodes,
-    CsvRow, Edit, EditError, EditorView, EuInformation, ExportFormat, InheritedMember, NodeDiff,
-    NodeId, NodeIdAssignment, NodeSet, NodeSetEditor, ParentLink, ReferenceGraph, ReferenceLibrary,
-    ReferenceNodeSet, ReleaseStatus, TreeItem, TypeDetails, TypeTreeItem, UANode,
-    ValidationOptions,
+    inherited_members, network_graph, new_nodeset, plan_csv_nodes, plan_node_id_assignment,
+    reference_graph, type_details, type_hierarchy, unece_units, with_standard_aliases,
+    AvailableMember, CopiedNodes, CsvRow, Edit, EditError, EditorView, EuInformation, ExportFormat,
+    InheritedMember, NetworkGraph, NodeDiff, NodeId, NodeIdAssignment, NodeSet, NodeSetEditor,
+    ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, ReleaseStatus, TreeItem,
+    TypeDetails, TypeTreeItem, UANode, ValidationOptions,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -515,6 +515,11 @@ impl AppState {
         })
     }
 
+    /// 開いている NodeSet と参照用 NodeSet をまとめた、ネットワーク図のデータ
+    pub fn network_graph(&self) -> Result<NetworkGraph, CommandError> {
+        self.with_editor(|editor| Ok(network_graph(editor.set(), &self.lock_references())))
+    }
+
     /// 型が上位の型・Interface から継承した子ノード
     pub fn inherited_members(&self, type_id: NodeId) -> Result<Vec<InheritedMember>, CommandError> {
         self.with_editor(|editor| {
@@ -785,6 +790,17 @@ pub fn get_reference_graph(
     node_id: NodeId,
 ) -> Result<ReferenceGraph, CommandError> {
     state.reference_graph(node_id)
+}
+
+#[tauri::command(async)]
+pub fn get_network_graph(state: State<'_, AppState>) -> Result<NetworkGraph, CommandError> {
+    state.network_graph()
+}
+
+/// ネットワーク図のウィンドウを開く（すでに開いていれば前に出す）
+#[tauri::command(async)]
+pub fn open_network_window(app: AppHandle, title: String) -> Result<(), CommandError> {
+    crate::network_window::open(&app, &title).map_err(|err| CommandError::Window(err.to_string()))
 }
 
 #[tauri::command]
@@ -1849,6 +1865,31 @@ mod tests {
             "{bsd}"
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_network_graph_joins_the_nodeset_with_the_reference_nodesets() {
+        assert!(matches!(
+            AppState::default().network_graph(),
+            Err(CommandError::NoDocument)
+        ));
+        let state = AppState::with_reference_store(scratch_dir("network").join("r.json"));
+        state.load_bundled_references();
+        state.open(fixture("minimal_nodeset2.xml")).unwrap();
+        let graph = state.network_graph().unwrap();
+        // 基本 NodeSet の Root フォルダから始まり、開いた NodeSet のノードもつながる
+        assert_eq!(graph.roots, ["http://opcfoundation.org/UA/::i=84"]);
+        let device = graph
+            .nodes
+            .iter()
+            .find(|node| node.node_id == Some(NodeId::numeric(1, 1001)))
+            .unwrap();
+        assert!(device.own);
+        assert!(graph
+            .edges
+            .iter()
+            .any(|edge| edge.target == device.id && edge.hierarchical));
+        assert!(graph.nodes.len() > 1000);
     }
 
     #[test]

@@ -121,6 +121,8 @@ describe('MenuBar', () => {
       'Search UA Cloud Library…',
       'Validation settings…',
       '-',
+      'Open Network View',
+      '-',
       'Export NodeId CSV…',
       'Assign NodeIds from CSV…',
     ]);
