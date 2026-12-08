@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { NodeClass, UANode } from '../types/nodeset';
 import { hasQualifiedName } from './format';
+import { DEFAULT_SUPERTYPES, SupertypeInput } from './SupertypeForm';
 import { TypeDefinitionSelect } from './TypeDefinitionSelect';
 import { useI18n } from '../i18n/I18nProvider';
 
@@ -9,12 +10,14 @@ export interface NewTopLevelNode {
   browseName: string;
   /** インスタンス化する型の NodeId（省略時は既定の TypeDefinition） */
   typeDefinition?: string;
+  /** 型の上位の型の NodeId（省略時は標準の基底型） */
+  supertype?: string;
 }
 
 interface AddTopLevelNodeFormProps {
   /** BrowseName の初期値にする名前空間プレフィックス（例: "1:"） */
   namespacePrefix: string;
-  /** NodeSet のノード（インスタンス化できる型を TypeDefinition の候補にする） */
+  /** NodeSet のノードと参照用 NodeSet の型（TypeDefinition と上位の型の候補にする） */
   types?: UANode[];
   onAdd: (node: NewTopLevelNode) => void;
 }
@@ -40,6 +43,8 @@ export function AddTopLevelNodeForm({
   const [nodeClass, setNodeClass] = useState<NodeClass>('Object');
   const [browseName, setBrowseName] = useState(namespacePrefix);
   const [typeDefinition, setTypeDefinition] = useState('');
+  const [supertype, setSupertype] = useState('');
+  const defaultSupertype = DEFAULT_SUPERTYPES[nodeClass];
   const canAdd = hasQualifiedName(browseName);
 
   const handleSubmit = (event: FormEvent) => {
@@ -49,6 +54,7 @@ export function AddTopLevelNodeForm({
         nodeClass,
         browseName: browseName.trim(),
         ...(typeDefinition && { typeDefinition }),
+        ...(defaultSupertype && supertype.trim() && { supertype: supertype.trim() }),
       });
     }
   };
@@ -63,6 +69,7 @@ export function AddTopLevelNodeForm({
         onChange={(e) => {
           setNodeClass(e.target.value as NodeClass);
           setTypeDefinition('');
+          setSupertype('');
         }}
       >
         {TOP_LEVEL_CLASSES.map((value) => (
@@ -76,6 +83,16 @@ export function AddTopLevelNodeForm({
         value={typeDefinition}
         onChange={setTypeDefinition}
       />
+      {defaultSupertype && (
+        <SupertypeInput
+          id={`${id}-supertype`}
+          nodeClass={nodeClass}
+          types={types}
+          value={supertype}
+          placeholder={t.defaultSupertype(defaultSupertype)}
+          onChange={setSupertype}
+        />
+      )}
       <label htmlFor={`${id}-name`}>BrowseName</label>
       <input id={`${id}-name`} value={browseName} onChange={(e) => setBrowseName(e.target.value)} />
       <button type="submit" disabled={!canAdd}>

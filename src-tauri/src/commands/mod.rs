@@ -9,12 +9,13 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::domain::model_design::{from_model_design, nodeset_file_name};
 use crate::domain::{
-    build_tree, diff_nodesets, export_node_id_csv, export_nodes, inherited_members, new_nodeset,
-    plan_csv_nodes, plan_node_id_assignment, reference_graph, type_hierarchy, unece_units,
-    with_standard_aliases, CopiedNodes, CsvRow, Edit, EditError, EditorView, EuInformation,
-    ExportFormat, InheritedMember, NodeDiff, NodeId, NodeIdAssignment, NodeSet, NodeSetEditor,
-    ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, ReleaseStatus, TreeItem,
-    TypeTreeItem, UANode, ValidationOptions,
+    available_members, build_tree, diff_nodesets, export_node_id_csv, export_nodes,
+    inherited_members, new_nodeset, plan_csv_nodes, plan_node_id_assignment, reference_graph,
+    type_details, type_hierarchy, unece_units, with_standard_aliases, AvailableMember, CopiedNodes,
+    CsvRow, Edit, EditError, EditorView, EuInformation, ExportFormat, InheritedMember, NodeDiff,
+    NodeId, NodeIdAssignment, NodeSet, NodeSetEditor, ParentLink, ReferenceGraph, ReferenceLibrary,
+    ReferenceNodeSet, ReleaseStatus, TreeItem, TypeDetails, TypeTreeItem, UANode,
+    ValidationOptions,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -191,6 +192,16 @@ impl AppState {
         if let Err(err) = reference_store::write(file, &paths) {
             eprintln!("Failed to remember the recent files: {err}");
         }
+    }
+
+    /// アプリに同梱した基本 NodeSet（Opc.Ua.NodeSet2.xml）を参照用に読み込み、
+    /// ファイルを読み込まなくても標準の型を使えるようにする。同梱のものは覚えない
+    pub fn load_bundled_references(&self) {
+        self.lock_references().add(ReferenceNodeSet {
+            name: BASE_NODESET_NAME.into(),
+            path: String::new(),
+            set: bundled_base_nodeset().clone(),
+        });
     }
 
     /// 覚えておいた参照用 NodeSet のうち、まだ読み込んでいないものを読み込む。
@@ -506,9 +517,35 @@ impl AppState {
         })
     }
 
+    /// Object・Variable に追加できる、型のインスタンス宣言（Optional・Placeholder など）
+    pub fn available_members(&self, node_id: NodeId) -> Result<Vec<AvailableMember>, CommandError> {
+        self.with_editor(|editor| {
+            available_members(editor.set(), &self.lock_references(), &node_id)
+                .ok_or(CommandError::NodeNotFound(node_id))
+        })
+    }
+
     /// NodeSet の型と、その上位の型の継承関係
-    pub fn type_hierarchy(&self) -> Result<Vec<TypeTreeItem>, CommandError> {
-        self.with_editor(|editor| Ok(type_hierarchy(editor.set(), &self.lock_references())))
+    /// 型の継承関係の木。`include_references` なら参照用 NodeSet の型もすべて入れる
+    pub fn type_hierarchy(
+        &self,
+        include_references: bool,
+    ) -> Result<Vec<TypeTreeItem>, CommandError> {
+        self.with_editor(|editor| {
+            Ok(type_hierarchy(
+                editor.set(),
+                &self.lock_references(),
+                include_references,
+            ))
+        })
+    }
+
+    /// 型（参照用 NodeSet の型を含む）の内容。閲覧用で、編集はしない
+    pub fn type_details(&self, type_id: NodeId) -> Result<TypeDetails, CommandError> {
+        self.with_editor(|editor| {
+            type_details(editor.set(), &self.lock_references(), &type_id)
+                .ok_or(CommandError::NodeNotFound(type_id))
+        })
     }
 
     /// 開いているドキュメントに保存していない変更があるか（何も開いていなければ false）
@@ -565,6 +602,18 @@ impl AppState {
 }
 
 /// NodeSet2.xml を参照用に読み込む（名前はファイル名）
+const BASE_NODESET_NAME: &str = "Opc.Ua.NodeSet2.xml";
+
+/// 同梱した基本 NodeSet（OPC Foundation の Opc.Ua.NodeSet2.xml）。読むのは最初の 1 回だけ
+fn bundled_base_nodeset() -> &'static NodeSet {
+    static BASE: OnceLock<NodeSet> = OnceLock::new();
+    BASE.get_or_init(|| {
+        read_nodeset_with_report(include_str!("../../resources/Opc.Ua.NodeSet2.xml"))
+            .expect("the bundled base NodeSet is a valid NodeSet2.xml")
+            .0
+    })
+}
+
 fn read_reference(path: &str) -> Result<ReferenceNodeSet, CommandError> {
     let set: NodeSet = read_nodeset_with_report(&read_file(path)?)?.0;
     let name = Path::new(path).file_name().map_or_else(
@@ -740,6 +789,14 @@ pub fn get_inherited_members(
     state.inherited_members(node_id)
 }
 
+#[tauri::command]
+pub fn get_available_members(
+    state: State<'_, AppState>,
+    node_id: NodeId,
+) -> Result<Vec<AvailableMember>, CommandError> {
+    state.available_members(node_id)
+}
+
 /// EngineeringUnits に選べる単位（UNECE）
 pub fn units() -> Vec<EuInformation> {
     unece_units()
@@ -806,8 +863,19 @@ pub fn get_units() -> Vec<EuInformation> {
 }
 
 #[tauri::command]
-pub fn get_type_hierarchy(state: State<'_, AppState>) -> Result<Vec<TypeTreeItem>, CommandError> {
-    state.type_hierarchy()
+pub fn get_type_hierarchy(
+    state: State<'_, AppState>,
+    include_references: bool,
+) -> Result<Vec<TypeTreeItem>, CommandError> {
+    state.type_hierarchy(include_references)
+}
+
+#[tauri::command]
+pub fn get_type_details(
+    state: State<'_, AppState>,
+    node_id: NodeId,
+) -> Result<TypeDetails, CommandError> {
+    state.type_details(node_id)
 }
 
 /// NodeSet2.xml をノードの取り込み元として読み込む
@@ -1103,6 +1171,70 @@ mod tests {
     }
 
     #[test]
+    fn the_bundled_base_nodeset_offers_the_standard_types() {
+        let dir = scratch_dir("bundled");
+        let store = dir.join("references.json");
+        let state = AppState::with_reference_store(store.clone());
+        state.load_bundled_references();
+        let view = state.open_sample().unwrap().view;
+        let issues = view.overview.issues.len();
+        let summary = &view.references.nodesets[0];
+        assert_eq!(summary.name, "Opc.Ua.NodeSet2.xml");
+        assert_eq!(summary.namespace_uri, "http://opcfoundation.org/UA/");
+        assert!(summary.bundled && summary.available);
+        let has = |id: u32| {
+            let id = NodeId::numeric(0, id);
+            view.references.nodes.iter().any(|n| n.node_id() == &id)
+        };
+        // BaseEventType・AlarmConditionType・FiniteStateMachineType・NamespaceMetadataType
+        assert!(has(2041) && has(2915) && has(2771) && has(11616));
+        assert_eq!(
+            AppState::default()
+                .open_sample()
+                .unwrap()
+                .view
+                .overview
+                .issues
+                .len(),
+            issues,
+            "the sample is valid against the base NodeSet too"
+        );
+
+        // 標準の型（AlarmConditionType）のインスタンスを、Mandatory な子ごと作れる
+        let view = state
+            .apply(Edit::Instantiate {
+                type_id: NodeId::numeric(0, 2915),
+                browse_name: Some(crate::domain::QualifiedName::new(1, "Overheat")),
+                parent: None,
+            })
+            .unwrap();
+        let alarm = view.focus_node_id.clone().unwrap();
+        let children: Vec<String> = view
+            .overview
+            .nodes
+            .iter()
+            .filter(|n| {
+                serde_json::to_value(n).unwrap()["parentNodeId"] == alarm.to_string().as_str()
+            })
+            .map(|n| n.base().browse_name.name.clone())
+            .collect();
+        for name in [
+            "EventId",
+            "Severity",
+            "EnabledState",
+            "ActiveState",
+            "InputNode",
+        ] {
+            assert!(children.iter().any(|c| c == name), "{name} in {children:?}");
+        }
+        assert_eq!(view.overview.issues.len(), issues);
+
+        // 同梱の NodeSet は覚えない（次の起動でも同梱のものを読む）
+        state.remember_references(&state.lock_references());
+        assert_eq!(reference_store::read(&store), Vec::<String>::new());
+    }
+
+    #[test]
     fn reference_nodesets_add_their_types_to_every_view() {
         let dir = scratch_dir("references");
         let path = write_di_nodeset(&dir);
@@ -1159,7 +1291,7 @@ mod tests {
         let view = state
             .apply(Edit::Instantiate {
                 type_id: "ns=2;i=1002".parse().unwrap(),
-                browse_name: crate::domain::QualifiedName::parse("1:Device1").unwrap(),
+                browse_name: Some(crate::domain::QualifiedName::parse("1:Device1").unwrap()),
                 parent: None,
             })
             .unwrap();
@@ -1479,7 +1611,7 @@ mod tests {
         assert!(state.open_model_design(fixture("missing.xml")).is_err());
         let current = state.undo().unwrap_err();
         assert!(matches!(current, CommandError::Edit(_)), "{current:?}");
-        assert!(state.type_hierarchy().is_ok());
+        assert!(state.type_hierarchy(false).is_ok());
     }
 
     #[test]
@@ -2025,7 +2157,7 @@ mod tests {
             Err(CommandError::NoDocument)
         ));
         assert!(matches!(
-            state.type_hierarchy(),
+            state.type_hierarchy(false),
             Err(CommandError::NoDocument)
         ));
 
@@ -2040,12 +2172,77 @@ mod tests {
             Err(CommandError::NodeNotFound(_))
         ));
         let roots: Vec<String> = state
-            .type_hierarchy()
+            .type_hierarchy(false)
             .unwrap()
             .into_iter()
             .map(|item| item.label)
             .collect();
         assert_eq!(roots, ["BaseObjectType", "Enumeration", "Structure"]);
+
+        // 同梱の基本 NodeSet の型は、求めたときだけ木に入り、内容を閲覧できる
+        assert!(matches!(
+            state.type_details(NodeId::numeric(0, 2041)),
+            Err(CommandError::NodeNotFound(_))
+        ));
+        state.load_bundled_references();
+        fn count(items: &[TypeTreeItem]) -> usize {
+            items.iter().map(|item| 1 + count(&item.children)).sum()
+        }
+        let local = count(&state.type_hierarchy(false).unwrap());
+        assert!(count(&state.type_hierarchy(true).unwrap()) > local + 500);
+        let event = state.type_details(NodeId::numeric(0, 2041)).unwrap();
+        assert_eq!(event.label, "BaseEventType");
+        assert!(!event.local);
+        assert!(event
+            .members
+            .iter()
+            .any(|member| member.browse_name.name == "Severity"));
+        assert_eq!(
+            state
+                .type_details(NodeId::numeric(1, 1001))
+                .unwrap()
+                .supertype,
+            Some(NodeId::numeric(0, 58))
+        );
+    }
+
+    #[test]
+    fn lists_and_adds_the_optional_members_of_the_type_of_an_instance() {
+        let state = AppState::default();
+        let boiler = NodeId::numeric(1, 5002);
+        assert!(matches!(
+            state.available_members(boiler.clone()),
+            Err(CommandError::NoDocument)
+        ));
+
+        state.open_sample().unwrap();
+        // サンプルの Boiler1 は Optional な子も持っている
+        assert_eq!(state.available_members(boiler).unwrap(), []);
+        let view = state
+            .apply(Edit::Instantiate {
+                type_id: NodeId::numeric(1, 1001),
+                browse_name: Some(crate::domain::QualifiedName::new(1, "Boiler2")),
+                parent: None,
+            })
+            .unwrap();
+        let boiler = view.focus_node_id.unwrap();
+        let members = state.available_members(boiler.clone()).unwrap();
+        let names: Vec<String> = members.iter().map(|m| m.browse_name.to_string()).collect();
+        assert_eq!(names, ["1:Burner"]);
+        assert!(matches!(
+            state.available_members(NodeId::numeric(1, 1)),
+            Err(CommandError::NodeNotFound(_))
+        ));
+
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "addTypeMembers",
+            "nodeId": boiler.to_string(),
+            "members": [{ "declaration": names[0] }],
+        }))
+        .unwrap();
+        let view = state.apply(edit).unwrap();
+        assert!(view.can_undo);
+        assert_eq!(state.available_members(boiler).unwrap(), []);
     }
 
     #[test]

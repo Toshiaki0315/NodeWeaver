@@ -15,7 +15,7 @@ const HAS_SUBTYPE: &str = "HasSubtype";
 const DEFAULT_XML: &str = "Default XML";
 
 /// 基本モデルにある、組み込みスカラー型の派生型（基本モデルを参照用に読み込んでいなくても扱う）
-const SCALAR_SUBTYPES: [(u32, &str); 15] = [
+pub(super) const SCALAR_SUBTYPES: [(u32, &str); 15] = [
     (288, "UInt32"),   // IntegerId
     (289, "UInt32"),   // Counter
     (290, "Double"),   // Duration

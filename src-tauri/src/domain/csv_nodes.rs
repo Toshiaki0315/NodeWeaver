@@ -6,11 +6,15 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 use thiserror::Error;
 
+use super::analog::{update_analog, AnalogUpdate};
 use super::editor::{insert_node, ns0, top_level_parent, ParentLink};
+use super::method_arguments::data_type_id;
 use super::references::defining_namespace;
 use super::subtree::NodeIdAllocator;
 use super::type_attributes::{modelling_rule, set_modelling_rule, ModellingRule};
+use super::units::{unece_units, EuInformation, Range};
 use super::{LocalizedText, NodeClass, NodeId, NodeSet, QualifiedName, UANode};
+use crate::xml::variant::{array_value_xml, scalar_value_xml, SCALAR_TYPES};
 
 /// CSV の 1 行から作るノードと、作れない理由
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -75,6 +79,12 @@ pub enum CsvProblem {
     },
     /// 型には ModellingRule を付けられない
     ModellingRuleOnType,
+    /// 列（ValueRank・AccessLevel・EngineeringUnits・EURange・Value）の値を読めない、
+    /// またはその行のノードクラスでは使えない
+    InvalidColumn {
+        column: String,
+        value: String,
+    },
 }
 
 /// CSV 全体を読めない理由
@@ -100,8 +110,9 @@ pub fn plan_csv_nodes(set: &NodeSet, csv: &str) -> Result<Vec<CsvRow>, CsvError>
 pub(super) fn add_csv_nodes(set: &mut NodeSet, csv: &str) -> Result<Vec<NodeId>, CsvError> {
     let planned = plan(set, csv)?;
     let mut added = Vec::new();
+    let mut analog = Vec::new();
     for row in planned {
-        let (Some(node_id), Some(node)) = (row.row.node_id, row.node) else {
+        let (Some(node_id), Some(mut node)) = (row.row.node_id, row.node) else {
             continue;
         };
         insert_node(
@@ -134,11 +145,38 @@ pub(super) fn add_csv_nodes(set: &mut NodeSet, csv: &str) -> Result<Vec<NodeId>,
                 _ => {}
             }
         }
+        match inserted {
+            UANode::Variable(v) => {
+                v.value_rank = node.design.value_rank.unwrap_or(v.value_rank);
+                v.access_level = node.design.access_level.unwrap_or(v.access_level);
+                v.value = node.design.value.take();
+            }
+            UANode::VariableType(v) => {
+                v.value_rank = node.design.value_rank.unwrap_or(v.value_rank);
+                v.value = node.design.value.take();
+            }
+            _ => {}
+        }
         if let Some(rule) = row.row.modelling_rule {
             set_modelling_rule(set, &node_id, Some(rule))
                 .expect("the inserted node is an Object, a Variable or a Method");
         }
+        if node.design.unit.is_some() || node.design.range.is_some() {
+            analog.push((
+                node_id.clone(),
+                AnalogUpdate {
+                    engineering_units: node.design.unit,
+                    eu_range: node.design.range,
+                    instrument_range: None,
+                },
+            ));
+        }
         added.push(node_id);
+    }
+    // 単位・範囲のプロパティは、行のノードをすべて作ってから足す（行に決めた NodeId と重ならないように）
+    for (node_id, update) in analog {
+        update_analog(set, &node_id, update)
+            .expect("the inserted node is a Variable or a VariableType with a valid range");
     }
     Ok(added)
 }
@@ -153,6 +191,18 @@ struct NewNode {
     description: Option<String>,
     type_definition: Option<NodeId>,
     data_type: Option<String>,
+    design: Design,
+}
+
+/// Variable・VariableType の設計の列（ValueRank・AccessLevel・EngineeringUnits・EURange・Value）
+#[derive(Default)]
+struct Design {
+    value_rank: Option<i32>,
+    access_level: Option<u8>,
+    /// Value の XML
+    value: Option<String>,
+    unit: Option<EuInformation>,
+    range: Option<Range>,
 }
 
 struct Planned {
@@ -187,6 +237,7 @@ struct Parsed {
     display_name: Option<String>,
     description: Option<String>,
     data_type: Option<String>,
+    design: Design,
     row: CsvRow,
 }
 
@@ -469,6 +520,21 @@ fn parse_row(
         },
     };
 
+    let data_type = value(columns.data_type);
+    let design = read_design(
+        set,
+        node_class,
+        data_type.as_deref(),
+        [
+            ("ValueRank", value(columns.value_rank)),
+            ("AccessLevel", value(columns.access_level)),
+            ("EngineeringUnits", value(columns.engineering_units)),
+            ("EURange", value(columns.eu_range)),
+            ("Value", value(columns.value)),
+        ],
+        &mut problems,
+    );
+
     let shown_name = browse_name
         .as_ref()
         .map_or(name_text, |name| name.to_string());
@@ -485,7 +551,8 @@ fn parse_row(
         type_definition,
         display_name: value(columns.display_name),
         description: text(columns.description),
-        data_type: value(columns.data_type),
+        data_type,
+        design,
         row: CsvRow {
             line,
             node_class: class_text,
@@ -499,6 +566,101 @@ fn parse_row(
 }
 
 /// 名前空間の番号の無い BrowseName は `default_namespace` にする
+/// 設計の列を読む。読めない値と、その行のノードクラスでは使えない列は `problems` に加える。
+/// 列は ValueRank・AccessLevel・EngineeringUnits・EURange・Value の順
+fn read_design(
+    set: &NodeSet,
+    node_class: Option<NodeClass>,
+    data_type: Option<&str>,
+    columns: [(&str, Option<String>); 5],
+    problems: &mut Vec<CsvProblem>,
+) -> Design {
+    let is_variable = node_class == Some(NodeClass::Variable);
+    let has_value = is_variable || node_class == Some(NodeClass::VariableType);
+    let mut design = Design::default();
+    for (column, raw) in columns {
+        let Some(raw) = raw else {
+            continue;
+        };
+        let read = match column {
+            "ValueRank" if has_value => raw
+                .parse()
+                .ok()
+                .filter(|rank| *rank >= -3)
+                .map(|rank| design.value_rank = Some(rank)),
+            "AccessLevel" if is_variable => {
+                access_level(&raw).map(|level| design.access_level = Some(level))
+            }
+            "EngineeringUnits" if has_value => unit(&raw).map(|unit| design.unit = Some(unit)),
+            "EURange" if has_value => range(&raw).map(|range| design.range = Some(range)),
+            "Value" if has_value => {
+                let is_array = design.value_rank.is_some_and(|rank| rank >= 1);
+                value_xml(set, data_type, is_array, &raw).map(|xml| design.value = Some(xml))
+            }
+            _ => None,
+        };
+        if read.is_none() {
+            problems.push(CsvProblem::InvalidColumn {
+                column: column.into(),
+                value: raw,
+            });
+        }
+    }
+    design
+}
+
+/// AccessLevel の列の値（Read・Write・ReadWrite、R・W・RW、またはビットの数）
+fn access_level(text: &str) -> Option<u8> {
+    match text.to_ascii_lowercase().as_str() {
+        "read" | "r" => Some(1),
+        "write" | "w" => Some(2),
+        "readwrite" | "rw" => Some(3),
+        number => number.parse().ok(),
+    }
+}
+
+/// EngineeringUnits の列の値（UNECE の Common Code、記号、または名前）の単位
+fn unit(text: &str) -> Option<EuInformation> {
+    let code = text.to_ascii_uppercase();
+    let units = unece_units();
+    units
+        .iter()
+        .find(|unit| unit.unit_id == super::units::unece_unit_id(&code))
+        .or_else(|| units.iter().find(|unit| unit.display_name.text == text))
+        .or_else(|| {
+            units
+                .iter()
+                .find(|unit| unit.description.text.eq_ignore_ascii_case(text))
+        })
+        .cloned()
+}
+
+/// EURange の列の値（`下限..上限`）
+fn range(text: &str) -> Option<Range> {
+    let (low, high) = text.split_once("..")?;
+    let number = |text: &str| text.trim().parse::<f64>().ok().filter(|n| n.is_finite());
+    let range = Range {
+        low: number(low)?,
+        high: number(high)?,
+    };
+    (range.low <= range.high).then_some(range)
+}
+
+/// Value の列の値を、DataType（組み込みスカラー型）の Value の XML にする。配列は `,` で区切る
+fn value_xml(set: &NodeSet, data_type: Option<&str>, is_array: bool, text: &str) -> Option<String> {
+    let id = data_type_id(set, data_type?).ok()?;
+    let (_, type_name) = SCALAR_TYPES.iter().find(|(scalar, _)| ns0(*scalar) == id)?;
+    if is_array {
+        let items: Vec<String> = text
+            .split(',')
+            .map(|item| item.trim().to_string())
+            .collect();
+        array_value_xml(type_name, &items).ok()
+    } else {
+        scalar_value_xml(type_name, text).ok()
+    }
+}
+
 fn browse_name(text: &str, default_namespace: u16) -> Option<QualifiedName> {
     if text.is_empty() {
         return None;
@@ -610,6 +772,7 @@ fn finish(
             description: row.description,
             type_definition: row.type_definition,
             data_type: row.data_type,
+            design: row.design,
         }),
     }
 }
@@ -626,6 +789,11 @@ struct Columns {
     data_type: Option<usize>,
     description: Option<usize>,
     modelling_rule: Option<usize>,
+    value_rank: Option<usize>,
+    access_level: Option<usize>,
+    engineering_units: Option<usize>,
+    eu_range: Option<usize>,
+    value: Option<usize>,
 }
 
 impl Columns {
@@ -646,6 +814,11 @@ impl Columns {
             data_type: find("DataType"),
             description: find("Description"),
             modelling_rule: find("ModellingRule"),
+            value_rank: find("ValueRank"),
+            access_level: find("AccessLevel"),
+            engineering_units: find("EngineeringUnits"),
+            eu_range: find("EURange"),
+            value: find("Value"),
         })
     }
 }
@@ -784,6 +957,85 @@ mod tests {
         );
         assert_eq!(rows[0].node_class, "Object");
         assert_eq!(set, target(), "planning does not change the NodeSet");
+    }
+
+    #[test]
+    fn reads_the_value_rank_access_level_unit_range_and_value_of_variables() {
+        let csv = "NodeClass,BrowseName,Parent,DataType,ValueRank,AccessLevel,EngineeringUnits,EURange,Value\r\n\
+            Variable,1:Level,ns=1;i=7,Double,,rw,CEL,-10..100,12.5\r\n\
+            Variable,1:Counts,ns=1;i=7,Int32,1,3,,,\"1, 2\"\r\n\
+            Variable,1:Bad,ns=1;i=7,Double,x,7x,parsec,9..1,fast\r\n\
+            Object,1:Obj,ns=1;i=7,,1,,,,\r\n\
+            Variable,1:NoType,ns=1;i=7,ns=1;i=999,,,,..,1\r\n\
+            VariableType,1:LevelType,,Double,-3,R,,,\r\n";
+        let mut set = target();
+        let rows = plan_csv_nodes(&set, csv).unwrap();
+        let invalid = |column: &str, value: &str| CsvProblem::InvalidColumn {
+            column: column.into(),
+            value: value.into(),
+        };
+        assert_eq!(rows[0].problems, []);
+        assert_eq!(rows[1].problems, []);
+        assert_eq!(
+            rows[2].problems,
+            [
+                invalid("ValueRank", "x"),
+                invalid("AccessLevel", "7x"),
+                invalid("EngineeringUnits", "parsec"),
+                invalid("EURange", "9..1"),
+                invalid("Value", "fast"),
+            ]
+        );
+        // Variable・VariableType だけの列。AccessLevel は Variable だけ
+        assert_eq!(rows[3].problems, [invalid("ValueRank", "1")]);
+        assert_eq!(
+            rows[4].problems,
+            [invalid("EURange", ".."), invalid("Value", "1")]
+        );
+        assert_eq!(rows[5].problems, [invalid("AccessLevel", "R")]);
+
+        let added = add_csv_nodes(&mut set, csv).unwrap();
+        assert_eq!(added.len(), 2);
+        let Some(UANode::Variable(level)) = set.find_node(&added[0]) else {
+            unreachable!()
+        };
+        assert_eq!((level.value_rank, level.access_level), (-1, 3));
+        assert_eq!(
+            level.value.as_deref(),
+            Some(r#"<Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">12.5</Double>"#)
+        );
+        let analog =
+            crate::domain::analog::analog_view(&set, set.find_node(&added[0]).unwrap()).unwrap();
+        assert_eq!(analog.engineering_units.unwrap().display_name.text, "°C");
+        let range = analog.eu_range.unwrap();
+        assert_eq!((range.low, range.high), (-10.0, 100.0));
+        let Some(UANode::Variable(counts)) = set.find_node(&added[1]) else {
+            unreachable!()
+        };
+        assert_eq!(counts.value_rank, 1);
+        assert!(counts
+            .value
+            .as_deref()
+            .unwrap()
+            .contains("<Int32>2</Int32>"));
+    }
+
+    #[test]
+    fn reads_access_levels_units_and_ranges() {
+        assert_eq!(access_level("Read"), Some(1));
+        assert_eq!(access_level("w"), Some(2));
+        assert_eq!(access_level("ReadWrite"), Some(3));
+        assert_eq!(access_level("15"), Some(15));
+        assert_eq!(access_level("256"), None);
+        assert_eq!(unit("cel").unwrap().display_name.text, "°C");
+        assert_eq!(unit("%").unwrap().description.text, "percent");
+        assert_eq!(unit("Metre").unwrap().display_name.text, "m");
+        assert_eq!(unit("furlong"), None);
+        assert_eq!(range("0..1").map(|r| (r.low, r.high)), Some((0.0, 1.0)));
+        assert_eq!(range(" -5.5 .. 5 ").map(|r| r.low), Some(-5.5));
+        for bad in ["1", "a..b", "2..1", "0..inf"] {
+            assert_eq!(range(bad), None, "{bad}");
+        }
     }
 
     fn refs(set: &NodeSet, text: &str) -> Vec<String> {

@@ -40,7 +40,9 @@ import {
   getAppVersion,
   getReferenceGraph,
   getInheritedMembers,
+  getAvailableMembers,
   getTypeHierarchy,
+  getTypeDetails,
   getUnits,
   getValidationOptions,
   setValidationOptions,
@@ -434,8 +436,12 @@ describe('tauriClient', () => {
     invokeMock.mockResolvedValue([]);
     await expect(getInheritedMembers('ns=1;i=1001')).resolves.toEqual([]);
     expect(invokeMock).toHaveBeenCalledWith('get_inherited_members', { nodeId: 'ns=1;i=1001' });
-    await expect(getTypeHierarchy()).resolves.toEqual([]);
-    expect(invokeMock).toHaveBeenCalledWith('get_type_hierarchy');
+    await expect(getAvailableMembers('ns=1;i=5002')).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenCalledWith('get_available_members', { nodeId: 'ns=1;i=5002' });
+    await expect(getTypeHierarchy(true)).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenCalledWith('get_type_hierarchy', { includeReferences: true });
+    await expect(getTypeDetails('i=2041')).resolves.toEqual([]);
+    expect(invokeMock).toHaveBeenCalledWith('get_type_details', { nodeId: 'i=2041' });
     await expect(getUnits()).resolves.toEqual([]);
     expect(invokeMock).toHaveBeenCalledWith('get_units');
   });

@@ -6,13 +6,17 @@ use std::collections::HashSet;
 
 use serde::Deserialize;
 
+use super::analog::analog_view;
+use super::design_notes::{design_notes, DesignNotes};
 use super::editor::same_reference_type;
 use super::hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
 use super::model_design::to_model_design;
 use super::release_filter::without_release_status;
 use super::schema::{json_schema, xml_schema};
 use super::subset::subset_nodeset;
+use super::type_attributes::modelling_rule;
 use super::{NodeId, NodeSet, ReleaseStatus, UANode};
+use crate::xml::variant::{array_value_items, scalar_value_text};
 
 /// 書き出す表の形式
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -30,7 +34,7 @@ pub enum ExportFormat {
     ModelDesign,
 }
 
-const COLUMNS: [&str; 8] = [
+const COLUMNS: [&str; 14] = [
     "NodeClass",
     "NodeId",
     "BrowseName",
@@ -39,6 +43,12 @@ const COLUMNS: [&str; 8] = [
     "TypeDefinition",
     "DataType",
     "Description",
+    "ModellingRule",
+    "ValueRank",
+    "AccessLevel",
+    "EngineeringUnits",
+    "EURange",
+    "Value",
 ];
 
 /// `node_ids` のノードとその子孫（空ならすべてのノード）を、ツリーの順に表にする。
@@ -71,8 +81,8 @@ pub fn export_nodes(
         }
     };
     Ok(match format {
-        ExportFormat::Csv => csv(table_rows(set, node_ids)),
-        ExportFormat::Markdown => markdown(table_rows(set, node_ids)),
+        ExportFormat::Csv => csv(table(set, node_ids)),
+        ExportFormat::Markdown => markdown(table(set, node_ids)),
         ExportFormat::NodeSet => crate::xml::write_nodeset(&chosen()),
         ExportFormat::XmlSchema => xml_schema(&chosen()),
         ExportFormat::JsonSchema => json_schema(&chosen()),
@@ -82,15 +92,35 @@ pub fn export_nodes(
     })
 }
 
-/// 表に書く行を、ツリーの順に
-fn table_rows<'a>(set: &'a NodeSet, node_ids: &[NodeId]) -> impl Iterator<Item = [String; 8]> + 'a {
+/// 表の見出しと行（ツリーの順）。設計書の項目の列は、書き出すノードのどれかに記録があるときだけ足す
+fn table(set: &NodeSet, node_ids: &[NodeId]) -> (Vec<String>, Vec<Vec<String>>) {
     let chosen: HashSet<&NodeId> = node_ids.iter().collect();
     let mut rows = Vec::new();
     for item in build_tree(set) {
         collect(set, &item, None, chosen.is_empty(), &chosen, &mut rows);
     }
-    rows.into_iter()
-        .map(|(index, parent)| row(set, &set.nodes[index], parent.map(|p| &set.nodes[p])))
+    let notes: Vec<Option<DesignNotes>> = rows
+        .iter()
+        .map(|(index, _)| design_notes(&set.nodes[*index]))
+        .collect();
+    let with_notes = notes.iter().any(Option::is_some);
+    let mut header: Vec<String> = COLUMNS.iter().map(|c| c.to_string()).collect();
+    if with_notes {
+        header.extend(DesignNotes::COLUMNS.iter().map(|c| c.to_string()));
+    }
+    let rows = rows
+        .into_iter()
+        .zip(notes)
+        .map(|((index, parent), notes)| {
+            let mut cells = row(set, &set.nodes[index], parent.map(|p| &set.nodes[p])).to_vec();
+            if with_notes {
+                let notes = notes.unwrap_or_default();
+                cells.extend(notes.values().map(|v| v.unwrap_or_default().to_string()));
+            }
+            cells
+        })
+        .collect();
+    (header, rows)
 }
 
 /// 書き出すノードの番号と、そのツリーの親の番号を、ツリーの順に集める
@@ -111,7 +141,7 @@ fn collect(
     }
 }
 
-fn row(set: &NodeSet, node: &UANode, parent: Option<&UANode>) -> [String; 8] {
+fn row(set: &NodeSet, node: &UANode, parent: Option<&UANode>) -> [String; 14] {
     let base = node.base();
     let parent = parent.map(|p| p.node_id().to_string()).or_else(|| {
         base.references
@@ -124,11 +154,22 @@ fn row(set: &NodeSet, node: &UANode, parent: Option<&UANode>) -> [String; 8] {
         .iter()
         .find(|r| r.is_forward && same_reference_type(set, &r.reference_type, "HasTypeDefinition"))
         .map(|r| r.target.to_string());
-    let data_type = match node {
-        UANode::Variable(v) => v.data_type.clone(),
-        UANode::VariableType(v) => v.data_type.clone(),
-        _ => String::new(),
+    let (data_type, value_rank, access_level, value) = match node {
+        UANode::Variable(v) => (
+            v.data_type.clone(),
+            Some(v.value_rank),
+            Some(v.access_level),
+            v.value.as_deref(),
+        ),
+        UANode::VariableType(v) => (
+            v.data_type.clone(),
+            Some(v.value_rank),
+            None,
+            v.value.as_deref(),
+        ),
+        _ => (String::new(), None, None, None),
     };
+    let analog = analog_view(set, node);
     [
         node.node_class()
             .element_name()
@@ -144,11 +185,43 @@ fn row(set: &NodeSet, node: &UANode, parent: Option<&UANode>) -> [String; 8] {
             .as_ref()
             .map(|d| d.text.clone())
             .unwrap_or_default(),
+        modelling_rule(set, node)
+            .map(|rule| format!("{rule:?}"))
+            .unwrap_or_default(),
+        value_rank.map(|rank| rank.to_string()).unwrap_or_default(),
+        access_level.map(access_level_name).unwrap_or_default(),
+        analog
+            .as_ref()
+            .and_then(|analog| analog.engineering_units.as_ref())
+            .map(|unit| unit.display_name.text.clone())
+            .unwrap_or_default(),
+        analog
+            .and_then(|analog| analog.eu_range)
+            .map(|range| format!("{}..{}", range.low, range.high))
+            .unwrap_or_default(),
+        value.map(value_text).unwrap_or_default(),
     ]
 }
 
+/// AccessLevel の表記（読み・書きだけなら名前、ほかのビットがあれば数）
+pub(super) fn access_level_name(level: u8) -> String {
+    match level {
+        1 => "Read".into(),
+        2 => "Write".into(),
+        3 => "ReadWrite".into(),
+        other => other.to_string(),
+    }
+}
+
+/// 組み込みスカラー型の Value の文字列（配列は `, ` で区切る）。ほかの値は空
+fn value_text(raw: &str) -> String {
+    scalar_value_text(raw)
+        .or_else(|| array_value_items(raw).map(|(_, items)| items.join(", ")))
+        .unwrap_or_default()
+}
+
 /// RFC 4180 の CSV（区切り・引用符・改行を含む値は引用符で囲む）
-fn csv(rows: impl Iterator<Item = [String; 8]>) -> String {
+fn csv((header, rows): (Vec<String>, Vec<Vec<String>>)) -> String {
     let line = |cells: &[String]| {
         let cells: Vec<String> = cells
             .iter()
@@ -162,7 +235,6 @@ fn csv(rows: impl Iterator<Item = [String; 8]>) -> String {
             .collect();
         format!("{}\r\n", cells.join(","))
     };
-    let header: Vec<String> = COLUMNS.iter().map(|c| c.to_string()).collect();
     let mut out = line(&header);
     for cells in rows {
         out.push_str(&line(&cells));
@@ -171,7 +243,7 @@ fn csv(rows: impl Iterator<Item = [String; 8]>) -> String {
 }
 
 /// GitHub 形式の Markdown の表（`|` はエスケープし、改行は `<br>` にする）
-fn markdown(rows: impl Iterator<Item = [String; 8]>) -> String {
+fn markdown((header, rows): (Vec<String>, Vec<Vec<String>>)) -> String {
     let line = |cells: &[String]| {
         let cells: Vec<String> = cells
             .iter()
@@ -183,9 +255,8 @@ fn markdown(rows: impl Iterator<Item = [String; 8]>) -> String {
             .collect();
         format!("| {} |\n", cells.join(" | "))
     };
-    let header: Vec<String> = COLUMNS.iter().map(|c| c.to_string()).collect();
     let mut out = line(&header);
-    out.push_str(&format!("|{}\n", " --- |".repeat(COLUMNS.len())));
+    out.push_str(&format!("|{}\n", " --- |".repeat(header.len())));
     for cells in rows {
         out.push_str(&line(&cells));
     }
@@ -248,12 +319,12 @@ in degrees</Description>
         let csv = export_nodes(&plant(), &[], ExportFormat::Csv, &[]).unwrap();
         assert_eq!(
             csv,
-            "NodeClass,NodeId,BrowseName,DisplayName,Parent,TypeDefinition,DataType,Description\r\n\
-             Object,ns=1;i=1,1:Plant,Plant,i=85,i=61,,\"Main plant, \"\"north\"\" site\"\r\n\
-             Object,ns=1;i=2,1:Boiler,Boiler | A,ns=1;i=1,ns=1;i=10,,\r\n\
-             Variable,ns=1;i=3,1:Temperature,Temperature,ns=1;i=2,i=63,Double,\"Water temperature\nin degrees\"\r\n\
-             Object,ns=1;i=4,1:Pump,Pump,ns=1;i=1,,,\r\n\
-             ObjectType,ns=1;i=10,1:BoilerType,BoilerType,i=58,,,\r\n"
+            "NodeClass,NodeId,BrowseName,DisplayName,Parent,TypeDefinition,DataType,Description,ModellingRule,ValueRank,AccessLevel,EngineeringUnits,EURange,Value\r\n\
+             Object,ns=1;i=1,1:Plant,Plant,i=85,i=61,,\"Main plant, \"\"north\"\" site\",,,,,,\r\n\
+             Object,ns=1;i=2,1:Boiler,Boiler | A,ns=1;i=1,ns=1;i=10,,,,,,,,\r\n\
+             Variable,ns=1;i=3,1:Temperature,Temperature,ns=1;i=2,i=63,Double,\"Water temperature\nin degrees\",,-1,Read,,,\r\n\
+             Object,ns=1;i=4,1:Pump,Pump,ns=1;i=1,,,,,,,,,\r\n\
+             ObjectType,ns=1;i=10,1:BoilerType,BoilerType,i=58,,,,,,,,,\r\n"
         );
     }
 
@@ -269,11 +340,74 @@ in degrees</Description>
         .unwrap();
         assert_eq!(
             markdown,
-            "| NodeClass | NodeId | BrowseName | DisplayName | Parent | TypeDefinition | DataType | Description |\n\
-             | --- | --- | --- | --- | --- | --- | --- | --- |\n\
-             | Object | ns=1;i=2 | 1:Boiler | Boiler \\| A | ns=1;i=1 | ns=1;i=10 |  |  |\n\
-             | Variable | ns=1;i=3 | 1:Temperature | Temperature | ns=1;i=2 | i=63 | Double | Water temperature<br>in degrees |\n"
+            "| NodeClass | NodeId | BrowseName | DisplayName | Parent | TypeDefinition | DataType | Description | ModellingRule | ValueRank | AccessLevel | EngineeringUnits | EURange | Value |\n\
+             | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n\
+             | Object | ns=1;i=2 | 1:Boiler | Boiler \\| A | ns=1;i=1 | ns=1;i=10 |  |  |  |  |  |  |  |  |\n\
+             | Variable | ns=1;i=3 | 1:Temperature | Temperature | ns=1;i=2 | i=63 | Double | Water temperature<br>in degrees |  | -1 | Read |  |  |  |\n"
         );
+    }
+
+    #[test]
+    fn writes_the_design_columns_and_reads_them_back_from_csv() {
+        // CSV から作ったノードを書き出すと、同じ値が同じ列に出る
+        let mut set = plant();
+        let source = "NodeClass,BrowseName,Parent,DataType,ModellingRule,ValueRank,AccessLevel,EngineeringUnits,EURange,Value\r\n\
+            Variable,1:Level,ns=1;i=10,Double,Optional,,ReadWrite,°C,0..100.5,12.5\r\n\
+            Variable,1:Tags,ns=1;i=2,String,,1,2,,,\"a, b\"\r\n\
+            VariableType,1:LevelType,,Double,,-2,,,,\r\n";
+        let added = crate::domain::csv_nodes::add_csv_nodes(&mut set, source).unwrap();
+        assert_eq!(added.len(), 3);
+        let csv = export_nodes(&set, &added, ExportFormat::Csv, &[]).unwrap();
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(
+            lines[1..],
+            [
+                // ツリーの順（Boiler の子が BoilerType の子より先）
+                "Variable,ns=1;i=12,1:Tags,Tags,ns=1;i=2,i=63,String,,,1,Write,,,\"a, b\"",
+                "Variable,ns=1;i=11,1:Level,Level,ns=1;i=10,i=63,Double,,Optional,-1,ReadWrite,°C,0..100.5,12.5",
+                // 型の子（インスタンス宣言）のプロパティには ModellingRule が付く
+                "Variable,ns=1;i=14,EngineeringUnits,EngineeringUnits,ns=1;i=11,i=68,i=887,,Optional,-1,Read,,,",
+                "Variable,ns=1;i=15,EURange,EURange,ns=1;i=11,i=68,i=884,,Mandatory,-1,Read,,,",
+                "VariableType,ns=1;i=13,1:LevelType,LevelType,i=63,,Double,,,-2,,,,",
+            ]
+        );
+    }
+
+    #[test]
+    fn adds_the_design_note_columns_when_a_node_has_notes() {
+        let mut editor = crate::domain::NodeSetEditor::new(plant());
+        let edit = serde_json::from_value(serde_json::json!({
+            "type": "setDesignNotes",
+            "nodeId": "ns=1;i=3",
+            "owner": "PLC 1",
+            "updateCycle": "100 ms",
+            "remarks": "a | b",
+        }))
+        .unwrap();
+        editor.apply(edit).unwrap();
+        let markdown = export_nodes(
+            editor.set(),
+            &ids(&["ns=1;i=3", "ns=1;i=4"]),
+            ExportFormat::Markdown,
+            &[],
+        )
+        .unwrap();
+        let lines: Vec<&str> = markdown.lines().collect();
+        assert!(lines[0].ends_with(
+            "| Value | Owner | UpdateCycle | Retention | ErrorCondition | Verification | Remarks |"
+        ));
+        assert_eq!(lines[1].matches("---").count(), 20);
+        assert!(lines[2].ends_with("| -1 | Read |  |  |  | PLC 1 | 100 ms |  |  |  | a \\| b |"));
+        assert!(lines[3].ends_with("|  |  |  |  |  |  |  |  |  |  |  |  |"));
+        // 記録の無いノードだけなら列を足さない
+        let csv = export_nodes(editor.set(), &ids(&["ns=1;i=4"]), ExportFormat::Csv, &[]).unwrap();
+        assert!(csv.starts_with("NodeClass,") && csv.lines().next().unwrap().ends_with(",Value"));
+    }
+
+    #[test]
+    fn names_the_access_levels() {
+        let names: Vec<String> = [0, 1, 2, 3, 5].into_iter().map(access_level_name).collect();
+        assert_eq!(names, ["0", "Read", "Write", "ReadWrite", "5"]);
     }
 
     #[test]
@@ -340,8 +474,8 @@ in degrees</Description>
         .unwrap();
         assert_eq!(
             csv,
-            "NodeClass,NodeId,BrowseName,DisplayName,Parent,TypeDefinition,DataType,Description\r\n\
-             Object,ns=1;i=4,1:Pump,Pump,ns=1;i=1,,,\r\n"
+            "NodeClass,NodeId,BrowseName,DisplayName,Parent,TypeDefinition,DataType,Description,ModellingRule,ValueRank,AccessLevel,EngineeringUnits,EURange,Value\r\n\
+             Object,ns=1;i=4,1:Pump,Pump,ns=1;i=1,,,,,,,,,\r\n"
         );
         let xml = export_nodes(&set, &[], ExportFormat::NodeSet, &[ReleaseStatus::Draft]).unwrap();
         let written: Vec<String> = crate::xml::read_nodeset(&xml)

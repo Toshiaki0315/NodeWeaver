@@ -56,6 +56,63 @@ describe('AddTopLevelNodeForm', () => {
     expect(screen.getByRole('button', { name: 'ノードを追加' })).toBeDisabled();
   });
 
+  describe('Supertype', () => {
+    function renderWithTypes() {
+      const onAdd = vi.fn();
+      renderInEnglish(<AddTopLevelNodeForm namespacePrefix="1:" types={types} onAdd={onAdd} />);
+      return onAdd;
+    }
+
+    it('is offered for types only, with the types of the same class as candidates', () => {
+      renderWithTypes();
+      expect(screen.queryByLabelText('Supertype')).toBeNull();
+      fireEvent.change(screen.getByLabelText('NodeClass'), { target: { value: 'ObjectType' } });
+      const input = screen.getByLabelText('Supertype');
+      expect(input).toHaveValue('');
+      expect(input).toHaveAttribute('placeholder', 'Default (i=58)');
+      const candidates = [...document.querySelectorAll('datalist option')].map((option) =>
+        option.getAttribute('value'),
+      );
+      expect(candidates).toEqual(
+        types.filter((type) => type.nodeClass === 'ObjectType').map((type) => type.nodeId),
+      );
+      fireEvent.change(screen.getByLabelText('NodeClass'), { target: { value: 'DataType' } });
+      expect(screen.getByLabelText('Supertype')).toHaveAttribute('placeholder', 'Default (i=22)');
+    });
+
+    it('adds a type under the chosen supertype', () => {
+      const onAdd = renderWithTypes();
+      fireEvent.change(screen.getByLabelText('NodeClass'), { target: { value: 'ObjectType' } });
+      fireEvent.change(screen.getByLabelText('Supertype'), { target: { value: ' i=2041 ' } });
+      fireEvent.change(screen.getByLabelText('BrowseName'), {
+        target: { value: '1:OverheatEventType' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Add node' }));
+      expect(onAdd).toHaveBeenCalledWith({
+        nodeClass: 'ObjectType',
+        browseName: '1:OverheatEventType',
+        supertype: 'i=2041',
+      });
+    });
+
+    it('forgets the supertype when the node class changes', () => {
+      const onAdd = renderWithTypes();
+      fireEvent.change(screen.getByLabelText('NodeClass'), { target: { value: 'ObjectType' } });
+      fireEvent.change(screen.getByLabelText('Supertype'), { target: { value: 'i=2041' } });
+      fireEvent.change(screen.getByLabelText('NodeClass'), { target: { value: 'VariableType' } });
+      expect(screen.getByLabelText('Supertype')).toHaveValue('');
+      fireEvent.change(screen.getByLabelText('BrowseName'), { target: { value: '1:SpeedType' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add node' }));
+      expect(onAdd).toHaveBeenCalledWith({ nodeClass: 'VariableType', browseName: '1:SpeedType' });
+    });
+
+    it('labels the supertype in Japanese', () => {
+      renderInJapanese(<AddTopLevelNodeForm namespacePrefix="1:" types={types} onAdd={vi.fn()} />);
+      fireEvent.change(screen.getByLabelText('NodeClass'), { target: { value: 'ObjectType' } });
+      expect(screen.getByLabelText('上位の型')).toHaveAttribute('placeholder', '既定 (i=58)');
+    });
+  });
+
   describe('TypeDefinition', () => {
     function renderWithTypes() {
       const onAdd = vi.fn();

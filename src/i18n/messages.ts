@@ -73,6 +73,13 @@ const en = {
   failedToLoadTypes: (message: string) => `Failed to load type hierarchy: ${message}`,
   noTypes: 'This NodeSet defines no types',
   abstractMark: 'abstract',
+  showReferenceTypes: 'Show types of reference NodeSets',
+  viewType: (label: string) => `View ${label}`,
+  loadingType: 'Loading type…',
+  failedToLoadType: (message: string) => `Failed to load type: ${message}`,
+  referenceTypeReadOnly: 'Type of a reference NodeSet (read-only)',
+  typeMembers: 'Members',
+  noTypeMembers: 'This type has no members',
   validationIssues: (count: number) => `Validation issues (${count})`,
   issue: (issue: ValidationIssue): string => {
     switch (issue.kind) {
@@ -92,6 +99,14 @@ const en = {
         return `${issue.nodeId} lacks the mandatory child ${issue.browseName} of ${issue.typeDefinition}`;
       case 'duplicateBrowseName':
         return `${issue.nodeId} has ${issue.count} children named ${issue.browseName}`;
+      case 'declarationMismatch':
+        return `The ${issue.attribute} ${issue.actual} of ${issue.nodeId} does not match ${issue.expected} of its declaration ${issue.declaration}`;
+      case 'valueTypeMismatch':
+        return `The Value of ${issue.nodeId} is written as ${issue.valueType}, which does not match its DataType ${issue.dataType}`;
+      case 'invalidRange':
+        return `The range of ${issue.nodeId} has a low limit ${issue.low} above its high limit ${issue.high}`;
+      case 'missingModellingRule':
+        return `${issue.nodeId} is a child of the type or instance declaration ${issue.parent} but has no ModellingRule`;
       default:
         return untranslatedIssue(issue);
     }
@@ -117,6 +132,7 @@ const en = {
   apply: 'Apply',
   addChild: 'Add child',
   childBrowseName: 'Child BrowseName',
+  defaultInstanceName: 'Empty: the default name of the type',
   deleteNode: 'Delete node',
   duplicateNode: 'Duplicate node',
   moveNode: 'Move to another parent',
@@ -148,8 +164,17 @@ const en = {
   created: 'Created a new NodeSet',
   addNode: 'Add node',
   defaultTypeDefinition: 'Default',
+  addTypeMembers: 'Add members of the type',
+  addMembers: 'Add members',
+  declaredBy: 'Declared by',
+  placeholderChildName: (browseName: string) => `BrowseName of the new ${browseName}`,
+  failedToLoadTypeMembers: (message: string) =>
+    `Failed to load the members of the type: ${message}`,
+  supertype: 'Supertype',
+  defaultSupertype: (nodeId: string) => `Default (${nodeId})`,
   actions: 'Actions',
   removeReference: 'Remove',
+  referenceBundled: 'Bundled',
   removeReferenceLabel: ({ referenceType, target }: Reference) =>
     `Remove the ${referenceType} reference to ${target}`,
   referenceGraph: 'Reference graph',
@@ -206,6 +231,46 @@ const en = {
         return `${error.name}: Low (${error.low}) is greater than High (${error.high})`;
       case 'abstractType':
         return `${error.nodeId} is an abstract type and cannot be instantiated`;
+      case 'noDefaultBrowseName':
+        return `The type ${error.nodeId} has no DefaultInstanceBrowseName, so the instance needs a BrowseName`;
+      case 'translationNeedsLocale':
+        return 'A translation needs a locale';
+      case 'noOwnNamespace':
+        return 'The NodeSet has no namespace of its own';
+      case 'duplicateLocale':
+        return `There is more than one text for the locale ${error.locale}`;
+      case 'invalidSamplingInterval':
+        return `MinimumSamplingInterval “${error.value}” is not a number of milliseconds (0 or more, or -1)`;
+      case 'invalidRole':
+        return `Role “${error.role}” is not a NodeId or an alias`;
+      case 'duplicateRole':
+        return `There is more than one permission for the role ${error.role}`;
+      case 'notAnObject':
+        return `Node ${error.nodeId} is not an Object`;
+      case 'notAnEventType':
+        return `Node ${error.nodeId} is not an ObjectType, so it cannot be a generated event`;
+      case 'notAStateMachine':
+        return `Node ${error.nodeId} is not an ObjectType, so it cannot have States and Transitions`;
+      case 'notAState':
+        return `Node ${error.nodeId} is not a State of this state machine`;
+      case 'initialStateExists':
+        return `The state machine already has the initial state ${error.nodeId}`;
+      case 'numberInUse':
+        return `The number ${error.number} is already used`;
+      case 'childNameInUse':
+        return `There is already a child named ${error.browseName}`;
+      case 'notAnInstance':
+        return `Node ${error.nodeId} is not an Object or Variable`;
+      case 'memberNotFound':
+        return `The type of ${error.nodeId} has no member ${error.browseName} to add`;
+      case 'memberAlreadyExists':
+        return `${error.nodeId} already has a child named ${error.browseName}`;
+      case 'placeholderNeedsName':
+        return `A child made from the placeholder ${error.browseName} needs a BrowseName`;
+      case 'supertypeCycle':
+        return `${error.nodeId} cannot be a subtype of itself or of one of its subtypes`;
+      case 'supertypeClassMismatch':
+        return `${error.supertype} is not the same kind of type as ${error.nodeId}`;
       case 'notAMethod':
         return `Node ${error.nodeId} is not a Method`;
       case 'emptyArgumentName':
@@ -328,6 +393,43 @@ const en = {
   },
   variableAttributes: (nodeClass: string) => `${nodeClass} attributes`,
   typeAttributes: 'Type attributes',
+  methodAttributes: 'Method attributes',
+  moreAttributes: 'More attributes',
+  accessAndPermissions: 'Access and permissions',
+  stateMachine: 'State machine',
+  states: 'States',
+  transitions: 'Transitions',
+  noStates: 'No states yet',
+  elementNumber: 'Number',
+  nextNumber: 'Next number',
+  initialState: 'Initial state',
+  initialMark: 'Initial',
+  fromState: 'From',
+  toState: 'To',
+  addState: 'Add state',
+  addTransition: 'Add transition',
+  designNotes: 'Design notes',
+  designNotesHelp:
+    'Items for the design document only. They are saved as a NodeWeaver extension of the node and added to exported CSV and Markdown tables.',
+  designNoteFields: {
+    owner: 'Owner',
+    updateCycle: 'Update cycle',
+    retention: 'Retention',
+    errorCondition: 'Error condition',
+    verification: 'Verification',
+    remarks: 'Remarks',
+  },
+  namespaceDefault: 'Namespace default',
+  accessRestrictionsHint: 'Bits: 1 SigningRequired, 2 EncryptionRequired, 4 SessionRequired',
+  roleOf: (n: number) => `Role ${n}`,
+  permissionOfRole: (permission: string, n: number) => `${permission} of role ${n}`,
+  addRolePermission: 'Add role permission',
+  removeRolePermission: (n: number) => `Remove role permission ${n}`,
+  translationsOf: (attribute: string) => `${attribute} translations`,
+  translationLocale: (attribute: string, n: number) => `${attribute} locale ${n}`,
+  translationText: (attribute: string, n: number) => `${attribute} text ${n}`,
+  addTranslation: (attribute: string) => `Add ${attribute} translation`,
+  removeTranslation: (attribute: string, n: number) => `Remove ${attribute} translation ${n}`,
   analogProperties: 'Analog item properties',
   searchUnits: 'Search units',
   noUnit: 'None',
@@ -355,6 +457,9 @@ const en = {
   moveFieldUp: (n: number) => `Move field ${n} up`,
   moveFieldDown: (n: number) => `Move field ${n} down`,
   modelInfoTitle: 'Model info',
+  addNamespaceMetadata: 'Create NamespaceMetadata',
+  namespaceMetadataHelp:
+    'Creates the NamespaceMetadata object of this namespace (NamespaceUri, NamespaceVersion, NamespacePublicationDate, …) under Namespaces of the Server from the applied model info. If it already exists, its version and publication date are updated.',
   namespaces: 'Namespaces',
   noNamespaces: 'No namespaces',
   namespaceLabel: (index: number) => `Namespace ${index}`,
@@ -402,6 +507,10 @@ const en = {
     unknownDataType: 'Unknown DataTypes',
     missingMandatoryChild: 'Missing mandatory children',
     duplicateBrowseName: 'Children with the same BrowseName',
+    declarationMismatch: 'DataType or ValueRank differing from the type',
+    valueTypeMismatch: 'Value not matching the DataType',
+    invalidRange: 'Range with Low above High',
+    missingModellingRule: 'Children of types without a ModellingRule',
   } as Record<ValidationRule, string>,
   runRule: (name: string) => `Run ${name}`,
   ruleSeverity: (name: string) => `Severity of ${name}`,
@@ -409,7 +518,7 @@ const en = {
   restoreDefaults: 'Restore defaults',
   referenceNodeSetsTitle: 'Reference NodeSets',
   referenceNodeSetsHelp:
-    'Types of these NodeSets can be chosen as DataTypes and reference targets. They are not edited or saved.',
+    'Types of these NodeSets can be chosen as DataTypes and reference targets. They are not edited or saved. The OPC UA base NodeSet (Opc.Ua.NodeSet2.xml) is bundled, so the standard types can be chosen without loading it.',
   noReferenceNodeSets: 'No reference NodeSets are loaded',
   file: 'File',
   namespace: 'Namespace',
@@ -448,7 +557,7 @@ const en = {
   exported: (fileName: string) => `Exported to ${fileName}`,
   csvNodesTitle: 'Add nodes from CSV',
   csvNodesHelp:
-    'Each row of the CSV makes one node. Use the columns of an exported table: NodeClass and BrowseName are required; NodeId, DisplayName, Parent, ReferenceType, TypeDefinition, DataType, Description and ModellingRule are optional. Parent may also be the BrowseName of another row, so an ObjectType can be made with its children; NodeClass Property makes a Variable of PropertyType. Children of types get the Mandatory ModellingRule unless the row says otherwise (None for no rule).',
+    'Each row of the CSV makes one node. Use the columns of an exported table: NodeClass and BrowseName are required; NodeId, DisplayName, Parent, ReferenceType, TypeDefinition, DataType, Description and ModellingRule are optional. Parent may also be the BrowseName of another row, so an ObjectType can be made with its children; NodeClass Property makes a Variable of PropertyType. Children of types get the Mandatory ModellingRule unless the row says otherwise (None for no rule). Variables may also have ValueRank, AccessLevel (Read, Write, ReadWrite or a number), EngineeringUnits (a UNECE code such as CEL, or its symbol), EURange (low..high) and Value (for the built-in scalar DataTypes; arrays are separated with commas).',
   csvSummary: (adding: number, skipped: number) =>
     `${adding === 0 ? 'No nodes' : adding === 1 ? '1 node' : `${adding} nodes`} will be added.` +
     (skipped > 0
@@ -508,6 +617,8 @@ const en = {
         return `Unknown ModellingRule ${problem.value}`;
       case 'modellingRuleOnType':
         return 'Types cannot have a ModellingRule';
+      case 'invalidColumn':
+        return `${problem.column} ${problem.value} cannot be used`;
       case 'parentNotFound':
         return `Parent ${problem.nodeId} was not found`;
       case 'needsParent':
@@ -594,12 +705,13 @@ const en = {
     {
       heading: 'Editing nodes',
       items: [
-        'The Attributes tab edits attributes such as the DisplayName, the DataType, ValueRank and Value of Variables, the arguments of Methods and the definition of DataTypes.',
+        'The Attributes tab edits attributes such as the DisplayName, the DataType, ValueRank and Value of Variables, the EventNotifier of Objects, the Executable attribute and the arguments of Methods and the definition of DataTypes. “More attributes” edits the SymbolicName, ReleaseStatus (Draft, Deprecated), Category and Documentation, and the translations of the DisplayName and Description (further locales). “Access and permissions” edits the WriteMask, UserWriteMask, AccessRestrictions and RolePermissions of a node, and the MinimumSamplingInterval of Variables.',
         'Instance declarations under a type have a ModellingRule (Mandatory, Optional or a placeholder). Types have IsAbstract, and reference types also have Symmetric and an InverseName.',
         'Analog items (AnalogItemType and the like) have EngineeringUnits, chosen from the UNECE units, and an EURange and InstrumentRange.',
-        '“Add child” creates a child. Choosing a type creates an instance of it with its instance declarations, including the mandatory members of the Interfaces the type implements (add a HasInterface reference to the type to implement one).',
-        'The form under the tree adds top-level nodes, such as types and objects under Objects.',
+        '“Add child” creates a child. Choosing a type creates an instance of it with its instance declarations, including the mandatory members of the Interfaces the type implements (add a HasInterface reference to the type to implement one). Only mandatory members are created: “Add members of the type” on the new instance adds the optional ones you choose, and children made from placeholders (enter the BrowseName of the child). To add an AddIn, choose HasAddIn as the reference type and the type of the AddIn; leave the BrowseName empty to use the default name of the type (DefaultInstanceBrowseName).',
+        'The form under the tree adds top-level nodes, such as types and objects under Objects. When you add a type, “Supertype” sets the type it derives from (a type of a reference NodeSet, or the NodeId of a standard type such as i=2041). “Supertype” in the details of a type changes it later.',
         '“Add reference” adds a reference, and “Remove” in the reference list removes one.',
+        'For events and alarms, add HasNotifier or HasEventSource from the Object that reports events (its EventNotifier gets SubscribeToEvents), GeneratesEvent or AlwaysGeneratesEvent from a type or Method to the EventType (an ObjectType whose supertype is BaseEventType, i=2041), and HasCondition to an alarm or its type.',
         '“Change NodeId” gives a node another NodeId, and everything that points to it follows. “Renumber with children” numbers the selected nodes and their children from a NodeId you choose.',
         'The Graph tab draws the references of the selected node.',
       ],
@@ -616,7 +728,7 @@ const en = {
       heading: 'Types and other NodeSets',
       items: [
         '“Reference NodeSets…” in the Model menu loads the NodeSets of required models, such as DI, so that you can use their types and validate against them. They are loaded again the next time you start the app. “Search UA Cloud Library…” finds NodeSets published by the OPC Foundation and loads them as reference NodeSets or imports nodes from them, using your API key of the UA Cloud Library. “Validation settings…” chooses which checks run and whether their problems are errors or warnings.',
-        'The “Type hierarchy” tab above the tree shows the types of the NodeSet under their supertypes. The details of a type list the members it inherits from its supertypes and Interfaces, and which type each comes from.',
+        'The “Type hierarchy” tab above the tree shows the types of the NodeSet under their supertypes. The details of a type list the members it inherits from its supertypes and Interfaces, and which type each comes from. An ObjectType whose supertype is FiniteStateMachineType (i=2771) gets a “State machine” section, which lists its States and Transitions and adds new ones (a StateType or InitialStateType Object with its StateNumber, and a TransitionType Object with its TransitionNumber and its FromState and ToState references). “Show types of reference NodeSets” adds the types of the bundled base NodeSet and the loaded reference NodeSets to the tree; choosing one shows its attributes and members (read-only).',
         'In the File menu, “Import nodes…” copies nodes with their children from another NodeSet.',
         '“Export…” writes a table of the nodes as CSV or Markdown, the chosen nodes with the nodes they depend on as a new NodeSet2 XML, their DataTypes as an XML Schema or a JSON Schema, or the nodes as a UA-ModelCompiler ModelDesign XML, optionally leaving out Draft or Deprecated nodes, and “Add from CSV…” creates nodes from the rows of a CSV file, including ObjectTypes with their Properties, Variables and Methods.',
         '“Open ModelDesign…” makes a new NodeSet from a UA-ModelCompiler ModelDesign XML file. Instances get the Mandatory children of their types, and the status bar lists the names that could not be resolved.',
@@ -716,6 +828,13 @@ const ja: Messages = {
   failedToLoadTypes: (message) => `型階層を読み込めませんでした: ${message}`,
   noTypes: 'この NodeSet は型を定義していません',
   abstractMark: '抽象',
+  showReferenceTypes: '参照用 NodeSet の型も表示',
+  viewType: (label) => `${label} を表示`,
+  loadingType: '型を読み込み中…',
+  failedToLoadType: (message) => `型を読み込めませんでした: ${message}`,
+  referenceTypeReadOnly: '参照用 NodeSet の型（閲覧のみ）',
+  typeMembers: 'メンバー',
+  noTypeMembers: 'この型にはメンバーがありません',
   validationIssues: (count) => `検証の問題 (${count})`,
   issue: (issue) => {
     switch (issue.kind) {
@@ -735,6 +854,14 @@ const ja: Messages = {
         return `${issue.nodeId} に型 ${issue.typeDefinition} の Mandatory な子 ${issue.browseName} がありません`;
       case 'duplicateBrowseName':
         return `${issue.nodeId} の子に BrowseName ${issue.browseName} が ${issue.count} 個あります`;
+      case 'declarationMismatch':
+        return `${issue.nodeId} の ${issue.attribute} ${issue.actual} は、型の宣言 ${issue.declaration} の ${issue.expected} と合いません`;
+      case 'valueTypeMismatch':
+        return `${issue.nodeId} の Value は ${issue.valueType} として書かれていて、DataType ${issue.dataType} と合いません`;
+      case 'invalidRange':
+        return `${issue.nodeId} の範囲は下限 ${issue.low} が上限 ${issue.high} より大きくなっています`;
+      case 'missingModellingRule':
+        return `${issue.nodeId} は型またはインスタンス宣言 ${issue.parent} の子ですが、ModellingRule がありません`;
       default:
         return untranslatedIssue(issue);
     }
@@ -760,6 +887,7 @@ const ja: Messages = {
   apply: '適用',
   addChild: '子ノードを追加',
   childBrowseName: '子の BrowseName',
+  defaultInstanceName: '空なら型の既定の名前',
   deleteNode: 'ノードを削除',
   duplicateNode: 'ノードを複製',
   moveNode: '別の親へ移動',
@@ -791,8 +919,16 @@ const ja: Messages = {
   created: '新しい NodeSet を作成しました',
   addNode: 'ノードを追加',
   defaultTypeDefinition: '既定',
+  addTypeMembers: '型のメンバーを追加',
+  addMembers: 'メンバーを追加',
+  declaredBy: '宣言元',
+  placeholderChildName: (browseName) => `新しい ${browseName} の BrowseName`,
+  failedToLoadTypeMembers: (message) => `型のメンバーを読み込めませんでした: ${message}`,
+  supertype: '上位の型',
+  defaultSupertype: (nodeId: string) => `既定 (${nodeId})`,
   actions: '操作',
   removeReference: '削除',
+  referenceBundled: '同梱',
   removeReferenceLabel: ({ referenceType, target }) => `${target} への ${referenceType} 参照を削除`,
   referenceGraph: '参照関係図',
   graphOmitted: (n) => `ほかに ${n} 個のつながったノードがあります（図には出していません）`,
@@ -848,6 +984,46 @@ const ja: Messages = {
         return `${error.name}: Low（${error.low}）が High（${error.high}）より大きくなっています`;
       case 'abstractType':
         return `${error.nodeId} は抽象型のため、インスタンスを作れません`;
+      case 'noDefaultBrowseName':
+        return `型 ${error.nodeId} には DefaultInstanceBrowseName が無いので、インスタンスの BrowseName が要ります`;
+      case 'translationNeedsLocale':
+        return '翻訳にはロケールが要ります';
+      case 'noOwnNamespace':
+        return 'この NodeSet には自身の名前空間がありません';
+      case 'duplicateLocale':
+        return `ロケール ${error.locale} の文が複数あります`;
+      case 'invalidSamplingInterval':
+        return `MinimumSamplingInterval「${error.value}」はミリ秒の数（0 以上、または -1）ではありません`;
+      case 'invalidRole':
+        return `ロール「${error.role}」は NodeId でも Alias でもありません`;
+      case 'duplicateRole':
+        return `ロール ${error.role} の権限が複数あります`;
+      case 'notAnObject':
+        return `ノード ${error.nodeId} は Object ではありません`;
+      case 'notAnEventType':
+        return `ノード ${error.nodeId} は ObjectType ではないので、発生するイベントにできません`;
+      case 'notAStateMachine':
+        return `ノード ${error.nodeId} は ObjectType ではないので、State と Transition を持てません`;
+      case 'notAState':
+        return `ノード ${error.nodeId} は、このステートマシンの State ではありません`;
+      case 'initialStateExists':
+        return `このステートマシンには、すでに最初の状態 ${error.nodeId} があります`;
+      case 'numberInUse':
+        return `番号 ${error.number} はすでに使われています`;
+      case 'childNameInUse':
+        return `${error.browseName} という名前の子がすでにあります`;
+      case 'notAnInstance':
+        return `ノード ${error.nodeId} は Object でも Variable でもありません`;
+      case 'memberNotFound':
+        return `${error.nodeId} の型には、追加できるメンバー ${error.browseName} がありません`;
+      case 'memberAlreadyExists':
+        return `${error.nodeId} には、すでに ${error.browseName} という子があります`;
+      case 'placeholderNeedsName':
+        return `Placeholder ${error.browseName} から作る子には BrowseName が要ります`;
+      case 'supertypeCycle':
+        return `${error.nodeId} を、自身やその下位の型の下位の型にはできません`;
+      case 'supertypeClassMismatch':
+        return `${error.supertype} は ${error.nodeId} と同じ種類の型ではありません`;
       case 'notAMethod':
         return `ノード ${error.nodeId} は Method ではありません`;
       case 'emptyArgumentName':
@@ -970,6 +1146,43 @@ const ja: Messages = {
   },
   variableAttributes: (nodeClass) => `${nodeClass} の属性`,
   typeAttributes: '型の属性',
+  methodAttributes: 'Method の属性',
+  moreAttributes: 'そのほかの属性',
+  accessAndPermissions: 'アクセスと権限',
+  stateMachine: 'ステートマシン',
+  states: '状態',
+  transitions: '遷移',
+  noStates: '状態はまだありません',
+  elementNumber: '番号',
+  nextNumber: '次の番号',
+  initialState: '最初の状態',
+  initialMark: '初期',
+  fromState: '遷移元',
+  toState: '遷移先',
+  addState: '状態を追加',
+  addTransition: '遷移を追加',
+  designNotes: '設計メモ',
+  designNotesHelp:
+    '設計書だけに書く項目です。ノードの NodeWeaver の拡張（Extensions）として保存し、CSV・Markdown の表にも書き出します。',
+  designNoteFields: {
+    owner: '担当',
+    updateCycle: '更新周期',
+    retention: '保持性',
+    errorCondition: 'エラー条件',
+    verification: '検証方法',
+    remarks: '備考',
+  },
+  namespaceDefault: '名前空間の既定',
+  accessRestrictionsHint: 'ビット: 1 SigningRequired、2 EncryptionRequired、4 SessionRequired',
+  roleOf: (n) => `ロール ${n}`,
+  permissionOfRole: (permission, n) => `ロール ${n} の ${permission}`,
+  addRolePermission: 'ロールの権限を追加',
+  removeRolePermission: (n) => `ロールの権限 ${n} を削除`,
+  translationsOf: (attribute) => `${attribute} の翻訳`,
+  translationLocale: (attribute, n) => `${attribute} のロケール ${n}`,
+  translationText: (attribute, n) => `${attribute} の文 ${n}`,
+  addTranslation: (attribute) => `${attribute} の翻訳を追加`,
+  removeTranslation: (attribute, n) => `${attribute} の翻訳 ${n} を削除`,
   analogProperties: 'アナログ値のプロパティ',
   searchUnits: '単位を検索',
   noUnit: 'なし',
@@ -997,6 +1210,9 @@ const ja: Messages = {
   moveFieldUp: (n) => `フィールド ${n} を上へ移動`,
   moveFieldDown: (n) => `フィールド ${n} を下へ移動`,
   modelInfoTitle: 'モデル情報',
+  addNamespaceMetadata: 'NamespaceMetadata を作成',
+  namespaceMetadataHelp:
+    'この名前空間の NamespaceMetadata オブジェクト（NamespaceUri・NamespaceVersion・NamespacePublicationDate など）を、適用済みのモデル情報から Server の Namespaces の下に作ります。すでにあるときは、版と発行日を更新します。',
   namespaces: '名前空間',
   noNamespaces: '名前空間はありません',
   namespaceLabel: (index) => `名前空間 ${index}`,
@@ -1044,6 +1260,10 @@ const ja: Messages = {
     unknownDataType: '解決できない DataType',
     missingMandatoryChild: 'Mandatory な子の欠落',
     duplicateBrowseName: '子の BrowseName の重複',
+    declarationMismatch: '型の宣言と合わない DataType・ValueRank',
+    valueTypeMismatch: 'DataType と合わない Value',
+    invalidRange: '下限が上限より大きい範囲',
+    missingModellingRule: '型の子の ModellingRule の欠落',
   },
   runRule: (name) => `${name} を実行する`,
   ruleSeverity: (name) => `${name} の重要度`,
@@ -1051,7 +1271,7 @@ const ja: Messages = {
   restoreDefaults: '初めの設定に戻す',
   referenceNodeSetsTitle: '参照 NodeSet',
   referenceNodeSetsHelp:
-    'ここで読み込んだ NodeSet の型を DataType や参照先として選べます。読み込んだ NodeSet は編集・保存しません。',
+    'ここで読み込んだ NodeSet の型を DataType や参照先として選べます。読み込んだ NodeSet は編集・保存しません。OPC UA の基本 NodeSet（Opc.Ua.NodeSet2.xml）は同梱しているので、読み込まなくても標準の型を選べます。',
   noReferenceNodeSets: '参照 NodeSet はまだ読み込まれていません',
   file: 'ファイル',
   namespace: '名前空間',
@@ -1086,7 +1306,7 @@ const ja: Messages = {
   exported: (fileName) => `${fileName} に書き出しました`,
   csvNodesTitle: 'CSV からノードを追加',
   csvNodesHelp:
-    'CSV の 1 行から 1 つのノードを作ります。書き出した表と同じ列を使います（NodeClass と BrowseName は必須、NodeId・DisplayName・Parent・ReferenceType・TypeDefinition・DataType・Description・ModellingRule は省略できます）。Parent には別の行の BrowseName も書けるので、ObjectType を子ノードごと作れます。NodeClass を Property にすると PropertyType の Variable を作ります。型の子には、行で指定しなければ ModellingRule の Mandatory を付けます（付けないときは None）。',
+    'CSV の 1 行から 1 つのノードを作ります。書き出した表と同じ列を使います（NodeClass と BrowseName は必須、NodeId・DisplayName・Parent・ReferenceType・TypeDefinition・DataType・Description・ModellingRule は省略できます）。Variable には ValueRank・AccessLevel（Read・Write・ReadWrite または数）・EngineeringUnits（CEL などの UNECE のコードか記号）・EURange（下限..上限）・Value（組み込みのスカラー型。配列は「,」区切り）も書けます。Parent には別の行の BrowseName も書けるので、ObjectType を子ノードごと作れます。NodeClass を Property にすると PropertyType の Variable を作ります。型の子には、行で指定しなければ ModellingRule の Mandatory を付けます（付けないときは None）。',
   csvSummary: (adding, skipped) =>
     `${adding} 件のノードを追加します。` +
     (skipped > 0 ? `${skipped} 行は問題があるため追加しません。` : ''),
@@ -1143,6 +1363,8 @@ const ja: Messages = {
         return `ModellingRule ${problem.value} はありません`;
       case 'modellingRuleOnType':
         return '型には ModellingRule を付けられません';
+      case 'invalidColumn':
+        return `${problem.column} の ${problem.value} は使えません`;
       case 'parentNotFound':
         return `親 ${problem.nodeId} が見つかりません`;
       case 'needsParent':
@@ -1226,12 +1448,13 @@ const ja: Messages = {
     {
       heading: 'ノードの編集',
       items: [
-        '「属性」タブで、DisplayName などの属性、Variable の DataType・ValueRank・Value、Method の引数、DataType の定義を編集します。',
+        '「属性」タブで、DisplayName などの属性、Variable の DataType・ValueRank・Value、Object の EventNotifier、Method の Executable と引数、DataType の定義を編集します。「そのほかの属性」では、SymbolicName・ReleaseStatus（Draft・Deprecated）・Category・Documentation と、DisplayName・Description の翻訳（2 つ目以降のロケール）を編集します。「アクセスと権限」では、WriteMask・UserWriteMask・AccessRestrictions・RolePermissions と、Variable の MinimumSamplingInterval を編集します。',
         '型の下のインスタンス宣言では ModellingRule（Mandatory・Optional・Placeholder）を選べます。型では IsAbstract を、参照型ではさらに Symmetric と InverseName を編集します。',
         'アナログ値（AnalogItemType など）では、EngineeringUnits を UNECE の単位から検索して選び、EURange・InstrumentRange を設定できます。',
-        '「子ノードを追加」で子を作ります。型を選ぶと、インスタンス宣言ごとその型のインスタンスを作ります。型が実装する Interface の Mandatory な子も作ります（型に Interface を実装させるには、型に HasInterface の参照を加えます）。',
-        'ツリーの下のフォームで、型や Objects の下のオブジェクトなど最上位のノードを追加します。',
+        '「子ノードを追加」で子を作ります。型を選ぶと、インスタンス宣言ごとその型のインスタンスを作ります。作るのは Mandatory な子だけで、Optional な子や Placeholder から作る子は、作ったインスタンスの「型のメンバーを追加」で選んで加えます（Placeholder は、作る子の BrowseName を入れます）。AddIn は、参照型に HasAddIn を、型に AddIn の型を選んで加えます。BrowseName を空にすると、型の既定の名前（DefaultInstanceBrowseName）になります。型が実装する Interface の Mandatory な子も作ります（型に Interface を実装させるには、型に HasInterface の参照を加えます）。',
+        'ツリーの下のフォームで、型や Objects の下のオブジェクトなど最上位のノードを追加します。型を追加するときは「上位の型」に継承元を指定できます（参照用 NodeSet の型や、i=2041 のような標準の型の NodeId も使えます）。型の詳細の「上位の型」で、あとから継承元を変えられます。',
         '「参照を追加」で参照を加え、参照の一覧の「削除」で取り除きます。',
+        'イベントとアラームでは、イベントを通知する Object から HasNotifier・HasEventSource を張り（その Object の EventNotifier に SubscribeToEvents が立ちます）、型や Method から EventType（上位の型が BaseEventType（i=2041）の ObjectType）へ GeneratesEvent・AlwaysGeneratesEvent を、アラームやその型へ HasCondition を張ります。',
         '「NodeId の変更」でノードの NodeId を変えると、そのノードを指すものも書き換わります。「子孫ごと番号を振り直す」で、選んだノードと子孫に指定した NodeId から番号を振ります。',
         '「グラフ」タブで、選んだノードの参照関係を図で見られます。',
       ],
@@ -1248,7 +1471,7 @@ const ja: Messages = {
       heading: '型とほかの NodeSet',
       items: [
         '「モデル」メニューの「参照 NodeSet…」で DI など RequiredModel の NodeSet を読み込むと、その型を使ったり、それに照らして検証したりできます。読み込んだものは次の起動時にも読み込みます。「UA Cloud Library で探す…」では、OPC Foundation が公開している NodeSet を、UA Cloud Library の API キーを使って探し、参照用に読み込んだりノードを取り込んだりできます。「検証の設定…」では、実行する検証の項目と、問題をエラー・警告のどちらにするかを選べます。',
-        'ツリーの上の「型階層」タブで、NodeSet の型を上位の型の下に並べて表示します。型の詳細には、上位の型や Interface から継承した子ノードと、その継承元を表示します。',
+        'ツリーの上の「型階層」タブで、NodeSet の型を上位の型の下に並べて表示します。型の詳細には、上位の型や Interface から継承した子ノードと、その継承元を表示します。上位の型が FiniteStateMachineType（i=2771）の ObjectType には「ステートマシン」の欄が出て、State と Transition を一覧し、追加できます（StateType・InitialStateType の Object と StateNumber、TransitionType の Object と TransitionNumber、FromState・ToState の参照を作ります）。「参照用 NodeSet の型も表示」にチェックを入れると、同梱の基本 NodeSet と読み込んだ参照用 NodeSet の型も木に並び、選ぶとその属性とメンバーを表示します（閲覧のみ）。',
         '「ファイル」メニューの「取り込み…」で、別の NodeSet のノードを子孫ごと取り込みます。',
         '「書き出し…」でノードの一覧を CSV・Markdown の表に、選んだノードと依存するノードを新しい NodeSet2 XML に、その DataType を XML Schema・JSON Schema に、ノードを UA-ModelCompiler の ModelDesign XML に書き出し（Draft・Deprecated のノードは除くこともできます）、「CSV から追加…」で CSV の行からノードをまとめて作ります（ObjectType も、その Property・Variable・Method ごと作れます）。',
         '「ModelDesign を開く…」で、UA-ModelCompiler の ModelDesign XML から新しい NodeSet を作ります。インスタンスには型の Mandatory な子を補い、解決できなかった名前はステータスバーに表示します。',

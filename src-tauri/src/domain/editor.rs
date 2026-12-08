@@ -5,17 +5,26 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::access::{update_access, AccessAttributes};
+use super::addin::default_instance_browse_name;
 use super::analog::{update_analog, AnalogUpdate};
 use super::csv_nodes::CsvError;
 use super::definition::update_definition;
+use super::design_notes::{set_design_notes, DesignNotes};
+use super::events::{check_event_reference, subscribe_to_events};
 use super::graph::OTHER_REFERENCE_TYPES;
 use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
 use super::instantiate::instantiate;
+use super::members::{add_members, MemberChoice};
+use super::metadata::{update_metadata, NodeMetadata};
 use super::method_arguments::{update_method_arguments, ArgumentDirection};
 use super::model_info::update_model_info;
+use super::namespace_metadata::add_namespace_metadata;
 use super::references::{ReferenceLibrary, ReferenceView};
 use super::renumber::{change_node_ids, renumber_nodes};
+use super::state_machine::{add_state, add_transition};
 use super::subtree::{duplicate_node, duplicate_nodes, move_node, move_nodes, move_nodes_into};
+use super::supertype::change_supertype;
 use super::type_attributes::{
     set_modelling_rule, update_type_attributes, ModellingRule, TypeAttributes,
 };
@@ -85,11 +94,66 @@ pub enum Edit {
         #[serde(default)]
         parent: Option<ParentLink>,
     },
-    /// 最上位にノードを追加する。インスタンスは Objects フォルダの下に、型は標準の基底型のサブタイプにする
+    /// 最上位にノードを追加する。インスタンスは Objects フォルダの下に置く。
+    /// 型は `supertype` のサブタイプにし、省略時は標準の基底型のサブタイプにする
     AddTopLevelNode {
         node_class: NodeClass,
         browse_name: QualifiedName,
+        #[serde(default)]
+        supertype: Option<NodeId>,
     },
+    /// Object・Variable に、型のインスタンス宣言（Optional・Placeholder など）から選んだ子を加える
+    AddTypeMembers {
+        node_id: NodeId,
+        members: Vec<MemberChoice>,
+    },
+    /// Object の EventNotifier（イベントを購読できるか・履歴を読み書きできるかのビット）を置き換える
+    SetEventNotifier { node_id: NodeId, event_notifier: u8 },
+    /// Method を実行できるか（Executable）を置き換える
+    SetExecutable { node_id: NodeId, executable: bool },
+    /// SymbolicName・ReleaseStatus・Category・Documentation と、2 つ目以降のロケールの
+    /// DisplayName・Description を置き換える
+    UpdateNodeMetadata {
+        node_id: NodeId,
+        #[serde(flatten)]
+        metadata: NodeMetadata,
+    },
+    /// WriteMask・UserWriteMask・AccessRestrictions・RolePermissions と、Variable の
+    /// MinimumSamplingInterval を置き換える
+    UpdateAccess {
+        node_id: NodeId,
+        #[serde(flatten)]
+        access: AccessAttributes,
+    },
+    /// 設計書だけに書く項目（担当・更新周期など）を置き換える
+    SetDesignNotes {
+        node_id: NodeId,
+        #[serde(flatten)]
+        notes: DesignNotes,
+    },
+    /// ステートマシンの型に State を足す（`number` を省くと次の番号。`initial` なら最初の状態）
+    AddState {
+        node_id: NodeId,
+        browse_name: QualifiedName,
+        #[serde(default)]
+        number: Option<u32>,
+        #[serde(default)]
+        initial: bool,
+    },
+    /// ステートマシンの型に、State `from` から `to` への Transition を足す
+    AddTransition {
+        node_id: NodeId,
+        browse_name: QualifiedName,
+        #[serde(default)]
+        number: Option<u32>,
+        from: NodeId,
+        to: NodeId,
+    },
+    /// この NodeSet の名前空間の NamespaceMetadata（NamespaceMetadataType のインスタンス）を、
+    /// モデル情報から作る（すでにあれば版と発行日を合わせる）
+    AddNamespaceMetadata,
+    /// 型の上位の型（HasSubtype）を変える。上位の型は参照用 NodeSet や標準の型でもよい
+    ChangeSupertype { node_id: NodeId, supertype: NodeId },
     /// 共通属性（BrowseName / DisplayName / Description）を置き換える
     UpdateNode {
         node_id: NodeId,
@@ -144,7 +208,9 @@ pub enum Edit {
     /// `parent` 省略時は Objects フォルダの下に置く
     Instantiate {
         type_id: NodeId,
-        browse_name: QualifiedName,
+        /// 省略時は型の DefaultInstanceBrowseName（AddIn の既定の名前）を使う
+        #[serde(default)]
+        browse_name: Option<QualifiedName>,
         #[serde(default)]
         parent: Option<ParentLink>,
     },
@@ -242,6 +308,52 @@ pub enum EditError {
     },
     #[error("Symmetric reference type {0} cannot have an InverseName")]
     SymmetricWithInverseName(NodeId),
+    #[error("The type {0} has no DefaultInstanceBrowseName, so the instance needs a BrowseName")]
+    NoDefaultBrowseName(NodeId),
+    #[error("MinimumSamplingInterval {0} is not a number of milliseconds (0 or more, or -1)")]
+    InvalidSamplingInterval(String),
+    #[error("Role {0} is not a NodeId or an alias")]
+    InvalidRole(String),
+    #[error("There is more than one permission for the role {0}")]
+    DuplicateRole(String),
+    #[error("Node {0} is not an ObjectType, so it cannot be a generated event")]
+    NotAnEventType(NodeId),
+    #[error("Node {0} is not an ObjectType, so it cannot have States and Transitions")]
+    NotAStateMachine(NodeId),
+    #[error("Node {0} is not a State of this state machine")]
+    NotAState(NodeId),
+    #[error("The state machine already has the initial state {0}")]
+    InitialStateExists(NodeId),
+    #[error("The number {0} is already used")]
+    NumberInUse(u32),
+    #[error("There is already a child named {0}")]
+    ChildNameInUse(String),
+    #[error("The NodeSet has no namespace of its own")]
+    NoOwnNamespace,
+    #[error("A translation needs a locale")]
+    TranslationNeedsLocale,
+    #[error("There is more than one text for the locale {0}")]
+    DuplicateLocale(String),
+    #[error("Node {0} is not an Object")]
+    NotAnObject(NodeId),
+    #[error("Node {0} is not an Object or Variable")]
+    NotAnInstance(NodeId),
+    #[error("The type of {node_id} has no member {browse_name} to add")]
+    MemberNotFound {
+        node_id: NodeId,
+        browse_name: String,
+    },
+    #[error("{node_id} already has a child named {browse_name}")]
+    MemberAlreadyExists {
+        node_id: NodeId,
+        browse_name: String,
+    },
+    #[error("A child made from the placeholder {0} needs a BrowseName")]
+    PlaceholderNeedsName(String),
+    #[error("{0} cannot be a subtype of itself or of one of its subtypes")]
+    SupertypeCycle(NodeId),
+    #[error("{supertype} is not the same kind of type as {node_id}")]
+    SupertypeClassMismatch { node_id: NodeId, supertype: NodeId },
     #[error("{0} is an abstract type and cannot be instantiated")]
     AbstractType(NodeId),
     #[error("Namespace {0} is not in the namespace table of the model")]
@@ -482,6 +594,13 @@ pub(super) fn ns0(id: u32) -> NodeId {
     NodeId::numeric(0, id)
 }
 
+fn find_node_mut<'a>(set: &'a mut NodeSet, node_id: &NodeId) -> Result<&'a mut UANode, EditError> {
+    set.nodes
+        .iter_mut()
+        .find(|n| n.node_id() == node_id)
+        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))
+}
+
 fn apply_edit(
     set: &mut NodeSet,
     edit: Edit,
@@ -497,7 +616,68 @@ fn apply_edit(
         Edit::AddTopLevelNode {
             node_class,
             browse_name,
-        } => add_top_level_node(set, node_class, browse_name).map(Some),
+            supertype,
+        } => {
+            let node_id = add_top_level_node(set, node_class, browse_name)?;
+            if let Some(supertype) = supertype {
+                change_supertype(set, library, &node_id, supertype)?;
+            }
+            Ok(Some(node_id))
+        }
+        Edit::AddTypeMembers { node_id, members } => {
+            add_members(set, library, &node_id, members)?;
+            Ok(Some(node_id))
+        }
+        Edit::SetEventNotifier {
+            node_id,
+            event_notifier,
+        } => {
+            match find_node_mut(set, &node_id)? {
+                UANode::Object(object) => object.event_notifier = event_notifier,
+                _ => return Err(EditError::NotAnObject(node_id)),
+            }
+            Ok(Some(node_id))
+        }
+        Edit::SetExecutable {
+            node_id,
+            executable,
+        } => {
+            match find_node_mut(set, &node_id)? {
+                UANode::Method(method) => method.executable = executable,
+                _ => return Err(EditError::NotAMethod(node_id)),
+            }
+            Ok(Some(node_id))
+        }
+        Edit::UpdateNodeMetadata { node_id, metadata } => {
+            update_metadata(set, &node_id, metadata)?;
+            Ok(Some(node_id))
+        }
+        Edit::UpdateAccess { node_id, access } => {
+            update_access(set, &node_id, access)?;
+            Ok(Some(node_id))
+        }
+        Edit::SetDesignNotes { node_id, notes } => {
+            set_design_notes(set, &node_id, notes)?;
+            Ok(Some(node_id))
+        }
+        Edit::AddState {
+            node_id,
+            browse_name,
+            number,
+            initial,
+        } => add_state(set, &node_id, browse_name, number, initial).map(Some),
+        Edit::AddTransition {
+            node_id,
+            browse_name,
+            number,
+            from,
+            to,
+        } => add_transition(set, &node_id, browse_name, number, from, to).map(Some),
+        Edit::AddNamespaceMetadata => add_namespace_metadata(set).map(Some),
+        Edit::ChangeSupertype { node_id, supertype } => {
+            change_supertype(set, library, &node_id, supertype)?;
+            Ok(Some(node_id))
+        }
         Edit::UpdateNode {
             node_id,
             browse_name,
@@ -573,7 +753,12 @@ fn apply_edit(
             type_id,
             browse_name,
             parent,
-        } => instantiate(set, library, &type_id, browse_name, parent).map(Some),
+        } => {
+            let browse_name = browse_name
+                .or_else(|| default_instance_browse_name(set, library, &type_id))
+                .ok_or_else(|| EditError::NoDefaultBrowseName(type_id.clone()))?;
+            instantiate(set, library, &type_id, browse_name, parent).map(Some)
+        }
         Edit::UpdateMethodArguments {
             node_id,
             direction,
@@ -895,6 +1080,15 @@ fn add_reference(set: &mut NodeSet, relation: Relation) -> Result<NodeId, EditEr
             target: relation.target,
         });
     }
+    let (from, to) = if relation.is_forward {
+        (&relation.source, &relation.target)
+    } else {
+        (&relation.target, &relation.source)
+    };
+    let notifier = check_event_reference(set, &relation.reference_type, from, to)?;
+    if let Some(notifier) = notifier {
+        subscribe_to_events(set, &notifier);
+    }
     let source = relation.source;
     set.nodes[source_index]
         .base_mut()
@@ -1086,6 +1280,7 @@ fn new_node(class: NodeClass, base: NodeBase, parent_node_id: Option<NodeId>) ->
             access_level: defaults::ACCESS_LEVEL,
             user_access_level: defaults::ACCESS_LEVEL,
             historizing: false,
+            minimum_sampling_interval: None,
             value: None,
         }),
         NodeClass::Method => UANode::Method(UAMethod {
@@ -2055,6 +2250,7 @@ mod tests {
         Edit::AddTopLevelNode {
             node_class: class,
             browse_name: QualifiedName::parse(name).unwrap(),
+            supertype: None,
         }
     }
 
@@ -2116,6 +2312,68 @@ mod tests {
     }
 
     #[test]
+    fn adds_a_top_level_type_under_the_chosen_supertype() {
+        let mut editor = NodeSetEditor::new(crate::domain::new_nodeset("urn:boiler").unwrap());
+        let base_event_type = NodeId::numeric(0, 2041);
+        let focus = editor
+            .apply(Edit::AddTopLevelNode {
+                node_class: NodeClass::ObjectType,
+                browse_name: QualifiedName::parse("1:OverheatEventType").unwrap(),
+                supertype: Some(base_event_type.clone()),
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            find(&editor, &focus).base().references,
+            vec![reference("HasSubtype", false, base_event_type)]
+        );
+        // インスタンスには上位の型を付けられず、失敗したら何も追加しない
+        assert_eq!(
+            editor.apply(Edit::AddTopLevelNode {
+                node_class: NodeClass::Object,
+                browse_name: QualifiedName::parse("1:Boiler").unwrap(),
+                supertype: Some(focus.clone()),
+            }),
+            Err(EditError::NotATypeNode(NodeId::numeric(1, 2)))
+        );
+        assert_eq!(editor.set().nodes.len(), 1);
+    }
+
+    #[test]
+    fn changes_the_supertype_and_undoes_it() {
+        let mut editor = NodeSetEditor::new(crate::domain::new_nodeset("urn:boiler").unwrap());
+        let machine = editor
+            .apply(add_top_level(NodeClass::ObjectType, "1:MachineType"))
+            .unwrap()
+            .unwrap();
+        let pump = editor
+            .apply(add_top_level(NodeClass::ObjectType, "1:PumpType"))
+            .unwrap()
+            .unwrap();
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "changeSupertype", "nodeId": pump.to_string(), "supertype": machine.to_string()
+        }))
+        .unwrap();
+        assert_eq!(editor.apply(edit), Ok(Some(pump.clone())));
+        assert_eq!(
+            find(&editor, &pump).base().references,
+            vec![reference("HasSubtype", false, machine.clone())]
+        );
+        assert_eq!(
+            editor.apply(Edit::ChangeSupertype {
+                node_id: machine.clone(),
+                supertype: pump.clone(),
+            }),
+            Err(EditError::SupertypeCycle(machine))
+        );
+        editor.undo().unwrap();
+        assert_eq!(
+            find(&editor, &pump).base().references,
+            vec![reference("HasSubtype", false, NodeId::numeric(0, 58))]
+        );
+    }
+
+    #[test]
     fn methods_cannot_be_added_at_the_top_level() {
         let mut editor = editor();
         assert_eq!(
@@ -2149,7 +2407,7 @@ mod tests {
             edit,
             Edit::Instantiate {
                 type_id: NodeId::numeric(1, 1001),
-                browse_name: QualifiedName::parse("1:Boiler1").unwrap(),
+                browse_name: Some(QualifiedName::parse("1:Boiler1").unwrap()),
                 parent: Some(ParentLink {
                     node_id: NodeId::numeric(1, 5000),
                     reference_type: "HasComponent".into(),
@@ -2164,6 +2422,127 @@ mod tests {
     }
 
     #[test]
+    fn instantiates_an_add_in_under_its_default_browse_name() {
+        let xml = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd">
+  <NamespaceUris><Uri>urn:vendor</Uri></NamespaceUris>
+  <UAObjectType NodeId="ns=1;i=1" BrowseName="1:IdentificationType">
+    <DisplayName>IdentificationType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference></References>
+  </UAObjectType>
+  <UAVariable NodeId="ns=1;i=2" BrowseName="DefaultInstanceBrowseName" ParentNodeId="ns=1;i=1" DataType="QualifiedName">
+    <DisplayName>DefaultInstanceBrowseName</DisplayName>
+    <References><Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1</Reference></References>
+    <Value><uax:QualifiedName><uax:NamespaceIndex>1</uax:NamespaceIndex><uax:Name>Identification</uax:Name></uax:QualifiedName></Value>
+  </UAVariable>
+  <UAObjectType NodeId="ns=1;i=3" BrowseName="1:PumpType">
+    <DisplayName>PumpType</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference></References>
+  </UAObjectType>
+  <UAObject NodeId="ns=1;i=4" BrowseName="1:Pump1">
+    <DisplayName>Pump1</DisplayName>
+    <References>
+      <Reference ReferenceType="Organizes" IsForward="false">i=85</Reference>
+      <Reference ReferenceType="HasTypeDefinition">ns=1;i=3</Reference>
+    </References>
+  </UAObject>
+</UANodeSet>"#;
+        let mut editor = NodeSetEditor::new(crate::xml::read_nodeset(xml).unwrap());
+        let pump = NodeId::numeric(1, 4);
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "instantiate", "typeId": "ns=1;i=1",
+            "parent": { "nodeId": "ns=1;i=4", "referenceType": "HasAddIn" }
+        }))
+        .unwrap();
+        let add_in = editor.apply(edit).unwrap().unwrap();
+        let node = find(&editor, &add_in);
+        assert_eq!(node.base().browse_name.to_string(), "1:Identification");
+        assert_eq!(
+            node.base().references[0],
+            reference("HasAddIn", false, pump.clone())
+        );
+        // AddIn は親の子としてツリーに並び、保存する NodeSet には HasAddIn の Alias が入る
+        let tree = crate::domain::build_tree(editor.set());
+        let pump_item = tree
+            .iter()
+            .find(|item| editor.set().nodes[item.index].node_id() == &pump)
+            .unwrap();
+        assert_eq!(pump_item.children.len(), 1);
+        let saved = crate::domain::with_standard_aliases(editor.set());
+        assert_eq!(
+            saved.resolve_node_id("HasAddIn"),
+            Ok(NodeId::numeric(0, 17604))
+        );
+
+        // 既定の BrowseName が無い型は、名前を省略できない
+        assert_eq!(
+            editor.apply(Edit::Instantiate {
+                type_id: NodeId::numeric(1, 3),
+                browse_name: None,
+                parent: None,
+            }),
+            Err(EditError::NoDefaultBrowseName(NodeId::numeric(1, 3)))
+        );
+    }
+
+    #[test]
+    fn sets_the_event_notifier_of_objects_and_whether_methods_are_executable() {
+        let mut editor = editor();
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "setEventNotifier", "nodeId": device().to_string(), "eventNotifier": 5
+        }))
+        .unwrap();
+        assert_eq!(editor.apply(edit), Ok(Some(device())));
+        assert!(matches!(
+            find(&editor, &device()),
+            UANode::Object(object) if object.event_notifier == 5
+        ));
+        assert_eq!(
+            editor.apply(Edit::SetEventNotifier {
+                node_id: temperature(),
+                event_notifier: 1,
+            }),
+            Err(EditError::NotAnObject(temperature()))
+        );
+        assert_eq!(
+            editor.apply(Edit::SetEventNotifier {
+                node_id: NodeId::numeric(1, 9),
+                event_notifier: 1,
+            }),
+            Err(EditError::NodeNotFound(NodeId::numeric(1, 9)))
+        );
+
+        let start = editor
+            .apply(add(
+                NodeClass::Method,
+                "1:Start",
+                Some((&device(), "HasComponent")),
+            ))
+            .unwrap()
+            .unwrap();
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "type": "setExecutable", "nodeId": start.to_string(), "executable": false
+        }))
+        .unwrap();
+        assert_eq!(editor.apply(edit), Ok(Some(start.clone())));
+        assert!(matches!(
+            find(&editor, &start),
+            UANode::Method(method) if !method.executable
+        ));
+        assert_eq!(
+            editor.apply(Edit::SetExecutable {
+                node_id: device(),
+                executable: true,
+            }),
+            Err(EditError::NotAMethod(device()))
+        );
+        editor.undo().unwrap();
+        assert!(matches!(
+            find(&editor, &start),
+            UANode::Method(method) if method.executable
+        ));
+    }
+
+    #[test]
     fn instantiates_a_type_and_can_undo_it() {
         let mut editor = editor();
         let pump_type = editor
@@ -2174,7 +2553,7 @@ mod tests {
         let focus = editor
             .apply(Edit::Instantiate {
                 type_id: pump_type.clone(),
-                browse_name: QualifiedName::parse("1:Pump2").unwrap(),
+                browse_name: Some(QualifiedName::parse("1:Pump2").unwrap()),
                 parent: None,
             })
             .unwrap()

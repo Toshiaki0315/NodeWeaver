@@ -53,17 +53,72 @@ pub fn inherited_members(
         library,
     };
     match types.find(type_id) {
-        Some((_, node)) if is_type(node) => {}
-        _ => return None,
+        Some((_, node)) if is_type(node) => Some(members(types, type_id, true)),
+        _ => None,
     }
+}
+
+/// `type_id` の型の子ノード（近い型から順に、同じ BrowseName は近い型のものだけ）。
+/// `inherited_only` なら型自身の子は除く
+fn members(types: Types, type_id: &NodeId, inherited_only: bool) -> Vec<InheritedMember> {
     let mut collector = Collector {
         types,
         result: Vec::new(),
         names: HashSet::new(),
         visited: HashSet::new(),
     };
-    collector.collect(type_id, true);
-    Some(collector.result)
+    collector.collect(type_id, inherited_only);
+    collector.result
+}
+
+/// 型の内容（閲覧用）。参照用 NodeSet の型も見られる
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TypeDetails {
+    pub node_id: NodeId,
+    pub label: String,
+    pub browse_name: QualifiedName,
+    pub node_class: NodeClass,
+    /// 編集中の NodeSet が定義する型か
+    pub local: bool,
+    pub is_abstract: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// 直接の上位の型
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supertype: Option<NodeId>,
+    /// 型自身の子と、上位の型・Interface から継承した子（近い型から順）
+    pub members: Vec<InheritedMember>,
+}
+
+/// `type_id` の型（編集中の NodeSet になければ参照用 NodeSet の型）の内容。
+/// 型が見つからない・型でない・名前空間を直せなければ None
+pub fn type_details(
+    set: &NodeSet,
+    library: &ReferenceLibrary,
+    type_id: &NodeId,
+) -> Option<TypeDetails> {
+    let types = Types {
+        local: set,
+        library,
+    };
+    let (source, node) = types.find(type_id).filter(|(_, node)| is_type(node))?;
+    Some(TypeDetails {
+        node_id: type_id.clone(),
+        label: node_label(node),
+        browse_name: source.qualified_name(&node.base().browse_name).ok()?,
+        node_class: node.node_class(),
+        local: source.is_local(),
+        is_abstract: is_abstract(node),
+        description: node
+            .base()
+            .description
+            .as_ref()
+            .map(|description| description.text.clone()),
+        supertype: supertype(source.set, node.node_id())
+            .and_then(|parent| source.node_id(&parent).ok()),
+        members: members(types, type_id, false),
+    })
 }
 
 struct Collector<'a> {
@@ -142,8 +197,13 @@ fn is_abstract(node: &UANode) -> bool {
 }
 
 /// 編集中の NodeSet が定義する型と、その上位の型（参照用 NodeSet で見つかる限り）の継承関係の木。
+/// `include_references` なら、参照用 NodeSet の（編集中の NodeSet から使える）型もすべて入れる。
 /// 根は最上位の型（見つからない上位の型は、NodeId と分かれば標準の名前だけの項目）。兄弟は名前順
-pub fn type_hierarchy(set: &NodeSet, library: &ReferenceLibrary) -> Vec<TypeTreeItem> {
+pub fn type_hierarchy(
+    set: &NodeSet,
+    library: &ReferenceLibrary,
+    include_references: bool,
+) -> Vec<TypeTreeItem> {
     let types = Types {
         local: set,
         library,
@@ -157,6 +217,10 @@ pub fn type_hierarchy(set: &NodeSet, library: &ReferenceLibrary) -> Vec<TypeTree
         .filter(|node| is_type(node))
         .map(|node| node.node_id().clone())
         .collect();
+    if include_references {
+        let external = library.view(set).nodes;
+        pending.extend(external.into_iter().map(|node| node.node_id().clone()));
+    }
     while let Some(type_id) = pending.pop() {
         if items.contains_key(&type_id) {
             continue;
@@ -395,7 +459,7 @@ mod tests {
 
     #[test]
     fn builds_the_hierarchy_of_the_types_with_their_supertypes() {
-        let tree = type_hierarchy(&set(), &library());
+        let tree = type_hierarchy(&set(), &library(), false);
         assert_eq!(
             summary(&tree),
             [
@@ -414,8 +478,56 @@ mod tests {
     }
 
     #[test]
+    fn the_hierarchy_can_include_the_types_of_reference_nodesets() {
+        let tree = type_hierarchy(&set(), &library(), true);
+        assert_eq!(
+            summary(&tree),
+            [
+                "BaseInterfaceType",
+                "  IVendorNameplateType~",
+                "BaseObjectType",
+                "  DeviceType~",
+                "    BoilerType*",
+                "      PumpType*",
+                "NonHierarchicalReferences",
+                "  Feeds*",
+            ]
+        );
+    }
+
+    #[test]
+    fn details_of_a_type_list_its_own_and_inherited_members() {
+        // 参照用 NodeSet の型
+        let details = type_details(&set(), &library(), &id("ns=2;i=1002")).unwrap();
+        assert_eq!(details.node_id, id("ns=2;i=1002"));
+        assert_eq!(details.label, "DeviceType");
+        assert_eq!(details.node_class, NodeClass::ObjectType);
+        assert!(details.is_abstract && !details.local);
+        assert_eq!(details.supertype, Some(id("i=58")));
+        assert_eq!(
+            names(&details.members),
+            ["2:SerialNumber", "2:Pressure", "2:ProductCode"]
+        );
+        assert_eq!(details.members[0].declared_by, id("ns=2;i=1002"));
+        assert_eq!(details.members[2].declared_by_label, "IVendorNameplateType");
+
+        // 編集中の NodeSet の型は、自分の子も並べる
+        let details = type_details(&set(), &library(), &id("ns=1;i=4000")).unwrap();
+        assert!(details.local && !details.is_abstract);
+        assert_eq!(details.supertype, Some(id("ns=1;i=3000")));
+        assert_eq!(names(&details.members)[0], "1:Pressure");
+
+        assert_eq!(type_details(&set(), &library(), &id("ns=1;i=5000")), None);
+        assert_eq!(type_details(&set(), &library(), &id("i=58")), None);
+        let json = serde_json::to_value(&details).unwrap();
+        assert_eq!(json["nodeClass"], "ObjectType");
+        assert_eq!(json["isAbstract"], false);
+        assert_eq!(json["members"][0]["browseName"], "1:Pressure");
+    }
+
+    #[test]
     fn labels_unknown_supertypes_by_their_node_id() {
-        let tree = type_hierarchy(&set(), &ReferenceLibrary::default());
+        let tree = type_hierarchy(&set(), &ReferenceLibrary::default(), false);
         assert_eq!(
             summary(&tree),
             [
@@ -430,7 +542,7 @@ mod tests {
 
     #[test]
     fn serializes_the_hierarchy_for_the_frontend() {
-        let tree = type_hierarchy(&set(), &ReferenceLibrary::default());
+        let tree = type_hierarchy(&set(), &ReferenceLibrary::default(), false);
         let json = serde_json::to_value(&tree[1]).unwrap();
         assert_eq!(json["nodeId"], "ns=2;i=1002");
         assert_eq!(json.get("nodeClass"), None);

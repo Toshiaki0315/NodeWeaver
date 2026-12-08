@@ -242,4 +242,37 @@ describe('NodeActions', () => {
     expect(screen.queryByRole('form', { name: 'Move to another parent' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Duplicate node' })).toBeInTheDocument();
   });
+
+  it('adds an AddIn under the default BrowseName of its type', () => {
+    const handlers = {
+      onUpdate: vi.fn(),
+      onAddChild: vi.fn(),
+      onDelete: vi.fn(),
+      onDuplicate: vi.fn(),
+      onMove: vi.fn(),
+      onChangeNodeId: vi.fn(),
+      onRenumber: vi.fn(),
+    };
+    renderInEnglish(<NodeActions node={sampleOverview.nodes[0]} types={types} {...handlers} />);
+    const add = screen.getByRole('button', { name: 'Add child' });
+    change('NodeClass', 'Object');
+    fireEvent.change(
+      within(screen.getByRole('form', { name: 'Add child' })).getByLabelText('ReferenceType'),
+      { target: { value: 'HasAddIn' } },
+    );
+    // 型を選ばなければ名前が要る
+    expect(add).toBeDisabled();
+    change('TypeDefinition', 'ns=1;i=3001');
+    expect(screen.getByLabelText('Child BrowseName')).toHaveAttribute(
+      'placeholder',
+      'Empty: the default name of the type',
+    );
+    expect(add).toBeEnabled();
+    fireEvent.click(add);
+    expect(handlers.onAddChild).toHaveBeenCalledWith({
+      nodeClass: 'Object',
+      referenceType: 'HasAddIn',
+      typeDefinition: 'ns=1;i=3001',
+    });
+  });
 });

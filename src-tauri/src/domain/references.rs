@@ -37,6 +37,8 @@ pub struct ReferenceSummary {
     pub type_count: usize,
     /// 編集中の NodeSet にこの名前空間があり、型を使えるか
     pub available: bool,
+    /// アプリに同梱した NodeSet か（ファイルから読み込んだものではない）
+    pub bundled: bool,
 }
 
 /// 編集中の NodeSet から見た参照用 NodeSet（要約と、使える型）
@@ -62,6 +64,13 @@ pub struct MissingModel {
     /// 読み込んだ NodeSet が求める版より古いときの、その PublicationDate（読み込んでいなければ None）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loaded_publication_date: Option<String>,
+}
+
+impl ReferenceNodeSet {
+    /// アプリに同梱した NodeSet か（読み込んだファイルのパスが無い）
+    pub fn is_bundled(&self) -> bool {
+        self.path.is_empty()
+    }
 }
 
 impl ReferenceLibrary {
@@ -99,10 +108,11 @@ impl ReferenceLibrary {
         true
     }
 
-    /// 読み込んだ NodeSet のパス（読み込んだ順）
+    /// ファイルから読み込んだ NodeSet のパス（読み込んだ順。同梱のものは含めない）
     pub fn paths(&self) -> Vec<String> {
         self.nodesets
             .iter()
+            .filter(|loaded| !loaded.is_bundled())
             .map(|loaded| loaded.path.clone())
             .collect()
     }
@@ -169,6 +179,7 @@ impl ReferenceLibrary {
                     || target.namespace_uris.contains(&namespace_uri),
                 namespace_uri,
                 type_count: types.len(),
+                bundled: loaded.is_bundled(),
             });
             let mapping = NamespaceMapping {
                 from: &loaded.set,
@@ -403,6 +414,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn bundled_nodesets_have_no_path_to_remember() {
+        let mut library = ReferenceLibrary::default();
+        library.add(ReferenceNodeSet {
+            name: "Opc.Ua.NodeSet2.xml".into(),
+            path: String::new(),
+            set: crate::xml::read_nodeset(BASE_XML).unwrap(),
+        });
+        library.add(reference("Opc.Ua.Di.NodeSet2.xml", DI_XML));
+        assert_eq!(library.paths(), ["/models/Opc.Ua.Di.NodeSet2.xml"]);
+        let view = library.view(&target(&[]));
+        let bundled: Vec<bool> = view.nodesets.iter().map(|n| n.bundled).collect();
+        assert_eq!(bundled, [true, false]);
+    }
+
     /// DI を ns=2 に持つ編集中の NodeSet
     fn target(namespace_uris: &[&str]) -> NodeSet {
         NodeSet {
@@ -526,6 +552,7 @@ mod tests {
                 namespace_uri: DI.into(),
                 type_count: 5,
                 available: true,
+                bundled: false,
             }]
         );
         assert_eq!(

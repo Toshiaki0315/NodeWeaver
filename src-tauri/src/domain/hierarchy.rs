@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::{Identifier, NodeId, NodeSet};
 
 /// 標準の階層参照型（名前, ns=0 の数値 NodeId）
-pub(super) const HIERARCHICAL_REFERENCE_TYPES: [(&str, u32); 10] = [
+pub(super) const HIERARCHICAL_REFERENCE_TYPES: [(&str, u32); 11] = [
     ("HierarchicalReferences", 33),
     ("HasChild", 34),
     ("Organizes", 35),
@@ -18,6 +18,7 @@ pub(super) const HIERARCHICAL_REFERENCE_TYPES: [(&str, u32); 10] = [
     ("HasComponent", 47),
     ("HasNotifier", 48),
     ("HasOrderedComponent", 49),
+    ("HasAddIn", 17604),
 ];
 
 /// ツリーの 1 要素。`index` は `NodeSet::nodes` 内の位置（NodeId 重複時も一意に参照できる）
@@ -153,6 +154,18 @@ mod tests {
             nodes,
             ..NodeSet::default()
         }
+    }
+
+    #[test]
+    fn puts_add_ins_under_the_node_they_are_added_to() {
+        let set = set_with(vec![
+            node(1, &[("HasAddIn", true, ns1(2))]),
+            node(2, &[]),
+            node(3, &[("i=17604", false, ns1(1))]),
+        ]);
+        assert!(is_hierarchical_reference_type(&set, "HasAddIn"));
+        assert!(is_hierarchical_reference_type(&set, "i=17604"));
+        assert_eq!(build_tree(&set), vec![branch(0, vec![leaf(1), leaf(2)])]);
     }
 
     #[test]

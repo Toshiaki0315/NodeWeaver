@@ -51,6 +51,22 @@ describe('AddReferenceForm', () => {
     });
   });
 
+  it('offers the reference types of events and alarms', () => {
+    renderForm();
+    const options = Array.from(
+      (screen.getByLabelText('ReferenceType') as HTMLSelectElement).options,
+    ).map((option) => option.value);
+    expect(options).toEqual(
+      expect.arrayContaining([
+        'HasEventSource',
+        'HasNotifier',
+        'GeneratesEvent',
+        'AlwaysGeneratesEvent',
+        'HasCondition',
+      ]),
+    );
+  });
+
   it('adds a HasInterface reference so that a type implements an Interface', () => {
     const onAdd = renderForm();
     change('ReferenceType', 'HasInterface');

@@ -19,6 +19,9 @@ const HAS_SUBTYPE_ID: u32 = 45;
 const MANDATORY_ID: u32 = 78;
 const HAS_INTERFACE_ID: u32 = 17603;
 
+#[path = "validation_extra.rs"]
+mod extra;
+
 /// バリデーションで検出された問題
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Error)]
 #[serde(
@@ -68,6 +71,32 @@ pub enum ValidationIssue {
         browse_name: QualifiedName,
         count: usize,
     },
+    /// Variable の DataType・ValueRank（`attribute`）が、型の同じ BrowseName の宣言と合わない
+    #[error("The {attribute} {actual} of {node_id} does not match {expected} of its declaration {declaration}")]
+    DeclarationMismatch {
+        node_id: NodeId,
+        declaration: NodeId,
+        attribute: String,
+        expected: String,
+        actual: String,
+    },
+    /// Value が DataType とは別の型で書かれている
+    #[error("The Value of {node_id} is written as {value_type}, which does not match its DataType {data_type}")]
+    ValueTypeMismatch {
+        node_id: NodeId,
+        data_type: String,
+        value_type: String,
+    },
+    /// Range の値（EURange など）の下限が上限より大きい
+    #[error("The range of {node_id} has a low limit {low} above its high limit {high}")]
+    InvalidRange {
+        node_id: NodeId,
+        low: String,
+        high: String,
+    },
+    /// 型やインスタンス宣言の子に ModellingRule が無い
+    #[error("{node_id} is a child of the type or instance declaration {parent} but has no ModellingRule")]
+    MissingModellingRule { node_id: NodeId, parent: NodeId },
 }
 
 fn field_suffix(field: &Option<String>) -> String {
@@ -84,6 +113,8 @@ fn field_suffix(field: &Option<String>) -> String {
 /// 3. ノードごとの問題（ノード順に、TypeDefinition の欠落・不一致、解決できない DataType、
 ///    Mandatory な子の欠落）
 /// 4. 子の BrowseName の重複（親が見つかった順）
+/// 5. 設計の食い違い（宣言と合わない DataType・ValueRank、DataType と合わない Value、
+///    上下が逆の Range、型の子の ModellingRule の欠落）
 ///
 /// 参照先・DataType・型定義の存在チェックは、この NodeSet が 1 つ以上ノードを定義している名前空間の
 /// NodeId のみを対象とする。それ以外（標準ノードセット `ns=0` や依存モデル）は外部の定義とみなし検査しない。
@@ -109,6 +140,7 @@ pub fn validate_with(set: &NodeSet, library: &ReferenceLibrary) -> Vec<Validatio
         ));
     }
     issues.extend(duplicate_browse_names(&model));
+    issues.extend(extra::design_issues(&model));
     issues
 }
 

@@ -19,7 +19,13 @@ const PARENT_CLASSES: NodeClass[] = ['Object', 'Variable', 'ObjectType', 'Variab
 const OBJECTS_FOLDER = { nodeId: 'i=85', label: 'Objects' };
 
 /** インスタンスの親子関係の参照型（HasSubtype は使わない） */
-const MOVE_REFERENCE_TYPES = ['HasComponent', 'HasProperty', 'Organizes', 'HasOrderedComponent'];
+const MOVE_REFERENCE_TYPES = [
+  'HasComponent',
+  'HasProperty',
+  'Organizes',
+  'HasOrderedComponent',
+  'HasAddIn',
+];
 
 interface MoveNodeFormProps {
   title: string;

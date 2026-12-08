@@ -29,6 +29,65 @@ interface NodeBase {
   references: Reference[];
   /** 公開状態（Released なら無い） */
   releaseStatus?: ReleaseStatus;
+  /** コード生成用の名前 */
+  symbolicName?: string;
+  categories?: string[];
+  /** 仕様書へのリンクなど */
+  documentation?: string;
+  /** 2 つ目以降のロケールの DisplayName・Description（翻訳） */
+  additionalDisplayNames?: LocalizedText[];
+  additionalDescriptions?: LocalizedText[];
+  /** 書き込める属性のビット（0 なら無い） */
+  writeMask?: number;
+  userWriteMask?: number;
+  /** 通信の制約のビット（無ければ名前空間の既定に従う） */
+  accessRestrictions?: number;
+  rolePermissions?: RolePermission[];
+}
+
+/** Rust 側 `domain::StateMachineView`（ステートマシンの型の State と Transition） */
+export interface StateMachineView {
+  states: { nodeId: string; browseName: string; number?: number; initial: boolean }[];
+  transitions: {
+    nodeId: string;
+    browseName: string;
+    number?: number;
+    /** 遷移元・遷移先の State の NodeId */
+    from?: string;
+    to?: string;
+  }[];
+}
+
+/** Rust 側 `domain::DesignNotes`（設計書だけに書く項目。空のものは持たない） */
+export interface DesignNotes {
+  /** 担当（値を書き込む装置・部署など） */
+  owner?: string;
+  updateCycle?: string;
+  /** 保持性（電源を切っても値を保つか） */
+  retention?: string;
+  errorCondition?: string;
+  verification?: string;
+  remarks?: string;
+}
+
+/** Rust 側 `domain::AccessAttributes`（アクセスに関する属性の変更） */
+export interface AccessAttributes {
+  writeMask: number;
+  userWriteMask: number;
+  accessRestrictions?: number;
+  rolePermissions: RolePermission[];
+  /** ミリ秒。Variable だけが持つ */
+  minimumSamplingInterval?: string;
+}
+
+/** Rust 側 `domain::NodeMetadata`（補助的な属性と翻訳の変更） */
+export interface NodeMetadata {
+  symbolicName?: string;
+  releaseStatus: ReleaseStatus;
+  categories: string[];
+  documentation?: string;
+  displayNames: LocalizedText[];
+  descriptions: LocalizedText[];
 }
 
 export type UANode = NodeBase &
@@ -43,6 +102,8 @@ export type UANode = NodeBase &
         accessLevel: number;
         userAccessLevel: number;
         historizing: boolean;
+        /** ミリ秒（無ければ未指定） */
+        minimumSamplingInterval?: string;
         /** Value 要素の内容（Variant の XML 表現） */
         value?: string;
       }
@@ -150,6 +211,10 @@ export const VALIDATION_RULES = [
   'unknownDataType',
   'missingMandatoryChild',
   'duplicateBrowseName',
+  'declarationMismatch',
+  'valueTypeMismatch',
+  'invalidRange',
+  'missingModellingRule',
 ] as const;
 export type ValidationRule = (typeof VALIDATION_RULES)[number];
 
@@ -186,6 +251,18 @@ export type ValidationIssue = { message: string; severity: Severity } & (
       browseName: string;
     }
   | { kind: 'duplicateBrowseName'; nodeId: string; browseName: string; count: number }
+  | {
+      kind: 'declarationMismatch';
+      nodeId: string;
+      declaration: string;
+      /** 合わない属性（DataType・ValueRank） */
+      attribute: string;
+      expected: string;
+      actual: string;
+    }
+  | { kind: 'valueTypeMismatch'; nodeId: string; dataType: string; valueType: string }
+  | { kind: 'invalidRange'; nodeId: string; low: string; high: string }
+  | { kind: 'missingModellingRule'; nodeId: string; parent: string }
 );
 
 export interface NodeSetOverview {
@@ -204,6 +281,10 @@ export interface NodeSetOverview {
   instanceDeclarations: (InstanceDeclaration | null)[];
   /** `nodes` と同じ並びで、アナログ値の Variable・VariableType ならその EngineeringUnits・EURange・InstrumentRange */
   analogItems: (AnalogView | null)[];
+  /** `nodes` と同じ並びで、設計書だけに書く項目（記録が無ければ null） */
+  designNotes: (DesignNotes | null)[];
+  /** `nodes` と同じ並びで、ステートマシンの型ならその State と Transition */
+  stateMachines: (StateMachineView | null)[];
 }
 
 /** Rust 側 `domain::EuInformation`（EngineeringUnits の値） */
@@ -248,6 +329,23 @@ export interface InheritedMember {
   nodeId?: string;
 }
 
+/** Rust 側 `domain::AvailableMember`（インスタンスに追加できる、型のインスタンス宣言） */
+export interface AvailableMember {
+  browseName: string;
+  displayName: string;
+  nodeClass: NodeClass;
+  modellingRule: ModellingRule;
+  /** 宣言を持つ型（または型の中の宣言）の名前 */
+  declaredByLabel: string;
+}
+
+/** Rust 側 `domain::MemberChoice`（追加する宣言と、作る子の BrowseName） */
+export interface MemberChoice {
+  declaration: string;
+  /** Placeholder では必須。それ以外は省略すると宣言と同じ */
+  browseName?: string;
+}
+
 /** Rust 側 `domain::TypeTreeItem`（型の継承関係の木の 1 項目） */
 export interface TypeTreeItem {
   nodeId: string;
@@ -258,6 +356,22 @@ export interface TypeTreeItem {
   local: boolean;
   isAbstract: boolean;
   children: TypeTreeItem[];
+}
+
+/** Rust 側 `domain::TypeDetails`（型の内容。参照用 NodeSet の型も閲覧できる） */
+export interface TypeDetails {
+  nodeId: string;
+  label: string;
+  browseName: string;
+  nodeClass: NodeClass;
+  /** 編集中の NodeSet が定義する型か */
+  local: boolean;
+  isAbstract: boolean;
+  description?: string;
+  /** 直接の上位の型 */
+  supertype?: string;
+  /** 型自身の子と、継承した子（近い型から順） */
+  members: InheritedMember[];
 }
 
 /** Rust 側 `domain::type_attributes::InstanceDeclaration` */
@@ -301,6 +415,8 @@ export interface ReferenceSummary {
   typeCount: number;
   /** 編集中の NodeSet にこの名前空間があり、型を使えるか */
   available: boolean;
+  /** アプリに同梱した NodeSet か（外せない） */
+  bundled?: boolean;
 }
 
 /** Rust 側 `domain::MissingModel`（参照用に読み込まれていない、または求める版より古い RequiredModel） */
@@ -415,7 +531,24 @@ export type Edit =
       displayName: LocalizedText;
       description?: LocalizedText;
     }
-  | { type: 'addTopLevelNode'; nodeClass: NodeClass; browseName: string }
+  | { type: 'addTopLevelNode'; nodeClass: NodeClass; browseName: string; supertype?: string }
+  | { type: 'addNamespaceMetadata' }
+  | { type: 'changeSupertype'; nodeId: string; supertype: string }
+  | ({ type: 'updateNodeMetadata'; nodeId: string } & NodeMetadata)
+  | ({ type: 'updateAccess'; nodeId: string } & AccessAttributes)
+  | ({ type: 'setDesignNotes'; nodeId: string } & DesignNotes)
+  | { type: 'addState'; nodeId: string; browseName: string; number?: number; initial: boolean }
+  | {
+      type: 'addTransition';
+      nodeId: string;
+      browseName: string;
+      number?: number;
+      from: string;
+      to: string;
+    }
+  | { type: 'setEventNotifier'; nodeId: string; eventNotifier: number }
+  | { type: 'setExecutable'; nodeId: string; executable: boolean }
+  | { type: 'addTypeMembers'; nodeId: string; members: MemberChoice[] }
   | ({ type: 'updateVariable'; nodeId: string } & VariableUpdate)
   | { type: 'setModellingRule'; nodeId: string; rule?: ModellingRule }
   | ({ type: 'updateAnalogProperties'; nodeId: string } & AnalogView)
@@ -423,7 +556,8 @@ export type Edit =
   | {
       type: 'instantiate';
       typeId: string;
-      browseName: string;
+      /** 省略時は型の DefaultInstanceBrowseName */
+      browseName?: string;
       parent?: { nodeId: string; referenceType: string };
     }
   | {
@@ -504,6 +638,7 @@ export type CsvProblem =
   | { kind: 'invalidParent' | 'invalidTypeDefinition'; value: string }
   | { kind: 'ambiguousParent' | 'invalidModellingRule'; value: string }
   | { kind: 'modellingRuleOnType' }
+  | { kind: 'invalidColumn'; column: string; value: string }
   | { kind: 'duplicateNodeId' | 'parentNotFound'; nodeId: string }
   | { kind: 'emptyBrowseName' | 'needsParent' }
   | { kind: 'parentHasProblems'; line: number };

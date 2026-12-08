@@ -69,13 +69,17 @@ export function ReferenceNodeSetsDialog({
                     {nodeset.available ? t.referenceAvailable : t.referenceUnavailable}
                   </td>
                   <td>
-                    <button
-                      type="button"
-                      aria-label={t.removeReferenceNodeSet(nodeset.name)}
-                      onClick={() => onRemove(nodeset.namespaceUri)}
-                    >
-                      {t.removeReference}
-                    </button>
+                    {nodeset.bundled ? (
+                      <span className="placeholder">{t.referenceBundled}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={t.removeReferenceNodeSet(nodeset.name)}
+                        onClick={() => onRemove(nodeset.namespaceUri)}
+                      >
+                        {t.removeReference}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

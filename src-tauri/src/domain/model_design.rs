@@ -1034,6 +1034,7 @@ impl DesignReader {
                     access_level,
                     user_access_level: access_level,
                     historizing: design.historizing,
+                    minimum_sampling_interval: None,
                     value: None,
                 })
             }
@@ -1162,6 +1163,7 @@ fn add_property(set: &mut NodeSet, parent: &NodeId, name: &str, data_type: u32) 
         access_level: 1,
         user_access_level: 1,
         historizing: false,
+        minimum_sampling_interval: None,
         value: None,
     }));
 }

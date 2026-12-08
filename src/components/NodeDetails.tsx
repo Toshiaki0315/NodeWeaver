@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import type { Reference, UANode, ValueView } from '../types/nodeset';
 import {
   accessLevelLabel,
+  eventNotifierLabel,
   formatLocalizedText,
   nodeIdLabel,
   nodeLabel,
@@ -46,6 +47,12 @@ export function NodeDetails({ node, onDeleteReference, value, knownNodes }: Node
             <dt>Description</dt>
             <dd>{formatLocalizedText(node.description)}</dd>
           </>
+        )}
+        {node.nodeClass === 'Object' && (
+          <Field term="EventNotifier">{eventNotifierLabel(node.eventNotifier)}</Field>
+        )}
+        {node.nodeClass === 'Method' && (
+          <Field term="Executable">{String(node.executable)}</Field>
         )}
         <VariableAttributes node={node} value={value} labels={labels} />
       </dl>

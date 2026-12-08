@@ -88,3 +88,20 @@ OPC Foundation の UA NodeSet Editor（Web 版エディタ、CESMII ProfileDesig
 - [x] ReleaseStatus（Draft・Deprecated など）で、保存・書き出しに含めるノードを絞り込めるようにする
 - [x] DataType の定義から、XSD・JSON Schema を書き出す
 - [x] UA-ModelCompiler の入力形式（ModelDesign XML）を読み込み・書き出しできるようにする
+
+## Phase 15: 標準モデルに沿った情報モデル設計の手順を NodeWeaver で完結させる
+OPC UA 情報モデルの作成手順（利用目的の整理 → 標準モデルの調査 → 標準適合と自社拡張の切り分け → 設計 → 検証）を進めるうえで、手作業になる・できない箇所
+- [x] 型を作るときに継承元（上位の型）を選べるようにし、既存の型の継承元も変更できるようにする（参照用 NodeSet の型や BaseEventType・Enumeration などを含む。Undo/Redo 対応）
+- [x] インスタンス生成のときに、Optional・Placeholder のインスタンス宣言を選んで作れるようにする。既存のインスタンスにも、あとから型の Optional な子を追加できるようにする（生成では Mandatory な子だけを作り、作ったインスタンスの詳細パネルの「型のメンバーを追加」で選ぶ）
+- [x] AddIn（HasAddIn）に対応する（参照型の選択肢に加え、インスタンス生成・継承メンバーの表示・検証で扱う）
+- [x] Object の EventNotifier と Method の Executable を詳細パネルで表示・編集できるようにする（Undo/Redo 対応）
+- [x] SymbolicName・ReleaseStatus・Category・Documentation と、2 つ目以降のロケールの DisplayName・Description を編集できるようにする
+- [x] MinimumSamplingInterval・WriteMask・AccessRestrictions・RolePermissions をドメインモデルに取り込み、表示・編集できるようにする
+- [x] イベントとアラームの設計を支援する（GeneratesEvent・HasEventSource・HasNotifier・HasCondition を張る操作、EventType の作成、AlarmConditionType などのインスタンス生成）
+- [x] 検証の項目を増やす（型の宣言とインスタンスの DataType・ValueRank の不一致、Value と DataType の不一致、EURange の Low/High、型の子の ModellingRule の欠落など）
+- [x] 基本 NodeSet（Opc.Ua.NodeSet2.xml）を同梱し、参照用 NodeSet を読み込まなくても標準の型を選べるようにする
+- [x] 参照用 NodeSet の型とそのメンバーを、型階層から閲覧できるようにする（編集はしない）
+- [x] CSV・Markdown の書き出しと CSV からの追加の列を増やす（ValueRank・AccessLevel・ModellingRule・単位・範囲・初期値など）
+- [x] 設計書だけに書く項目（担当・更新周期・保持性・エラー条件・検証方法など）をノードごとに記録し、表に書き出せるようにする
+- [x] ステートマシン（FiniteStateMachineType の State・Transition）の作成を支援する
+- [x] 名前空間メタデータ（NamespaceMetadataType のインスタンス）をモデル情報から作れるようにする

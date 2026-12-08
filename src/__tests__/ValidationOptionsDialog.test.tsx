@@ -5,7 +5,12 @@ import { ValidationOptionsDialog } from '../components/ValidationOptionsDialog';
 import { VALIDATION_RULES, type ValidationOptions } from '../types/nodeset';
 
 const defaults: ValidationOptions = {
-  rules: VALIDATION_RULES.map((rule) => ({ rule, enabled: true, severity: 'error' })),
+  rules: VALIDATION_RULES.map((rule) => ({
+    rule,
+    enabled: true,
+    // ModellingRule の欠落だけは初めから警告
+    severity: rule === 'missingModellingRule' ? 'warning' : 'error',
+  })),
 };
 
 function renderDialog(options: ValidationOptions = defaults, error?: string) {
@@ -85,6 +90,6 @@ describe('ValidationOptionsDialog', () => {
     );
     const dialog = screen.getByRole('dialog', { name: '検証の設定' });
     expect(within(dialog).getByRole('checkbox', { name: '子の BrowseName の重複 を実行する' })).toBeChecked();
-    expect(within(dialog).getAllByRole('option', { name: '警告' })).toHaveLength(7);
+    expect(within(dialog).getAllByRole('option', { name: '警告' })).toHaveLength(VALIDATION_RULES.length);
   });
 });

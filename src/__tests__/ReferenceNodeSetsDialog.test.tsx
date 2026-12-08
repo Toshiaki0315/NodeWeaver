@@ -42,6 +42,23 @@ function renderDialog(
 }
 
 describe('ReferenceNodeSetsDialog', () => {
+  it('marks the bundled base NodeSet, which cannot be removed', () => {
+    const base: ReferenceSummary = {
+      name: 'Opc.Ua.NodeSet2.xml',
+      namespaceUri: 'http://opcfoundation.org/UA/',
+      typeCount: 733,
+      available: true,
+      bundled: true,
+    };
+    const { dialog } = renderDialog([base, ...diReferences.nodesets]);
+    const row = within(dialog).getByRole('row', { name: /Opc\.Ua\.NodeSet2\.xml/ });
+    expect(within(row).getByText('Bundled')).toBeInTheDocument();
+    expect(within(row).queryByRole('button')).toBeNull();
+    expect(within(dialog).getAllByRole('button', { name: /^Remove / })).toHaveLength(
+      diReferences.nodesets.length,
+    );
+  });
+
   it('lists the loaded NodeSets and whether their types can be used', () => {
     const { dialog } = renderDialog();
     const rows = within(dialog).getAllByRole('row');

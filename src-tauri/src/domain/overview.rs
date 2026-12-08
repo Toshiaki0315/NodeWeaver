@@ -3,6 +3,8 @@
 use serde::Serialize;
 
 use super::analog::{analog_view, AnalogView};
+use super::design_notes::{design_notes, DesignNotes};
+use super::state_machine::{state_machine_view, StateMachineView};
 use super::type_attributes::{instance_declarations, InstanceDeclaration};
 use super::validation_options::Severity;
 use super::value::{value_view, ValueView};
@@ -39,6 +41,10 @@ pub struct NodeSetOverview {
     pub instance_declarations: Vec<Option<InstanceDeclaration>>,
     /// `nodes` と同じ並びで、アナログ値の Variable・VariableType ならその EngineeringUnits・EURange・InstrumentRange
     pub analog_items: Vec<Option<AnalogView>>,
+    /// `nodes` と同じ並びで、設計書だけに書く項目（記録が無ければ None）
+    pub design_notes: Vec<Option<DesignNotes>>,
+    /// `nodes` と同じ並びで、ステートマシンの型ならその State と Transition
+    pub state_machines: Vec<Option<StateMachineView>>,
 }
 
 impl NodeSetOverview {
@@ -77,6 +83,12 @@ impl NodeSetOverview {
             .iter()
             .map(|node| analog_view(&set, node))
             .collect();
+        let design_notes = set.nodes.iter().map(design_notes).collect();
+        let state_machines = set
+            .nodes
+            .iter()
+            .map(|node| state_machine_view(&set, library, node))
+            .collect();
         Self {
             namespace_uris: set.namespace_uris,
             models: set.models,
@@ -88,6 +100,8 @@ impl NodeSetOverview {
             definition_kinds,
             instance_declarations,
             analog_items,
+            design_notes,
+            state_machines,
         }
     }
 }
@@ -232,6 +246,8 @@ mod tests {
 </UANodeSet>"#;
         let overview = NodeSetOverview::new(crate::xml::read_nodeset(xml).unwrap());
         assert_eq!(overview.analog_items, [None, Some(AnalogView::default())]);
+        assert_eq!(overview.design_notes, [None, None]);
+        assert_eq!(overview.state_machines, [None, None]);
         let json = serde_json::to_value(&overview).unwrap();
         assert_eq!(json["analogItems"], serde_json::json!([null, {}]));
     }
