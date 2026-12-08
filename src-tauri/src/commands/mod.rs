@@ -1235,6 +1235,56 @@ mod tests {
     }
 
     #[test]
+    fn an_alarm_inside_a_type_is_valid_and_is_instantiated_with_the_type() {
+        let state = AppState::with_reference_store(scratch_dir("alarm-in-type").join("r.json"));
+        state.load_bundled_references();
+        let issues = state.open_sample().unwrap().view.overview.issues.len();
+        let apply = |edit: serde_json::Value| {
+            let view = state.apply(serde_json::from_value(edit).unwrap()).unwrap();
+            let focus = view.focus_node_id.clone().unwrap().to_string();
+            (view, focus)
+        };
+        let (_, device_type) = apply(serde_json::json!({
+            "type": "addTopLevelNode", "nodeClass": "ObjectType", "browseName": "1:DeviceType"
+        }));
+        // 型の中に NonExclusiveLimitAlarmType のインスタンス宣言を置く
+        let (_, alarm) = apply(serde_json::json!({
+            "type": "instantiate", "typeId": "i=9906", "browseName": "1:Overheat",
+            "parent": { "nodeId": device_type, "referenceType": "HasComponent" }
+        }));
+        let (view, _) = apply(serde_json::json!({
+            "type": "setModellingRule", "nodeId": alarm, "rule": "Mandatory"
+        }));
+        assert_eq!(
+            view.overview.issues.len(),
+            issues,
+            "{:?}",
+            view.overview.issues
+        );
+
+        // 型のインスタンスにも、アラームが必須の子ごと作られる
+        let before = view.overview.nodes.len();
+        let (view, _) = apply(serde_json::json!({
+            "type": "instantiate", "typeId": device_type, "browseName": "1:Device1"
+        }));
+        assert_eq!(
+            view.overview.issues.len(),
+            issues,
+            "{:?}",
+            view.overview.issues
+        );
+        // Device1 と、アラーム（型の中の宣言と同じ数のノード）
+        let declared = view
+            .overview
+            .nodes
+            .iter()
+            .skip_while(|n| n.node_id().to_string() != alarm)
+            .take_while(|n| n.base().browse_name.name != "Device1")
+            .count();
+        assert_eq!(view.overview.nodes.len(), before + 1 + declared);
+    }
+
+    #[test]
     fn reference_nodesets_add_their_types_to_every_view() {
         let dir = scratch_dir("references");
         let path = write_di_nodeset(&dir);

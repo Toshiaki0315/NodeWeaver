@@ -269,7 +269,7 @@ pub(super) fn add_members(
                 });
             }
             let planned = plan(
-                set,
+                &types,
                 candidate.source,
                 candidate.node,
                 &candidate.reference_type,
