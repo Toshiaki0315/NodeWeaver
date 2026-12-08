@@ -7,6 +7,10 @@ use serde::Serialize;
 use super::editor::{delete_node, next_numeric_node_id, ns0, EditError};
 use super::instantiate::supertype;
 use super::property::{find_property, is_reference_type};
+use super::standard_ids::{
+    HAS_MODELLING_RULE_ID, HAS_PROPERTY_ID, HAS_TYPE_DEFINITION_ID, MANDATORY_ID, OPTIONAL_ID,
+    PROPERTY_TYPE_ID,
+};
 use super::type_attributes::modelling_rule;
 use super::units::{EuInformation, Range};
 use super::{defaults, NodeBase, NodeId, NodeSet, QualifiedName, Reference, UANode, UAVariable};
@@ -14,12 +18,6 @@ use crate::xml::eu::{
     eu_information_from_value, eu_information_value_xml, range_from_value, range_value_xml,
 };
 
-const HAS_PROPERTY_ID: u32 = 46;
-const HAS_MODELLING_RULE_ID: u32 = 37;
-const HAS_TYPE_DEFINITION_ID: u32 = 40;
-const PROPERTY_TYPE_ID: u32 = 68;
-const MANDATORY_ID: u32 = 78;
-const OPTIONAL_ID: u32 = 80;
 const RANGE_ID: u32 = 884;
 const EU_INFORMATION_ID: u32 = 887;
 /// EngineeringUnits・EURange を持つ標準の VariableType

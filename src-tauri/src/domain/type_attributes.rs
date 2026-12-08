@@ -4,11 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use super::editor::{ns0, EditError};
 use super::property::is_reference_type;
+use super::standard_ids::{HAS_MODELLING_RULE_ID, MANDATORY_ID, OPTIONAL_ID};
 use super::{Identifier, LocalizedText, NodeId, NodeSet, Reference, TreeItem, UANode};
 
-const HAS_MODELLING_RULE_ID: u32 = 37;
-const MANDATORY_ID: u32 = 78;
-const OPTIONAL_ID: u32 = 80;
 const OPTIONAL_PLACEHOLDER_ID: u32 = 11508;
 const MANDATORY_PLACEHOLDER_ID: u32 = 11510;
 

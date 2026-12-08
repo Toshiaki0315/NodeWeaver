@@ -6,13 +6,12 @@ use super::analog::alias_or_node_id;
 use super::hierarchy::is_hierarchical_reference_type;
 use super::instantiate::{children, supertype};
 use super::property::is_reference_type;
+use super::standard_ids::{
+    HAS_ENCODING_ID, HAS_INTERFACE_ID, HAS_TYPE_DEFINITION_ID, OBJECTS_FOLDER_ID,
+};
 use super::{NodeId, NodeSet, Reference, UANode};
 
 const ORGANIZES_ID: u32 = 35;
-const HAS_ENCODING_ID: u32 = 38;
-pub(super) const HAS_TYPE_DEFINITION_ID: u32 = 40;
-pub(super) const HAS_INTERFACE_ID: u32 = 17603;
-const OBJECTS_FOLDER_ID: u32 = 85;
 
 /// `roots` のノードとその子孫、それらが依存するノード（TypeDefinition・上位の型・Interface・
 /// DataType・参照型・DataType の Encoding と、そのそれぞれの子孫）だけを残した NodeSet。

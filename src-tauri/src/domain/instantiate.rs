@@ -4,11 +4,14 @@
 
 use std::collections::HashSet;
 
-use super::editor::{
-    next_numeric_node_id, ns0, parent_node_id_mut, same_reference_type, EditError, ParentLink,
-};
+use super::editor::{next_numeric_node_id, ns0, parent_node_id_mut, EditError, ParentLink};
 use super::hierarchy::is_hierarchical_reference_type;
+use super::property::is_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
+use super::standard_ids::{
+    HAS_INTERFACE_ID, HAS_MODELLING_RULE_ID, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION_ID, MANDATORY_ID,
+    OBJECTS_FOLDER_ID,
+};
 use super::type_attributes::modelling_rule;
 use super::{
     defaults, NodeBase, NodeId, NodeSet, QualifiedName, Reference, UAMethod, UANode, UAObject,
@@ -18,12 +21,6 @@ use super::{
 /// 参照型と標準ノード（ns=0 の数値 NodeId）
 const ORGANIZES: &str = "Organizes";
 const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
-const HAS_SUBTYPE_ID: u32 = 45;
-const HAS_INTERFACE_ID: u32 = 17603;
-const HAS_TYPE_DEFINITION_ID: u32 = 40;
-const HAS_MODELLING_RULE_ID: u32 = 37;
-const MANDATORY_ID: u32 = 78;
-const OBJECTS_FOLDER_ID: u32 = 85;
 
 /// `type_id` の型のインスタンスを作り、その NodeId を返す。`parent` が無ければ Objects フォルダの下に置く。
 /// 型は編集中の NodeSet になければ `library`（参照用 NodeSet）から探す。
@@ -283,10 +280,6 @@ fn type_definition_reference(target: NodeId) -> Reference {
         is_forward: true,
         target,
     }
-}
-
-fn is_reference_type(set: &NodeSet, reference_type: &str, id: u32) -> bool {
-    same_reference_type(set, reference_type, &ns0(id).to_string())
 }
 
 /// 親から子への参照（HasSubtype 以外の階層参照）か

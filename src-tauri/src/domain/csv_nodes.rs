@@ -10,6 +10,7 @@ use super::analog::{update_analog, AnalogUpdate};
 use super::editor::{insert_node, ns0, top_level_parent, ParentLink};
 use super::method_arguments::data_type_id;
 use super::references::defining_namespace;
+use super::standard_ids::{OBJECTS_FOLDER_ID, PROPERTY_TYPE_ID};
 use super::subtree::NodeIdAllocator;
 use super::type_attributes::{modelling_rule, set_modelling_rule, ModellingRule};
 use super::units::{unece_units, EuInformation, Range};
@@ -97,9 +98,6 @@ pub enum CsvError {
     #[error("A quoted value starting on line {0} is not closed")]
     UnterminatedQuote(usize),
 }
-
-const OBJECTS_FOLDER_ID: u32 = 85;
-const PROPERTY_TYPE_ID: u32 = 68;
 
 /// CSV の各行から作るノードを決める（NodeSet は変えない）
 pub fn plan_csv_nodes(set: &NodeSet, csv: &str) -> Result<Vec<CsvRow>, CsvError> {

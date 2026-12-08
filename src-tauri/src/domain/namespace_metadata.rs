@@ -7,11 +7,10 @@ use super::editor::{insert_node, next_numeric_node_id, ns0, EditError, ParentLin
 use super::instantiate::{children, type_definition};
 use super::property::find_property;
 use super::references::defining_namespace;
+use super::standard_ids::{HAS_COMPONENT_ID, HAS_PROPERTY_ID};
 use super::{NodeClass, NodeId, NodeSet, QualifiedName, UANode};
 use crate::xml::variant::{array_value_xml, scalar_value_text, scalar_value_xml};
 
-const HAS_PROPERTY_ID: u32 = 46;
-const HAS_COMPONENT_ID: u32 = 47;
 const NAMESPACES_ID: u32 = 11715;
 const NAMESPACE_METADATA_TYPE_ID: u32 = 11616;
 const NAMESPACE_URI: &str = "NamespaceUri";

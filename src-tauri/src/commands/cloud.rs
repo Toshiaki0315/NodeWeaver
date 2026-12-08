@@ -225,6 +225,7 @@ impl KeyStore for MemoryKeyStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::scratch_dir;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::sync::Arc;
@@ -336,15 +337,6 @@ mod tests {
             state.download(9),
             Err(CommandError::CloudLibrary(CloudLibraryError::NotFound(9)))
         ));
-    }
-
-    fn scratch_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "nodeweaver-cloud-test-{}-{name}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
     }
 
     #[test]

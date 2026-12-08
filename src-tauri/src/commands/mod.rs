@@ -992,6 +992,7 @@ mod tests {
     use super::*;
     use crate::domain::DiffKind;
     use crate::domain::{RuleSetting, Severity, ValidationRule};
+    use crate::test_support::scratch_dir;
     use crate::xml::XmlError;
     use std::path::PathBuf;
 
@@ -2093,14 +2094,6 @@ mod tests {
             Severity::Warning
         );
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    fn scratch_dir(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("nodeweaver-test-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
     }
 
     fn copy_fixture_to(dir: &std::path::Path) -> String {

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use super::{Model, ValidationIssue};
 use crate::domain::method_arguments::data_type_id;
+use crate::domain::standard_ids::ENUMERATION_ID;
 use crate::domain::state_machine::{STATE_TYPE_IDS, TRANSITION_TYPE_IDS};
 use crate::domain::value::SCALAR_SUBTYPES;
 use crate::domain::{NodeId, QualifiedName, UANode, UAVariable};
@@ -40,7 +41,6 @@ const BASE_DATA_TYPE_ID: u32 = 24;
 const NUMBER_ID: u32 = 26;
 const INTEGER_ID: u32 = 27;
 const UINTEGER_ID: u32 = 28;
-const ENUMERATION_ID: u32 = 29;
 const DECIMAL_ID: u32 = 50;
 const DEFAULT_INSTANCE_BROWSE_NAME: &str = "DefaultInstanceBrowseName";
 /// 上位の型をたどる回数の上限（循環した継承で止まらなくならないように）

@@ -1,9 +1,8 @@
 //! ノードのプロパティ（HasProperty でつながった子の Variable）の検索
 
 use super::editor::{ns0, same_reference_type};
+use super::standard_ids::HAS_PROPERTY_ID;
 use super::{NodeId, NodeSet, QualifiedName, Reference, UANode, UAVariable};
-
-const HAS_PROPERTY_ID: u32 = 46;
 
 /// 参照型が `id`（ns=0 の数値 NodeId）を表すか（Alias・NodeId 表記を問わない）
 pub(super) fn is_reference_type(set: &NodeSet, reference_type: &str, id: u32) -> bool {

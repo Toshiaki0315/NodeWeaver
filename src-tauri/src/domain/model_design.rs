@@ -6,12 +6,16 @@ use std::collections::{HashMap, HashSet};
 use super::csv_nodes::own_namespace;
 use super::definition::{definition_kind, update_definition, DefinitionKind};
 use super::hierarchy::is_hierarchical_reference_type;
-use super::instantiate::{add_mandatory_members, supertype};
+use super::instantiate::{add_mandatory_members, supertype, type_definition};
 use super::method_arguments::{method_arguments, update_method_arguments, ArgumentDirection};
 use super::model_compiler::parents;
 use super::new_nodeset::new_nodeset;
 use super::property::is_reference_type;
 use super::references::ReferenceLibrary;
+use super::standard_ids::{
+    HAS_COMPONENT_ID, HAS_ENCODING_ID, HAS_MODELLING_RULE_ID, HAS_PROPERTY_ID, HAS_SUBTYPE_ID,
+    HAS_TYPE_DEFINITION_ID, PROPERTY_TYPE_ID, UNION_ID,
+};
 use super::{
     Argument, DataTypeDefinition, DataTypeField, Identifier, LocalizedText, NodeBase, NodeId,
     NodeSet, QualifiedName, Reference, UADataType, UAMethod, UANode, UAObject, UAObjectType,
@@ -21,15 +25,7 @@ use super::{
 /// OPC UA の標準の名前空間（ModelDesign で `ua:` の接頭辞を付ける）
 pub const UA_NAMESPACE: &str = "http://opcfoundation.org/UA/";
 
-const HAS_SUBTYPE_ID: u32 = 45;
-const HAS_TYPE_DEFINITION_ID: u32 = 40;
-const HAS_MODELLING_RULE_ID: u32 = 37;
-const HAS_ENCODING_ID: u32 = 38;
-const HAS_COMPONENT_ID: u32 = 47;
-const HAS_PROPERTY_ID: u32 = 46;
-const PROPERTY_TYPE_ID: u32 = 68;
 const DATA_TYPE_ENCODING_TYPE_ID: u32 = 76;
-const UNION_ID: u32 = 12756;
 const LOCALIZED_TEXT_ID: u32 = 21;
 const ENUM_VALUE_TYPE_ID: u32 = 7594;
 
@@ -713,14 +709,6 @@ impl<'a> DesignWriter<'a> {
 /// BrowseName から ModelDesign の SymbolicName（空白は除く）
 fn symbolic_name(browse_name: &str) -> String {
     browse_name.chars().filter(|c| !c.is_whitespace()).collect()
-}
-
-fn type_definition(set: &NodeSet, node: &UANode) -> Option<NodeId> {
-    node.base()
-        .references
-        .iter()
-        .find(|r| r.is_forward && is_reference_type(set, &r.reference_type, HAS_TYPE_DEFINITION_ID))
-        .map(|r| r.target.clone())
 }
 
 /// ModelDesign のファイルのパスから、作った NodeSet を保存するときの既定のファイル名を決める

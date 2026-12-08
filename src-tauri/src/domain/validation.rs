@@ -11,13 +11,10 @@ use super::instantiate::{interfaces, mandatory_children, supertype};
 use super::method_arguments::data_type_id;
 use super::property::is_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
+use super::standard_ids::{
+    HAS_INTERFACE_ID, HAS_MODELLING_RULE_ID, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION_ID, MANDATORY_ID,
+};
 use super::{is_hierarchical_reference_type, NodeClass, NodeId, NodeSet, QualifiedName, UANode};
-
-const HAS_MODELLING_RULE_ID: u32 = 37;
-const HAS_TYPE_DEFINITION_ID: u32 = 40;
-const HAS_SUBTYPE_ID: u32 = 45;
-const MANDATORY_ID: u32 = 78;
-const HAS_INTERFACE_ID: u32 = 17603;
 
 #[path = "validation_extra.rs"]
 mod extra;
