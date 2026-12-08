@@ -243,15 +243,29 @@ fn value_text(raw: &str) -> String {
 }
 
 /// RFC 4180 の CSV（区切り・引用符・改行を含む値は引用符で囲む）
+/// 表計算ソフトが数式として実行してしまう、セルの先頭の文字
+pub(super) const FORMULA_STARTS: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
+
+/// 数式として実行されないよう、数式の文字で始まるセルの先頭に `'` を付ける（数はそのまま）
+fn guard_formula(cell: &str) -> String {
+    let is_number = cell.parse::<f64>().is_ok_and(f64::is_finite);
+    if cell.starts_with(FORMULA_STARTS) && !is_number {
+        format!("'{cell}")
+    } else {
+        cell.to_string()
+    }
+}
+
 fn csv((header, rows): (Vec<String>, Vec<Vec<String>>)) -> String {
     let line = |cells: &[String]| {
         let cells: Vec<String> = cells
             .iter()
             .map(|cell| {
+                let cell = guard_formula(cell);
                 if cell.contains([',', '"', '\n', '\r']) {
                     format!("\"{}\"", cell.replace('"', "\"\""))
                 } else {
-                    cell.clone()
+                    cell
                 }
             })
             .collect();
@@ -393,6 +407,24 @@ in degrees</Description>
                 "VariableType,ns=1;i=13,1:LevelType,LevelType,i=63,,Double,,,-2,,,,",
             ]
         );
+    }
+
+    #[test]
+    fn keeps_spreadsheets_from_running_cells_as_formulas() {
+        // 表計算ソフトが数式として実行する =, +, -, @ で始まる文字は ' で止める（数は止めない）
+        let mut set = plant();
+        let source = "NodeClass,BrowseName,Parent,DisplayName,Description,DataType,ValueRank,EURange,Value\r\n\
+            Variable,1:Level,ns=1;i=1,@SUM(1),\"=HYPERLINK(\"\"http://x\"\")\",Double,-2,-10..10,-2.5\r\n";
+        let added = crate::domain::csv_nodes::add_csv_nodes(&mut set, source).unwrap();
+        let csv = export_nodes(&set, &added, ExportFormat::Csv, &[]).unwrap();
+        let line = csv.lines().find(|line| line.contains("1:Level")).unwrap();
+        assert!(line.contains(",'@SUM(1),"), "{line}");
+        assert!(
+            line.contains(",\"'=HYPERLINK(\"\"http://x\"\")\","),
+            "{line}"
+        );
+        assert!(line.contains(",-2,"), "{line}");
+        assert!(line.ends_with(",'-10..10,-2.5"), "{line}");
     }
 
     #[test]

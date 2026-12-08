@@ -822,6 +822,14 @@ impl Columns {
 }
 
 /// RFC 4180 の CSV を、始まりの行番号と値の並びに分ける（空行は飛ばす）
+/// CSV の書き出しで数式を止めるために付けた、先頭の `'` を外す
+fn unguard_formula(field: String) -> String {
+    match field.strip_prefix('\'') {
+        Some(rest) if rest.starts_with(super::export::FORMULA_STARTS) => rest.to_string(),
+        _ => field,
+    }
+}
+
 fn records(csv: &str) -> Result<Vec<(usize, Vec<String>)>, CsvError> {
     let text = csv.strip_prefix('\u{feff}').unwrap_or(csv);
     let mut result = Vec::new();
@@ -831,7 +839,7 @@ fn records(csv: &str) -> Result<Vec<(usize, Vec<String>)>, CsvError> {
     let mut start = 1;
     let mut chars = text.chars().peekable();
     let mut push_record = |fields: &mut Vec<String>, field: &mut String, start: usize| {
-        fields.push(std::mem::take(field));
+        fields.push(unguard_formula(std::mem::take(field)));
         let record = std::mem::take(fields);
         if !(record.len() == 1 && record[0].trim().is_empty()) {
             result.push((start, record));
@@ -858,7 +866,7 @@ fn records(csv: &str) -> Result<Vec<(usize, Vec<String>)>, CsvError> {
                     }
                 }
             }
-            ',' => fields.push(std::mem::take(&mut field)),
+            ',' => fields.push(unguard_formula(std::mem::take(&mut field))),
             '\r' | '\n' => {
                 if c == '\r' && chars.peek() == Some(&'\n') {
                     chars.next();
@@ -1016,6 +1024,13 @@ mod tests {
             .as_deref()
             .unwrap()
             .contains("<Int32>2</Int32>"));
+    }
+
+    #[test]
+    fn reads_cells_guarded_against_formulas_back() {
+        // 書き出しで付けた先頭の ' を外す（数式の文字が続かなければ残す）
+        let rows = records("A,B,C,D\r\n'=x,'-1..2,\"'@y, z\",'plain\r\n").unwrap();
+        assert_eq!(rows[1].1, ["=x", "-1..2", "@y, z", "'plain"]);
     }
 
     #[test]
