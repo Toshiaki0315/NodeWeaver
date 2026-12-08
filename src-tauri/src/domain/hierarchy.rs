@@ -1,7 +1,5 @@
 //! 階層参照（HierarchicalReferences のサブタイプ）に基づくノードツリーの構築
 
-use std::collections::HashMap;
-
 use serde::Serialize;
 
 use super::{Identifier, NodeId, NodeSet};
@@ -53,10 +51,7 @@ pub fn is_hierarchical_reference_type(set: &NodeSet, reference_type: &str) -> bo
 /// - 兄弟の順序は NodeSet 内の出現順
 pub fn build_tree(set: &NodeSet) -> Vec<TreeItem> {
     let nodes = &set.nodes;
-    let mut index_of: HashMap<&NodeId, usize> = HashMap::new();
-    for (index, node) in nodes.iter().enumerate() {
-        index_of.entry(node.node_id()).or_insert(index);
-    }
+    let index_of = set.node_positions();
 
     let mut parent: Vec<Option<usize>> = vec![None; nodes.len()];
     for (index, node) in nodes.iter().enumerate() {
