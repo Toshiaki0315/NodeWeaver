@@ -1,3 +1,4 @@
+pub mod atomic_file;
 pub mod commands;
 pub mod domain;
 pub mod menu;
