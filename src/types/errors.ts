@@ -40,6 +40,14 @@ export type CommandError = { message: string } & (
         | 'notAVariable'
         | 'notAType'
         | 'abstractType'
+        | 'supertypeCycle'
+        | 'notAnInstance'
+        | 'notAnObject'
+        | 'notAnEventType'
+        | 'notAStateMachine'
+        | 'notAState'
+        | 'initialStateExists'
+        | 'noDefaultBrowseName'
         | 'notAMethod'
         | 'notADataType'
         | 'noDefinition'
@@ -55,6 +63,17 @@ export type CommandError = { message: string } & (
         | 'symmetricWithInverseName';
       nodeId: string;
     }
+  | { code: 'supertypeClassMismatch'; nodeId: string; supertype: string }
+  | { code: 'memberNotFound' | 'memberAlreadyExists'; nodeId: string; browseName: string }
+  | { code: 'placeholderNeedsName'; browseName: string }
+  | { code: 'translationNeedsLocale' }
+  | { code: 'noOwnNamespace' }
+  | { code: 'duplicateLocale'; locale: string }
+  | { code: 'invalidSamplingInterval'; value: string }
+  | { code: 'invalidRole'; role: string }
+  | { code: 'duplicateRole'; role: string }
+  | { code: 'numberInUse'; number: string }
+  | { code: 'childNameInUse'; browseName: string }
   | { code: 'lowAboveHigh'; name: string; low: string; high: string }
   | { code: 'menuFailed' | 'malformedXml'; detail: string }
   | { code: 'cloudConnection' | 'cloudInvalidResponse' | 'cloudKeyStore'; detail: string }

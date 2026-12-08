@@ -22,6 +22,7 @@ function renderDialog(
 ) {
   const onApply = vi.fn();
   const onCancel = vi.fn();
+  const onAddNamespaceMetadata = vi.fn();
   renderInEnglish(
     <ModelInfoDialog
       namespaceUris={namespaceUris}
@@ -29,9 +30,10 @@ function renderDialog(
       error={error}
       onApply={onApply}
       onCancel={onCancel}
+      onAddNamespaceMetadata={onAddNamespaceMetadata}
     />,
   );
-  return { onApply, onCancel };
+  return { onApply, onCancel, onAddNamespaceMetadata };
 }
 
 function change(label: string, value: string, container: HTMLElement = document.body) {
@@ -159,6 +161,23 @@ describe('ModelInfoDialog', () => {
     expect(onCancel).toHaveBeenCalledTimes(2);
   });
 
+  it('creates the NamespaceMetadata once the model info is applied', () => {
+    const { onAddNamespaceMetadata } = renderDialog();
+    const create = screen.getByRole('button', { name: 'Create NamespaceMetadata' });
+    expect(create).toBeEnabled();
+    // 適用していない変更があるうちは作れない
+    change('Namespace 1', DI);
+    expect(create).toBeDisabled();
+    change('Namespace 1', BOILER);
+    fireEvent.click(create);
+    expect(onAddNamespaceMetadata).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot create the NamespaceMetadata without a namespace', () => {
+    renderDialog([], []);
+    expect(screen.getByRole('button', { name: 'Create NamespaceMetadata' })).toBeDisabled();
+  });
+
   it('shows labels in Japanese', () => {
     renderInJapanese(
       <ModelInfoDialog namespaceUris={[]} models={[]} onApply={vi.fn()} onCancel={vi.fn()} />,
@@ -170,5 +189,7 @@ describe('ModelInfoDialog', () => {
     expect(screen.getByLabelText('名前空間 1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '名前空間 1 を削除' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'モデルを追加' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'NamespaceMetadata を作成' })).toBeDisabled();
+    expect(screen.getByText(/Server の Namespaces の下に/)).toBeInTheDocument();
   });
 });

@@ -1346,3 +1346,95 @@ button {
 .cloud-actions button + button {
   margin-left: 4px;
 }
+
+.translations {
+  margin: 8px 0;
+  padding: 6px 8px;
+  border: 1px solid #d9e2ec;
+  border-radius: 4px;
+}
+
+.translations legend {
+  font-size: 12px;
+  color: #486581;
+}
+
+.translation-row {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.translation-row .locale {
+  width: 4em;
+  flex: none;
+}
+
+.translation-row input:not(.locale) {
+  flex: 1;
+  min-width: 0;
+}
+
+.role-permission {
+  margin-bottom: 6px;
+}
+
+.permission-bits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 12px;
+}
+
+.permission-bits label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.type-hierarchy-options {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.type-details {
+  padding: 12px 16px;
+}
+
+.type-details dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 8px 0 12px;
+}
+
+.type-details dt {
+  color: #486581;
+}
+
+.type-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.type-details table {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.design-note {
+  display: contents;
+}
+
+.state-machine table {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.state-machine h4 {
+  margin: 8px 0 4px;
+  font-size: 13px;
+}

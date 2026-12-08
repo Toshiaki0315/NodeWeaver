@@ -16,11 +16,15 @@ pub enum ValidationRule {
     UnknownDataType,
     MissingMandatoryChild,
     DuplicateBrowseName,
+    DeclarationMismatch,
+    ValueTypeMismatch,
+    InvalidRange,
+    MissingModellingRule,
 }
 
 impl ValidationRule {
     /// すべての項目（設定画面に並べる順）
-    pub const ALL: [ValidationRule; 7] = [
+    pub const ALL: [ValidationRule; 11] = [
         ValidationRule::DuplicateNodeId,
         ValidationRule::UnresolvedReference,
         ValidationRule::MissingTypeDefinition,
@@ -28,6 +32,10 @@ impl ValidationRule {
         ValidationRule::UnknownDataType,
         ValidationRule::MissingMandatoryChild,
         ValidationRule::DuplicateBrowseName,
+        ValidationRule::DeclarationMismatch,
+        ValidationRule::ValueTypeMismatch,
+        ValidationRule::InvalidRange,
+        ValidationRule::MissingModellingRule,
     ];
 }
 
@@ -50,12 +58,17 @@ pub struct RuleSetting {
 }
 
 impl RuleSetting {
-    /// 初めの設定（実行する・エラー）
+    /// 初めの設定（実行する・エラー）。ModellingRule の欠落は、型そのものの情報を表す子では
+    /// 正しいこともあるので警告にする
     pub fn default_for(rule: ValidationRule) -> Self {
+        let severity = match rule {
+            ValidationRule::MissingModellingRule => Severity::Warning,
+            _ => Severity::Error,
+        };
         Self {
             rule,
             enabled: true,
-            severity: Severity::Error,
+            severity,
         }
     }
 }
@@ -123,6 +136,10 @@ impl ValidationIssue {
             ValidationIssue::UnknownDataType { .. } => ValidationRule::UnknownDataType,
             ValidationIssue::MissingMandatoryChild { .. } => ValidationRule::MissingMandatoryChild,
             ValidationIssue::DuplicateBrowseName { .. } => ValidationRule::DuplicateBrowseName,
+            ValidationIssue::DeclarationMismatch { .. } => ValidationRule::DeclarationMismatch,
+            ValidationIssue::ValueTypeMismatch { .. } => ValidationRule::ValueTypeMismatch,
+            ValidationIssue::InvalidRange { .. } => ValidationRule::InvalidRange,
+            ValidationIssue::MissingModellingRule { .. } => ValidationRule::MissingModellingRule,
         }
     }
 }
@@ -170,9 +187,30 @@ mod tests {
                 browse_name: QualifiedName::new(1, "Serial"),
             }),
             reported(ValidationIssue::DuplicateBrowseName {
-                node_id,
+                node_id: node_id.clone(),
                 browse_name: QualifiedName::new(1, "Serial"),
                 count: 2,
+            }),
+            reported(ValidationIssue::DeclarationMismatch {
+                node_id: node_id.clone(),
+                declaration: NodeId::numeric(1, 3),
+                attribute: "ValueRank".into(),
+                expected: "1".into(),
+                actual: "-1".into(),
+            }),
+            reported(ValidationIssue::ValueTypeMismatch {
+                node_id: node_id.clone(),
+                data_type: "Double".into(),
+                value_type: "String".into(),
+            }),
+            reported(ValidationIssue::InvalidRange {
+                node_id: node_id.clone(),
+                low: "1".into(),
+                high: "0".into(),
+            }),
+            reported(ValidationIssue::MissingModellingRule {
+                node_id,
+                parent: NodeId::numeric(1, 3),
             }),
         ]
     }
@@ -184,10 +222,16 @@ mod tests {
     }
 
     #[test]
-    fn runs_every_rule_as_an_error_by_default() {
+    fn runs_every_rule_by_default_and_only_warns_about_missing_modelling_rules() {
         let options = ValidationOptions::default();
-        assert_eq!(options.apply(issues()), issues());
+        let mut expected = issues();
+        expected[10].severity = Severity::Warning;
+        assert_eq!(options.apply(issues()), expected);
         assert!(options.rules.iter().all(|s| s.enabled));
+        assert_eq!(
+            RuleSetting::default_for(ValidationRule::MissingModellingRule).severity,
+            Severity::Warning
+        );
     }
 
     #[test]
@@ -211,7 +255,7 @@ mod tests {
             .iter()
             .map(|r| (r.issue.rule(), r.severity))
             .collect();
-        assert_eq!(summary.len(), 6);
+        assert_eq!(summary.len(), 10);
         assert_eq!(
             summary[1],
             (ValidationRule::MissingTypeDefinition, Severity::Warning)
@@ -230,7 +274,7 @@ mod tests {
         }))
         .unwrap();
         let normalized = options.normalized();
-        assert_eq!(normalized.rules.len(), 7);
+        assert_eq!(normalized.rules.len(), 11);
         assert_eq!(
             normalized.rules[6],
             RuleSetting {

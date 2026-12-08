@@ -212,10 +212,12 @@ mod tests {
             Edit::AddTopLevelNode {
                 node_class: NodeClass::ObjectType,
                 browse_name: QualifiedName::new(1, "PumpType"),
+                supertype: None,
             },
             Edit::AddTopLevelNode {
                 node_class: NodeClass::Object,
                 browse_name: QualifiedName::new(1, "Line"),
+                supertype: None,
             },
             Edit::AddReference {
                 node_id: id("ns=1;i=1"),
@@ -225,7 +227,7 @@ mod tests {
             },
             Edit::Instantiate {
                 type_id: id("ns=1;i=4"),
-                browse_name: QualifiedName::new(1, "Pump1"),
+                browse_name: Some(QualifiedName::new(1, "Pump1")),
                 parent: None,
             },
             Edit::DuplicateNode {
@@ -274,6 +276,7 @@ mod tests {
                     access_level: 1,
                     user_access_level: 1,
                     historizing: false,
+                    minimum_sampling_interval: None,
                     value: None,
                 }),
                 UANode::VariableType(UAVariableType {

@@ -63,6 +63,19 @@ export const ACCESS_LEVEL_BITS: [number, string][] = [
   [8, 'HistoryWrite'],
 ];
 
+/** EventNotifier のビット（OPC UA Part 3） */
+export const EVENT_NOTIFIER_BITS: [number, string][] = [
+  [1, 'SubscribeToEvents'],
+  [4, 'HistoryRead'],
+  [8, 'HistoryWrite'],
+];
+
+/** EventNotifier の表示（例: "1 (SubscribeToEvents)"） */
+export function eventNotifierLabel(eventNotifier: number): string {
+  const names = EVENT_NOTIFIER_BITS.filter(([bit]) => eventNotifier & bit).map(([, name]) => name);
+  return names.length ? `${eventNotifier} (${names.join(', ')})` : String(eventNotifier);
+}
+
 /** AccessLevel の表示（例: "3 (CurrentRead, CurrentWrite)"） */
 export function accessLevelLabel(accessLevel: number): string {
   const names = ACCESS_LEVEL_BITS.filter(([bit]) => accessLevel & bit).map(([, name]) => name);

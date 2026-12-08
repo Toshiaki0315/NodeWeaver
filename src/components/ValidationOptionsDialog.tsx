@@ -18,11 +18,11 @@ interface ValidationOptionsDialogProps {
 
 const SEVERITIES: Severity[] = ['error', 'warning'];
 
-/** 初めの設定（すべて実行する・エラー） */
+/** 初めの設定（すべて実行する。ModellingRule の欠落だけ警告で、ほかはエラー。Rust 側 `RuleSetting::default_for` と同じ） */
 const DEFAULT_RULES: RuleSetting[] = VALIDATION_RULES.map((rule) => ({
   rule,
   enabled: true,
-  severity: 'error',
+  severity: rule === 'missingModellingRule' ? 'warning' : 'error',
 }));
 
 /** 検証の項目ごとに、実行するかどうかと重要度を選ぶダイアログ */

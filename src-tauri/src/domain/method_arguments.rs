@@ -195,6 +195,7 @@ fn new_property(
         access_level: defaults::ACCESS_LEVEL,
         user_access_level: defaults::ACCESS_LEVEL,
         historizing: false,
+        minimum_sampling_interval: None,
         value: Some(arguments_value_xml(arguments)),
     }
 }

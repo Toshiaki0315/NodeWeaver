@@ -24,8 +24,11 @@ const STANDARD_REFERENCE_TYPES = [
   'HasEventSource',
   'HasNotifier',
   'GeneratesEvent',
+  'AlwaysGeneratesEvent',
+  'HasCondition',
   'HasEncoding',
   'HasInterface',
+  'HasAddIn',
 ];
 
 type Direction = 'forward' | 'inverse';

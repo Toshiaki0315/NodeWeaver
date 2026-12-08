@@ -28,6 +28,7 @@ pub fn run() {
                 let cloud = app.state::<commands::cloud::CloudState>();
                 cloud.set_download_dir(dir.join("cloud-library"));
             }
+            app.state::<commands::AppState>().load_bundled_references();
             quit_guard::install(app.handle());
             Ok(())
         })
@@ -48,7 +49,9 @@ pub fn run() {
             commands::clear_recent_files,
             commands::get_reference_graph,
             commands::get_inherited_members,
+            commands::get_available_members,
             commands::get_type_hierarchy,
+            commands::get_type_details,
             commands::get_units,
             commands::get_validation_options,
             commands::has_cloud_api_key,

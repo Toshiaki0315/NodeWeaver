@@ -14,9 +14,11 @@ import type {
   ParentLink,
   ReferenceGraph,
   InheritedMember,
+  AvailableMember,
   EuInformation,
   NodeIdAssignment,
   ReleaseStatus,
+  TypeDetails,
   TypeTreeItem,
   RestoreReport,
   SampleNodeSet,
@@ -182,9 +184,19 @@ export async function getInheritedMembers(nodeId: string): Promise<InheritedMemb
   return invoke<InheritedMember[]>('get_inherited_members', { nodeId });
 }
 
-/** NodeSet の型と、その上位の型の継承関係 */
-export async function getTypeHierarchy(): Promise<TypeTreeItem[]> {
-  return invoke<TypeTreeItem[]>('get_type_hierarchy');
+/** Object・Variable に追加できる、型のインスタンス宣言（Optional・Placeholder など） */
+export async function getAvailableMembers(nodeId: string): Promise<AvailableMember[]> {
+  return invoke<AvailableMember[]>('get_available_members', { nodeId });
+}
+
+/** NodeSet の型と、その上位の型の継承関係。`includeReferences` なら参照用 NodeSet の型もすべて入れる */
+export async function getTypeHierarchy(includeReferences: boolean): Promise<TypeTreeItem[]> {
+  return invoke<TypeTreeItem[]>('get_type_hierarchy', { includeReferences });
+}
+
+/** 型（参照用 NodeSet の型を含む）の内容。閲覧用 */
+export async function getTypeDetails(nodeId: string): Promise<TypeDetails> {
+  return invoke<TypeDetails>('get_type_details', { nodeId });
 }
 
 /** UA Cloud Library の API キーを設定してあるか */

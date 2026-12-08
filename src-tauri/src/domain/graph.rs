@@ -242,6 +242,7 @@ mod tests {
             access_level: 1,
             user_access_level: 1,
             historizing: false,
+            minimum_sampling_interval: None,
             value: None,
         })
     }

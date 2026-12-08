@@ -144,6 +144,10 @@ pub struct RolePermission {
     pub permissions: u32,
 }
 
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
 /// ノードが持つ参照（Reference 要素）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -183,6 +187,15 @@ pub struct NodeBase {
     pub documentation: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub role_permissions: Vec<RolePermission>,
+    /// クライアントが書き換えられる属性のビットマスク（`WriteMask` 属性）
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub write_mask: u32,
+    /// 今のユーザーが書き換えられる属性のビットマスク（`UserWriteMask` 属性）
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub user_write_mask: u32,
+    /// 通信に求める保護のビットマスク（`AccessRestrictions` 属性）。無ければ名前空間の既定に従う
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_restrictions: Option<u16>,
     /// 未対応の属性・子要素（`Extensions` など）
     #[serde(default, skip_serializing_if = "XmlExtras::is_empty")]
     pub extras: XmlExtras,
@@ -205,6 +218,9 @@ impl NodeBase {
             categories: Vec::new(),
             documentation: None,
             role_permissions: Vec::new(),
+            write_mask: 0,
+            user_write_mask: 0,
+            access_restrictions: None,
             extras: XmlExtras::default(),
         }
     }
@@ -237,6 +253,9 @@ pub struct UAVariable {
     pub user_access_level: u8,
     #[serde(default)]
     pub historizing: bool,
+    /// サーバーが値を取り込める最短の間隔（ミリ秒。`MinimumSamplingInterval` 属性の表記のまま）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_sampling_interval: Option<String>,
     /// `Value` 要素の内容（Variant の XML 表現そのまま。前後の空白は除く）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
@@ -427,6 +446,7 @@ mod tests {
                 access_level: 1,
                 user_access_level: 1,
                 historizing: false,
+                minimum_sampling_interval: None,
                 value: None,
             }),
             UANode::Method(UAMethod {

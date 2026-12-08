@@ -161,6 +161,54 @@ fn edit_details(err: &EditError) -> Details {
         EditError::NotAVariable(id) => ("notAVariable", node(id)),
         EditError::NotAType(id) => ("notAType", node(id)),
         EditError::AbstractType(id) => ("abstractType", node(id)),
+        EditError::NoDefaultBrowseName(id) => ("noDefaultBrowseName", node(id)),
+        EditError::InvalidSamplingInterval(value) => {
+            ("invalidSamplingInterval", vec![("value", value.clone())])
+        }
+        EditError::InvalidRole(role) => ("invalidRole", vec![("role", role.clone())]),
+        EditError::DuplicateRole(role) => ("duplicateRole", vec![("role", role.clone())]),
+        EditError::TranslationNeedsLocale => ("translationNeedsLocale", vec![]),
+        EditError::NoOwnNamespace => ("noOwnNamespace", vec![]),
+        EditError::DuplicateLocale(locale) => ("duplicateLocale", vec![("locale", locale.clone())]),
+        EditError::NotAnObject(id) => ("notAnObject", node(id)),
+        EditError::NotAStateMachine(id) => ("notAStateMachine", node(id)),
+        EditError::NotAState(id) => ("notAState", node(id)),
+        EditError::InitialStateExists(id) => ("initialStateExists", node(id)),
+        EditError::NumberInUse(number) => ("numberInUse", vec![("number", number.to_string())]),
+        EditError::ChildNameInUse(name) => ("childNameInUse", vec![("browseName", name.clone())]),
+        EditError::NotAnEventType(id) => ("notAnEventType", node(id)),
+        EditError::NotAnInstance(id) => ("notAnInstance", node(id)),
+        EditError::MemberNotFound {
+            node_id,
+            browse_name,
+        } => (
+            "memberNotFound",
+            vec![
+                ("nodeId", node_id.to_string()),
+                ("browseName", browse_name.clone()),
+            ],
+        ),
+        EditError::MemberAlreadyExists {
+            node_id,
+            browse_name,
+        } => (
+            "memberAlreadyExists",
+            vec![
+                ("nodeId", node_id.to_string()),
+                ("browseName", browse_name.clone()),
+            ],
+        ),
+        EditError::PlaceholderNeedsName(name) => {
+            ("placeholderNeedsName", vec![("browseName", name.clone())])
+        }
+        EditError::SupertypeCycle(id) => ("supertypeCycle", node(id)),
+        EditError::SupertypeClassMismatch { node_id, supertype } => (
+            "supertypeClassMismatch",
+            vec![
+                ("nodeId", node_id.to_string()),
+                ("supertype", supertype.to_string()),
+            ],
+        ),
         EditError::NamespaceNotInModel(uri) => ("namespaceNotInModel", vec![("uri", uri.clone())]),
         EditError::NotAMethod(id) => ("notAMethod", node(id)),
         EditError::EmptyArgumentName => ("emptyArgumentName", vec![]),
@@ -518,6 +566,118 @@ mod tests {
                 EditError::NotAType(node()).into(),
                 "notAType",
                 json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NoDefaultBrowseName(node()).into(),
+                "noDefaultBrowseName",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::InvalidSamplingInterval("fast".into()).into(),
+                "invalidSamplingInterval",
+                json!({ "value": "fast" }),
+            ),
+            (
+                EditError::InvalidRole("Nobody".into()).into(),
+                "invalidRole",
+                json!({ "role": "Nobody" }),
+            ),
+            (
+                EditError::DuplicateRole("i=15680".into()).into(),
+                "duplicateRole",
+                json!({ "role": "i=15680" }),
+            ),
+            (
+                EditError::TranslationNeedsLocale.into(),
+                "translationNeedsLocale",
+                json!({}),
+            ),
+            (
+                EditError::NoOwnNamespace.into(),
+                "noOwnNamespace",
+                json!({}),
+            ),
+            (
+                EditError::DuplicateLocale("ja".into()).into(),
+                "duplicateLocale",
+                json!({ "locale": "ja" }),
+            ),
+            (
+                EditError::NotAnEventType(node()).into(),
+                "notAnEventType",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NotAStateMachine(node()).into(),
+                "notAStateMachine",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NotAState(node()).into(),
+                "notAState",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::InitialStateExists(node()).into(),
+                "initialStateExists",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NumberInUse(3).into(),
+                "numberInUse",
+                json!({ "number": "3" }),
+            ),
+            (
+                EditError::ChildNameInUse("1:Idle".into()).into(),
+                "childNameInUse",
+                json!({ "browseName": "1:Idle" }),
+            ),
+            (
+                EditError::NotAnObject(node()).into(),
+                "notAnObject",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::NotAnInstance(node()).into(),
+                "notAnInstance",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::MemberNotFound {
+                    node_id: node(),
+                    browse_name: "1:Flow".into(),
+                }
+                .into(),
+                "memberNotFound",
+                json!({ "nodeId": "ns=1;i=7", "browseName": "1:Flow" }),
+            ),
+            (
+                EditError::MemberAlreadyExists {
+                    node_id: node(),
+                    browse_name: "1:Flow".into(),
+                }
+                .into(),
+                "memberAlreadyExists",
+                json!({ "nodeId": "ns=1;i=7", "browseName": "1:Flow" }),
+            ),
+            (
+                EditError::PlaceholderNeedsName("1:<Axis>".into()).into(),
+                "placeholderNeedsName",
+                json!({ "browseName": "1:<Axis>" }),
+            ),
+            (
+                EditError::SupertypeCycle(node()).into(),
+                "supertypeCycle",
+                json!({ "nodeId": "ns=1;i=7" }),
+            ),
+            (
+                EditError::SupertypeClassMismatch {
+                    node_id: node(),
+                    supertype: NodeId::numeric(1, 8),
+                }
+                .into(),
+                "supertypeClassMismatch",
+                json!({ "nodeId": "ns=1;i=7", "supertype": "ns=1;i=8" }),
             ),
             (
                 EditError::AbstractType(node()).into(),

@@ -9,6 +9,8 @@ interface ModelInfoDialogProps {
   error?: string;
   onApply: (namespaceUris: string[], models: ModelTableEntry[]) => void;
   onCancel: () => void;
+  /** この NodeSet の名前空間の NamespaceMetadata を、適用済みのモデル情報から作る（更新する） */
+  onAddNamespaceMetadata?: () => void;
 }
 
 /** 編集中の RequiredModel 1 行分。`entry` は元の行（画面に出さない属性を残すため） */
@@ -63,6 +65,7 @@ export function ModelInfoDialog({
   error,
   onApply,
   onCancel,
+  onAddNamespaceMetadata,
 }: ModelInfoDialogProps) {
   const id = useId();
   const { t } = useI18n();
@@ -321,6 +324,19 @@ export function ModelInfoDialog({
               onClick={freeNamespace === undefined ? undefined : () => addModel(freeNamespace)}
             >
               {t.addModel}
+            </button>
+          </div>
+
+          <h3>NamespaceMetadata</h3>
+          <p className="hint">{t.namespaceMetadataHelp}</p>
+          <div className="form-buttons">
+            {/* 適用済みのモデル情報から作るので、適用していない変更があるうちは作れない */}
+            <button
+              type="button"
+              disabled={changed || initialUris.length === 0 || !onAddNamespaceMetadata}
+              onClick={onAddNamespaceMetadata}
+            >
+              {t.addNamespaceMetadata}
             </button>
           </div>
 

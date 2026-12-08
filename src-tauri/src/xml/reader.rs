@@ -47,7 +47,15 @@ pub fn read_nodeset(xml: &str) -> Result<NodeSet, XmlError> {
 }
 
 /// 全ノードクラス共通で NodeWeaver が取り込む属性
-const COMMON_ATTRIBUTES: [&str; 4] = ["NodeId", "BrowseName", "SymbolicName", "ReleaseStatus"];
+const COMMON_ATTRIBUTES: [&str; 7] = [
+    "NodeId",
+    "BrowseName",
+    "SymbolicName",
+    "ReleaseStatus",
+    "WriteMask",
+    "UserWriteMask",
+    "AccessRestrictions",
+];
 
 /// ノードクラスごとに NodeWeaver が取り込む属性（[`COMMON_ATTRIBUTES`] 以外）
 fn supported_attributes(class: NodeClass) -> &'static [&'static str] {
@@ -61,6 +69,7 @@ fn supported_attributes(class: NodeClass) -> &'static [&'static str] {
             "AccessLevel",
             "UserAccessLevel",
             "Historizing",
+            "MinimumSamplingInterval",
         ],
         NodeClass::Method => &["ParentNodeId", "Executable", "MethodDeclarationId"],
         NodeClass::ObjectType | NodeClass::DataType => &["IsAbstract"],
@@ -566,6 +575,9 @@ impl Parser<'_> {
         let mut base = NodeBase::new(node_id, browse_name);
         base.symbolic_name = element.optional_string("SymbolicName");
         base.release_status = element.release_status()?;
+        base.write_mask = element.parsed("WriteMask", 0)?;
+        base.user_write_mask = element.parsed("UserWriteMask", 0)?;
+        base.access_restrictions = element.parsed_optional("AccessRestrictions")?;
         let mut display_name = None;
         let mut inverse_name = None;
         let mut additional_inverse_names = Vec::new();
@@ -639,6 +651,7 @@ impl Parser<'_> {
                 access_level: e.parsed("AccessLevel", defaults::ACCESS_LEVEL)?,
                 user_access_level: e.parsed("UserAccessLevel", defaults::ACCESS_LEVEL)?,
                 historizing: e.boolean("Historizing", defaults::HISTORIZING)?,
+                minimum_sampling_interval: e.optional_string("MinimumSamplingInterval"),
                 value,
             }),
             NodeClass::Method => UANode::Method(UAMethod {
@@ -828,7 +841,10 @@ mod tests {
             pump_type.role_permissions,
             vec![role("i=15656", 3), role("i=15668", 1)]
         );
-        assert_eq!(pump_type.extras.attributes, vec![attr("WriteMask", "4")]);
+        assert_eq!(pump_type.write_mask, 4);
+        assert_eq!(pump_type.user_write_mask, 0);
+        assert_eq!(pump_type.access_restrictions, None);
+        assert!(pump_type.extras.attributes.is_empty());
         assert_eq!(
             pump_type.extras.elements,
             vec![
@@ -876,13 +892,9 @@ mod tests {
             speed.value.as_deref(),
             Some("<uax:ListOfDouble>\n        <uax:Double>1.5</uax:Double>\n        <uax:Double>2.5</uax:Double>\n      </uax:ListOfDouble>")
         );
-        assert_eq!(
-            speed.base.extras.attributes,
-            vec![
-                attr("MinimumSamplingInterval", "100"),
-                attr("AccessRestrictions", "2"),
-            ]
-        );
+        assert_eq!(speed.minimum_sampling_interval.as_deref(), Some("100"));
+        assert_eq!(speed.base.access_restrictions, Some(2));
+        assert!(speed.base.extras.attributes.is_empty());
 
         let UANode::Variable(settings) = rich_node(&set, 5003) else {
             unreachable!()

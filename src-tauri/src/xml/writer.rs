@@ -180,6 +180,9 @@ fn node_attributes(node: &UANode) -> Attributes {
     if !base.release_status.is_released() {
         a.push(("ReleaseStatus".into(), base.release_status.to_string()));
     }
+    push_unless_default(a, "WriteMask", &base.write_mask, &0);
+    push_unless_default(a, "UserWriteMask", &base.user_write_mask, &0);
+    push_optional(a, "AccessRestrictions", base.access_restrictions);
     let parent = |a: &mut Attributes, parent: &Option<NodeId>| {
         push_optional(a, "ParentNodeId", parent.as_ref());
     };
@@ -206,6 +209,11 @@ fn node_attributes(node: &UANode) -> Attributes {
                 &defaults::ACCESS_LEVEL,
             );
             push_unless_default(a, "Historizing", &n.historizing, &defaults::HISTORIZING);
+            push_optional(
+                a,
+                "MinimumSamplingInterval",
+                n.minimum_sampling_interval.as_ref(),
+            );
         }
         UANode::Method(n) => {
             parent(a, &n.parent_node_id);
@@ -441,6 +449,7 @@ mod tests {
                     access_level: 1,
                     user_access_level: defaults::ACCESS_LEVEL,
                     historizing: false,
+                    minimum_sampling_interval: None,
                     value: None,
                 }),
             ],
@@ -515,10 +524,7 @@ mod tests {
             permissions: 3,
         }];
         var_base.extras = XmlExtras {
-            attributes: vec![
-                attr("MinimumSamplingInterval", "100"),
-                attr("v:Hint", "<x>"),
-            ],
+            attributes: vec![attr("v:Hint", "<x>")],
             elements: vec!["<Extensions><Extension><Foo a=\"1\"/></Extension></Extensions>".into()],
         };
 
@@ -558,6 +564,7 @@ mod tests {
                     access_level: 3,
                     user_access_level: 3,
                     historizing: true,
+                    minimum_sampling_interval: Some("100".into()),
                     value: Some("<uax:Double>1.5</uax:Double>".into()),
                 }),
                 UANode::DataType(UADataType {
@@ -720,6 +727,7 @@ mod tests {
                     access_level: 1,
                     user_access_level: defaults::ACCESS_LEVEL,
                     historizing: false,
+                    minimum_sampling_interval: None,
                     value: None,
                 }),
                 UANode::Method(UAMethod {
@@ -832,6 +840,7 @@ mod tests {
                     access_level: 3,
                     user_access_level: defaults::ACCESS_LEVEL,
                     historizing: false,
+                    minimum_sampling_interval: None,
                     value: None,
                 }),
                 UANode::Method(UAMethod {

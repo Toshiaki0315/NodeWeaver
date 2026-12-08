@@ -27,6 +27,20 @@ describe('NodeDetails', () => {
     expect(field('Description')).toHaveTextContent('Current temperature');
   });
 
+  it('shows the EventNotifier of objects and whether methods are executable', () => {
+    const { unmount } = renderInEnglish(
+      <NodeDetails node={{ ...sampleOverview.nodes[0], eventNotifier: 5 } as UANode} />,
+    );
+    expect(field('EventNotifier')).toHaveTextContent('5 (SubscribeToEvents, HistoryRead)');
+    expect(screen.queryByText('Executable', { selector: 'dt' })).toBeNull();
+    unmount();
+    renderInEnglish(<NodeDetails node={sampleOverview.nodes[0]} />);
+    expect(field('EventNotifier')).toHaveTextContent(/^0$/);
+    unmount();
+    renderInEnglish(<NodeDetails node={sampleOverview.nodes[3]} />);
+    expect(field('Executable')).toHaveTextContent('true');
+  });
+
   it('shows the attributes and value of a variable', () => {
     renderInEnglish(
       <NodeDetails node={sampleOverview.nodes[1]} value={{ kind: 'scalar', text: '21.5' }} />,

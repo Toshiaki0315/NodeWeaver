@@ -98,6 +98,7 @@ pub(super) fn instantiate(
             access_level: defaults::ACCESS_LEVEL,
             user_access_level: defaults::ACCESS_LEVEL,
             historizing: false,
+            minimum_sampling_interval: None,
             value: variable_type.value.clone(),
         }),
         _ => UANode::Object(UAObject {
@@ -161,7 +162,7 @@ pub(super) fn add_mandatory_members(
     Ok(())
 }
 
-fn mark_mandatory(declaration: &mut Declaration) {
+pub(super) fn mark_mandatory(declaration: &mut Declaration) {
     declaration.node.base_mut().references.push(Reference {
         reference_type: "HasModellingRule".into(),
         is_forward: true,
@@ -272,7 +273,7 @@ fn is_reference_type(set: &NodeSet, reference_type: &str, id: u32) -> bool {
 }
 
 /// 親から子への参照（HasSubtype 以外の階層参照）か
-fn is_child_reference(set: &NodeSet, reference_type: &str) -> bool {
+pub(super) fn is_child_reference(set: &NodeSet, reference_type: &str) -> bool {
     is_hierarchical_reference_type(set, reference_type)
         && !is_reference_type(set, reference_type, HAS_SUBTYPE_ID)
 }
@@ -419,7 +420,7 @@ impl<'a> Members<'a> {
     }
 }
 
-fn type_definition(set: &NodeSet, node: &UANode) -> Option<NodeId> {
+pub(super) fn type_definition(set: &NodeSet, node: &UANode) -> Option<NodeId> {
     node.base()
         .references
         .iter()
@@ -429,16 +430,16 @@ fn type_definition(set: &NodeSet, node: &UANode) -> Option<NodeId> {
 
 /// 複製するインスタンス宣言。名前・属性・参照は編集中の NodeSet の表記に直してある。
 /// NodeId と親は追加するときに決める
-struct Declaration {
+pub(super) struct Declaration {
     /// 親から子への参照型
     reference_type: String,
-    node: UANode,
-    children: Vec<Declaration>,
+    pub(super) node: UANode,
+    pub(super) children: Vec<Declaration>,
 }
 
 /// インスタンス宣言と、その Mandatory な子の複製を組み立てる。
 /// 名前・説明と属性を引き継ぎ、ModellingRule は付けない。複製済みの宣言と Object・Variable・Method 以外は None
-fn plan(
+pub(super) fn plan(
     target: &NodeSet,
     source: Source<'_>,
     declaration: &UANode,
@@ -491,7 +492,7 @@ fn plan(
 }
 
 /// 組み立てた複製を `parent` の子として追加する
-fn insert(set: &mut NodeSet, declaration: Declaration, parent: &NodeId) {
+pub(super) fn insert(set: &mut NodeSet, declaration: Declaration, parent: &NodeId) {
     let Declaration {
         reference_type,
         mut node,

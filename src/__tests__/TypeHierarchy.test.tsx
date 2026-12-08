@@ -29,7 +29,7 @@ describe('InheritedMembers', () => {
   it('lists inherited members with the type they come from', () => {
     const onSelect = vi.fn();
     renderInEnglish(
-      <InheritedMembers result={{ members: [pressure, serialNumber] }} onSelect={onSelect} />,
+      <InheritedMembers result={{ members: [pressure, serialNumber] }} onSelect={onSelect} {...viewProps} />,
     );
     const table = screen.getByRole('table', { name: 'Inherited members' });
     const rows = within(table).getAllByRole('row');
@@ -43,16 +43,16 @@ describe('InheritedMembers', () => {
   });
 
   it('tells when it is loading, failed or has nothing to show', () => {
-    const { rerender } = renderInEnglish(<InheritedMembers result={null} onSelect={vi.fn()} />);
+    const { rerender } = renderInEnglish(<InheritedMembers result={null} onSelect={vi.fn()} {...viewProps} />);
     expect(screen.getByText('Loading inherited members…')).toBeInTheDocument();
-    rerender(<InheritedMembers result={{ error: 'gone' }} onSelect={vi.fn()} />);
+    rerender(<InheritedMembers result={{ error: 'gone' }} onSelect={vi.fn()} {...viewProps} />);
     expect(screen.getByText('Failed to load inherited members: gone')).toBeInTheDocument();
-    rerender(<InheritedMembers result={{ members: [] }} onSelect={vi.fn()} />);
+    rerender(<InheritedMembers result={{ members: [] }} onSelect={vi.fn()} {...viewProps} />);
     expect(screen.getByText(/^No inherited members/)).toBeInTheDocument();
   });
 
   it('is labelled in Japanese', () => {
-    renderInJapanese(<InheritedMembers result={{ members: [pressure] }} onSelect={vi.fn()} />);
+    renderInJapanese(<InheritedMembers result={{ members: [pressure] }} onSelect={vi.fn()} {...viewProps} />);
     expect(screen.getByRole('table', { name: '継承した子ノード' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: '継承元' })).toBeInTheDocument();
   });
@@ -86,18 +86,26 @@ const tree: TypeTreeItem[] = [
   },
 ];
 
+/** 参照用 NodeSet の型の閲覧に関する props（ここでは使わない） */
+const viewProps = {
+  viewedNodeId: null,
+  includeReferences: false,
+  onIncludeReferences: vi.fn(),
+  onView: vi.fn(),
+};
+
 describe('TypeHierarchyView', () => {
   it('shows the supertypes and selects the types of the NodeSet', () => {
     const onSelect = vi.fn();
     renderInEnglish(
-      <TypeHierarchyView result={{ items: tree }} selectedNodeId={null} onSelect={onSelect} />,
+      <TypeHierarchyView result={{ items: tree }} selectedNodeId={null} onSelect={onSelect} {...viewProps} />,
     );
     const view = screen.getByRole('tree', { name: 'Type hierarchy' });
     const items = within(view).getAllByRole('treeitem');
     expect(items.map((item) => item.getAttribute('aria-level'))).toEqual(['1', '2', '3']);
     expect(within(items[1]).getByText('DeviceType')).toHaveAttribute('title', 'ns=2;i=1002');
     expect(within(items[1]).getAllByText('abstract')[0]).toBeInTheDocument();
-    // 参照用 NodeSet の型は選べない
+    // 参照用 NodeSet の型は選べない（閲覧はできる）
     expect(screen.queryByRole('button', { name: 'Select DeviceType' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Select BoilerType' }));
@@ -110,6 +118,7 @@ describe('TypeHierarchyView', () => {
         result={{ items: tree }}
         selectedNodeId="ns=1;i=3000"
         onSelect={vi.fn()}
+        {...viewProps}
       />,
     );
     expect(screen.getByRole('button', { name: 'Select BoilerType' })).toHaveAttribute(
@@ -120,14 +129,14 @@ describe('TypeHierarchyView', () => {
 
   it('tells when it is loading, failed or has no types', () => {
     const { rerender } = renderInJapanese(
-      <TypeHierarchyView result={null} selectedNodeId={null} onSelect={vi.fn()} />,
+      <TypeHierarchyView result={null} selectedNodeId={null} onSelect={vi.fn()} {...viewProps} />,
     );
     expect(screen.getByText('型階層を読み込み中…')).toBeInTheDocument();
     rerender(
-      <TypeHierarchyView result={{ error: 'gone' }} selectedNodeId={null} onSelect={vi.fn()} />,
+      <TypeHierarchyView result={{ error: 'gone' }} selectedNodeId={null} onSelect={vi.fn()} {...viewProps} />,
     );
     expect(screen.getByText('型階層を読み込めませんでした: gone')).toBeInTheDocument();
-    rerender(<TypeHierarchyView result={{ items: [] }} selectedNodeId={null} onSelect={vi.fn()} />);
+    rerender(<TypeHierarchyView result={{ items: [] }} selectedNodeId={null} onSelect={vi.fn()} {...viewProps} />);
     expect(screen.getByText('この NodeSet は型を定義していません')).toBeInTheDocument();
   });
 });

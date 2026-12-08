@@ -14,7 +14,8 @@ export interface NodeAttributesUpdate {
 
 export interface NewChild {
   nodeClass: NodeClass;
-  browseName: string;
+  /** 型を選んだときは省略でき、型の既定の名前（DefaultInstanceBrowseName）になる */
+  browseName?: string;
   referenceType: string;
   /** インスタンス化する型の NodeId（省略時は既定の TypeDefinition） */
   typeDefinition?: string;
@@ -53,6 +54,7 @@ const CHILD_REFERENCE_TYPES = [
   'HasProperty',
   'Organizes',
   'HasOrderedComponent',
+  'HasAddIn',
   'HasSubtype',
 ];
 
@@ -84,7 +86,8 @@ export function NodeActions({
   const [typeDefinition, setTypeDefinition] = useState('');
 
   const canSave = hasQualifiedName(browseName);
-  const canAdd = hasQualifiedName(childName);
+  const namedChild = hasQualifiedName(childName);
+  const canAdd = namedChild || typeDefinition !== '';
 
   const handleSave = (event: FormEvent) => {
     event.preventDefault();
@@ -114,7 +117,7 @@ export function NodeActions({
     }
     onAddChild({
       nodeClass: childClass,
-      browseName: childName.trim(),
+      ...(namedChild && { browseName: childName.trim() }),
       referenceType,
       ...(typeDefinition && { typeDefinition }),
     });
@@ -177,6 +180,7 @@ export function NodeActions({
         <input
           id={`${id}-child`}
           value={childName}
+          placeholder={typeDefinition ? t.defaultInstanceName : undefined}
           onChange={(e) => setChildName(e.target.value)}
         />
         <label htmlFor={`${id}-reference`}>ReferenceType</label>

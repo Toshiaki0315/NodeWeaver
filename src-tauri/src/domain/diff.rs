@@ -264,6 +264,10 @@ impl<'a> Notation<'a> {
                 attributes.add("AccessLevel", Some(n.access_level.to_string()));
                 attributes.add("UserAccessLevel", Some(n.user_access_level.to_string()));
                 attributes.add("Historizing", Some(n.historizing.to_string()));
+                attributes.add(
+                    "MinimumSamplingInterval",
+                    n.minimum_sampling_interval.clone(),
+                );
                 attributes.add("Value", n.value.as_deref().map(normalize_xml));
             }
             UANode::Method(n) => {
@@ -335,6 +339,12 @@ impl<'a> Notation<'a> {
         attributes.add("ReleaseStatus", Some(base.release_status.to_string()));
         attributes.add("Category", joined(base.categories.iter().cloned()));
         attributes.add("Documentation", base.documentation.clone());
+        attributes.add("WriteMask", Some(base.write_mask.to_string()));
+        attributes.add("UserWriteMask", Some(base.user_write_mask.to_string()));
+        attributes.add(
+            "AccessRestrictions",
+            base.access_restrictions.map(|value| value.to_string()),
+        );
         attributes.add(
             "RolePermissions",
             joined(

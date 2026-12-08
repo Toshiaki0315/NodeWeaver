@@ -25,13 +25,21 @@ import { DataTypeDefinitionForm } from './components/DataTypeDefinitionForm';
 import { NodeDetails } from './components/NodeDetails';
 import { VariableAttributesForm } from './components/VariableAttributesForm';
 import { ModellingRuleForm, TypeAttributesForm } from './components/TypeAttributesForm';
+import { SupertypeForm } from './components/SupertypeForm';
+import { NodeMetadataForm } from './components/NodeMetadataForm';
+import { AccessForm } from './components/AccessForm';
+import { DesignNotesForm } from './components/DesignNotesForm';
+import { StateMachineForm, type NewState, type NewTransition } from './components/StateMachineForm';
+import { EventNotifierForm, ExecutableForm } from './components/InstanceAttributesForm';
+import { TypeMembersForm } from './components/TypeMembersForm';
 import { InheritedMembers } from './components/InheritedMembers';
 import { AnalogPropertiesForm } from './components/AnalogPropertiesForm';
 import { TypeHierarchyView } from './components/TypeHierarchyView';
+import { TypeDetailsPanel } from './components/TypeDetailsPanel';
 import { useLoaded } from './hooks/useLoaded';
 import { NodeTree } from './components/NodeTree';
 import { ReferenceGraphView } from './components/ReferenceGraphView';
-import { nodeLabel } from './components/format';
+import { namespacePrefix, nodeLabel } from './components/format';
 import {
   addCsvNodes,
   assignNodeIds,
@@ -44,8 +52,10 @@ import {
   createNodeSet,
   exportNodesTable,
   getInheritedMembers,
+  getAvailableMembers,
   getReferenceGraph,
   getTypeHierarchy,
+  getTypeDetails,
   getUnits,
   getValidationOptions,
   setValidationOptions,
@@ -96,8 +106,12 @@ import type {
   EditorView,
   ExportFormat,
   ImportSource,
+  MemberChoice,
   ModellingRule,
   ModelTableEntry,
+  NodeMetadata,
+  AccessAttributes,
+  DesignNotes,
   NodeSetComparison,
   Reference,
   ReferenceGraph,
@@ -274,6 +288,10 @@ export function App() {
   }, [language]);
   const [detailsTab, setDetailsTab] = useState<DetailsTab>('attributes');
   const [treeTab, setTreeTab] = useState<TreeTab>('nodes');
+  // 型階層に参照用 NodeSet の型も出すか
+  const [includeReferenceTypes, setIncludeReferenceTypes] = useState(false);
+  // 内容を閲覧している型と、そのとき選んでいたノード（選び直したら閲覧をやめる）
+  const [viewedType, setViewedType] = useState<{ nodeId: string; selection: string } | null>(null);
   /** 新規作成ダイアログの状態（閉じていれば null） */
   const [newDialog, setNewDialog] = useState<{ error?: Localized } | null>(null);
   /** モデル情報ダイアログの状態（閉じていれば null） */
@@ -504,6 +522,17 @@ export function App() {
   const handleUpdateModelInfo = async (namespaceUris: string[], models: ModelTableEntry[]) => {
     try {
       const next = await applyEdit({ type: 'updateModelInfo', namespaceUris, models });
+      setModelDialog(null);
+      showView(next);
+    } catch (err) {
+      setModelDialog({ error: describeError(err) });
+    }
+  };
+
+  /** この NodeSet の名前空間の NamespaceMetadata を作り（更新し）、そのノードを選ぶ */
+  const handleAddNamespaceMetadata = async () => {
+    try {
+      const next = await applyEdit({ type: 'addNamespaceMetadata' });
       setModelDialog(null);
       showView(next);
     } catch (err) {
@@ -895,6 +924,8 @@ export function App() {
     selectedIndex >= 0 ? (view?.overview.methodArguments[selectedIndex] ?? null) : null;
   const selectedAnalog =
     selectedIndex >= 0 ? (view?.overview.analogItems[selectedIndex] ?? null) : null;
+  const selectedStateMachine =
+    selectedIndex >= 0 ? (view?.overview.stateMachines[selectedIndex] ?? null) : null;
   const selectedDeclaration =
     selectedIndex >= 0 ? (view?.overview.instanceDeclarations[selectedIndex] ?? null) : null;
   const issues = view?.overview.issues ?? [];
@@ -908,6 +939,16 @@ export function App() {
     inheritedTypeId === null ? null : `${inheritedTypeId}:${viewVersion}`,
     () => getInheritedMembers(inheritedTypeId!),
   );
+  const instanceId =
+    detailsTab === 'attributes' &&
+    !multiSelection &&
+    selectedNode &&
+    (selectedNode.nodeClass === 'Object' || selectedNode.nodeClass === 'Variable')
+      ? selectedNode.nodeId
+      : null;
+  const typeMembers = useLoaded(instanceId === null ? null : `${instanceId}:${viewVersion}`, () =>
+    getAvailableMembers(instanceId!),
+  );
   // 単位の一覧は変わらないので、アナログ値を初めて選んだときに一度だけ読む
   const [unitsWanted, setUnitsWanted] = useState(false);
   if (selectedAnalog && !multiSelection && detailsTab === 'attributes' && !unitsWanted) {
@@ -915,8 +956,17 @@ export function App() {
   }
   const units = useLoaded(unitsWanted ? 'units' : null, getUnits);
   const hierarchy = useLoaded(
-    view && treeTab === 'types' ? String(viewVersion) : null,
-    getTypeHierarchy,
+    view && treeTab === 'types' ? `${viewVersion}:${includeReferenceTypes}` : null,
+    () => getTypeHierarchy(includeReferenceTypes),
+  );
+  const selectionKey = selectedNodeIds.join('|');
+  const viewedTypeId =
+    view && treeTab === 'types' && viewedType?.selection === selectionKey
+      ? viewedType.nodeId
+      : null;
+  const typeDetails = useLoaded(
+    viewedTypeId === null ? null : `${viewedTypeId}:${viewVersion}`,
+    () => getTypeDetails(viewedTypeId!),
   );
 
   useEffect(() => {
@@ -953,20 +1003,58 @@ export function App() {
     return runEdit(() =>
       applyEdit(
         typeDefinition
-          ? { type: 'instantiate', typeId: typeDefinition, browseName, parent }
-          : { type: 'addNode', nodeClass, browseName, parent },
+          ? {
+              type: 'instantiate',
+              typeId: typeDefinition,
+              ...(browseName && { browseName }),
+              parent,
+            }
+          : { type: 'addNode', nodeClass, browseName: browseName ?? '', parent },
       ),
     );
   };
 
-  const handleAddTopLevel = ({ nodeClass, browseName, typeDefinition }: NewTopLevelNode) =>
+  const handleAddTopLevel = ({
+    nodeClass,
+    browseName,
+    typeDefinition,
+    supertype,
+  }: NewTopLevelNode) =>
     runEdit(() =>
       applyEdit(
         typeDefinition
           ? { type: 'instantiate', typeId: typeDefinition, browseName }
-          : { type: 'addTopLevelNode', nodeClass, browseName },
+          : { type: 'addTopLevelNode', nodeClass, browseName, ...(supertype && { supertype }) },
       ),
     );
+
+  const handleAddTypeMembers = (node: UANode, members: MemberChoice[]) =>
+    runEdit(() => applyEdit({ type: 'addTypeMembers', nodeId: node.nodeId, members }));
+
+  const handleSetEventNotifier = (node: UANode, eventNotifier: number) =>
+    runEdit(() => applyEdit({ type: 'setEventNotifier', nodeId: node.nodeId, eventNotifier }));
+
+  const handleSetExecutable = (node: UANode, executable: boolean) =>
+    runEdit(() => applyEdit({ type: 'setExecutable', nodeId: node.nodeId, executable }));
+
+  // 状態・遷移を続けて足せるよう、型を選んだままにする
+  const handleAddState = (node: UANode, state: NewState) =>
+    runEdit(() => applyEdit({ type: 'addState', nodeId: node.nodeId, ...state }), true);
+
+  const handleAddTransition = (node: UANode, transition: NewTransition) =>
+    runEdit(() => applyEdit({ type: 'addTransition', nodeId: node.nodeId, ...transition }), true);
+
+  const handleSetDesignNotes = (node: UANode, notes: DesignNotes) =>
+    runEdit(() => applyEdit({ type: 'setDesignNotes', nodeId: node.nodeId, ...notes }));
+
+  const handleUpdateAccess = (node: UANode, access: AccessAttributes) =>
+    runEdit(() => applyEdit({ type: 'updateAccess', nodeId: node.nodeId, ...access }));
+
+  const handleUpdateMetadata = (node: UANode, metadata: NodeMetadata) =>
+    runEdit(() => applyEdit({ type: 'updateNodeMetadata', nodeId: node.nodeId, ...metadata }));
+
+  const handleChangeSupertype = (node: UANode, supertype: string) =>
+    runEdit(() => applyEdit({ type: 'changeSupertype', nodeId: node.nodeId, supertype }));
 
   const handleAddReference = (node: UANode, reference: Reference) =>
     runEdit(() => applyEdit({ type: 'addReference', nodeId: node.nodeId, ...reference }));
@@ -1286,13 +1374,28 @@ export function App() {
                         : { error: hierarchy.error(t) }
                   }
                   selectedNodeId={selectedNode?.nodeId ?? null}
+                  viewedNodeId={viewedTypeId}
+                  includeReferences={includeReferenceTypes}
+                  onIncludeReferences={setIncludeReferenceTypes}
                   onSelect={setSelectedNodeId}
+                  onView={(nodeId) => setViewedType({ nodeId, selection: selectionKey })}
                 />
               </div>
             )}
           </nav>
           <section className="details-pane">
-            {multiSelection ? (
+            {viewedTypeId !== null ? (
+              <TypeDetailsPanel
+                result={
+                  typeDetails === null
+                    ? null
+                    : 'value' in typeDetails
+                      ? { details: typeDetails.value }
+                      : { error: typeDetails.error(t) }
+                }
+                onClose={() => setViewedType(null)}
+              />
+            ) : multiSelection ? (
               <MultiNodeActions
                 nodes={multiSelection}
                 parentCandidates={nodes}
@@ -1343,6 +1446,19 @@ export function App() {
                         onSelect={setSelectedNodeId}
                       />
                     )}
+                    {instanceId !== null && (
+                      <TypeMembersForm
+                        key={`members:${instanceId}:${viewVersion}`}
+                        result={
+                          typeMembers === null
+                            ? null
+                            : 'value' in typeMembers
+                              ? { members: typeMembers.value }
+                              : { error: typeMembers.error(t) }
+                        }
+                        onAdd={(members) => handleAddTypeMembers(selectedNode, members)}
+                      />
+                    )}
                     {selectedDeclaration && (
                       <ModellingRuleForm
                         key={`rule:${selectedNode.nodeId}:${viewVersion}`}
@@ -1354,6 +1470,53 @@ export function App() {
                       key={`type:${selectedNode.nodeId}:${viewVersion}`}
                       node={selectedNode}
                       onUpdate={(update) => handleUpdateTypeAttributes(selectedNode, update)}
+                    />
+                    {selectedNode.nodeClass === 'Object' && (
+                      <EventNotifierForm
+                        key={`notifier:${selectedNode.nodeId}:${viewVersion}`}
+                        eventNotifier={selectedNode.eventNotifier}
+                        onUpdate={(value) => handleSetEventNotifier(selectedNode, value)}
+                      />
+                    )}
+                    {selectedNode.nodeClass === 'Method' && (
+                      <ExecutableForm
+                        key={`executable:${selectedNode.nodeId}:${viewVersion}`}
+                        executable={selectedNode.executable}
+                        onUpdate={(value) => handleSetExecutable(selectedNode, value)}
+                      />
+                    )}
+                    <SupertypeForm
+                      key={`supertype:${selectedNode.nodeId}:${viewVersion}`}
+                      node={selectedNode}
+                      types={knownNodes}
+                      onChange={(supertype) => handleChangeSupertype(selectedNode, supertype)}
+                    />
+                    {selectedStateMachine && (
+                      <StateMachineForm
+                        key={`machine:${selectedNode.nodeId}:${viewVersion}`}
+                        machine={selectedStateMachine}
+                        namespacePrefix={namespacePrefix(selectedNode.browseName)}
+                        onAddState={(state) => handleAddState(selectedNode, state)}
+                        onAddTransition={(transition) =>
+                          handleAddTransition(selectedNode, transition)
+                        }
+                        onSelect={setSelectedNodeId}
+                      />
+                    )}
+                    <NodeMetadataForm
+                      key={`metadata:${selectedNode.nodeId}:${viewVersion}`}
+                      node={selectedNode}
+                      onUpdate={(metadata) => handleUpdateMetadata(selectedNode, metadata)}
+                    />
+                    <AccessForm
+                      key={`access:${selectedNode.nodeId}:${viewVersion}`}
+                      node={selectedNode}
+                      onUpdate={(access) => handleUpdateAccess(selectedNode, access)}
+                    />
+                    <DesignNotesForm
+                      key={`notes:${selectedNode.nodeId}:${viewVersion}`}
+                      notes={view?.overview.designNotes[selectedIndex] ?? null}
+                      onUpdate={(notes) => handleSetDesignNotes(selectedNode, notes)}
                     />
                     {selectedAnalog && (
                       <AnalogPropertiesForm
@@ -1513,6 +1676,7 @@ export function App() {
           error={modelDialog.error?.(t)}
           onApply={handleUpdateModelInfo}
           onCancel={() => setModelDialog(null)}
+          onAddNamespaceMetadata={handleAddNamespaceMetadata}
         />
       )}
 

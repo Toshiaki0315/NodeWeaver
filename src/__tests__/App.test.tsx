@@ -12,8 +12,10 @@ import {
   createNodeSet,
   exportNodesTable,
   getInheritedMembers,
+  getAvailableMembers,
   getReferenceGraph,
   getTypeHierarchy,
+  getTypeDetails,
   getUnits,
   importNodes,
   loadReferenceNodeSet,
@@ -69,7 +71,9 @@ vi.mock('../services/tauriClient', async (importOriginal) => ({
   setMenuLanguage: vi.fn(),
   getReferenceGraph: vi.fn(),
   getInheritedMembers: vi.fn(),
+  getAvailableMembers: vi.fn(),
   getTypeHierarchy: vi.fn(),
+  getTypeDetails: vi.fn(),
   getUnits: vi.fn(),
   saveNodeSet: vi.fn(),
   saveNodeSetAs: vi.fn(),
@@ -134,7 +138,9 @@ const confirmMock = vi.mocked(confirm);
 const menuLanguageMock = vi.mocked(setMenuLanguage);
 const graphMock = vi.mocked(getReferenceGraph);
 const inheritedMock = vi.mocked(getInheritedMembers);
+const availableMembersMock = vi.mocked(getAvailableMembers);
 const hierarchyMock = vi.mocked(getTypeHierarchy);
+const typeDetailsMock = vi.mocked(getTypeDetails);
 const unitsMock = vi.mocked(getUnits);
 const saveMock = vi.mocked(saveNodeSet);
 const saveAsMock = vi.mocked(saveNodeSetAs);
@@ -188,7 +194,7 @@ async function openAndEditAgain() {
     dirty: true,
   });
   select('SampleDevice');
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  fireEvent.click(applyAttributesButton());
   await screen.findByLabelText('Unsaved changes');
 }
 
@@ -196,7 +202,7 @@ async function openAndEdit(opened: EditorView = sampleView) {
   await openFile('/models/model.xml', opened);
   applyMock.mockResolvedValueOnce({ ...opened, canUndo: true, dirty: true });
   select('SampleDevice');
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  fireEvent.click(applyAttributesButton());
   await screen.findByLabelText('Unsaved changes');
 }
 
@@ -238,6 +244,8 @@ const emptyView: EditorView = {
     definitionKinds: [],
     instanceDeclarations: [],
     analogItems: [],
+    designNotes: [],
+    stateMachines: [],
   },
 };
 
@@ -263,6 +271,13 @@ function addTopLevel(browseName: string) {
 
 function select(name: string) {
   fireEvent.click(screen.getByRole('button', { name: `Select ${name}` }));
+}
+
+/** 「属性の編集」フォームの適用ボタン（ほかのフォームにも適用ボタンがある） */
+function applyAttributesButton() {
+  return within(screen.getByRole('form', { name: 'Edit attributes' })).getByRole('button', {
+    name: 'Apply',
+  });
 }
 
 function detailsHeading() {
@@ -341,6 +356,7 @@ describe('App', () => {
     clearRecentMock.mockResolvedValue(undefined);
     openRecentMock.mockResolvedValue(vi.fn());
     inheritedMock.mockResolvedValue([]);
+    availableMembersMock.mockResolvedValue([]);
     hierarchyMock.mockResolvedValue([]);
     unitsMock.mockResolvedValue([]);
   });
@@ -613,6 +629,31 @@ describe('App', () => {
         ],
       });
       expect(screen.getByLabelText('Unsaved changes')).toBeInTheDocument();
+    });
+
+    it('creates the NamespaceMetadata from the dialog', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      applyMock.mockResolvedValueOnce({ ...sampleView, dirty: true, canUndo: true });
+      fireEvent.click(menuItem('Model info…'));
+      const dialog = screen.getByRole('dialog', { name: 'Model info' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create NamespaceMetadata' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(applyMock).toHaveBeenCalledWith({ type: 'addNamespaceMetadata' });
+      expect(screen.getByLabelText('Unsaved changes')).toBeInTheDocument();
+    });
+
+    it('shows why the NamespaceMetadata could not be created', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      applyMock.mockRejectedValueOnce({ code: 'noOwnNamespace', message: '' });
+      fireEvent.click(menuItem('Model info…'));
+      const dialog = screen.getByRole('dialog', { name: 'Model info' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create NamespaceMetadata' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'The NodeSet has no namespace of its own',
+      );
     });
 
     it('keeps the dialog open and shows why the change failed', async () => {
@@ -922,7 +963,7 @@ describe('App', () => {
     fireEvent.change(screen.getByLabelText('DisplayName'), {
       target: { value: 'Device' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(applyAttributesButton());
 
     await waitFor(() => expect(detailsHeading()).toHaveTextContent('Device'));
     expect(applyMock).toHaveBeenCalledWith({
@@ -1558,7 +1599,7 @@ describe('App', () => {
       // 保存先が無いので、上書き保存でもサンプルの名前を既定にして保存先を尋ねる
       applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true, dirty: true });
       select('SampleDevice');
-      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      fireEvent.click(applyAttributesButton());
       await screen.findByLabelText('Unsaved changes');
       pickSaveMock.mockResolvedValueOnce(null);
       fireEvent.click(menuItem('Save'));
@@ -2609,6 +2650,193 @@ describe('App', () => {
     expect(screen.queryByRole('form', { name: 'Type attributes' })).toBeNull();
   });
 
+  it('edits the EventNotifier of objects and the Executable attribute of methods', async () => {
+    renderInEnglish(<App />);
+    await openFile('/models/model.xml');
+    select('SampleDevice');
+    applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
+    const notifier = screen.getByRole('form', { name: 'EventNotifier' });
+    fireEvent.click(within(notifier).getByLabelText('SubscribeToEvents'));
+    fireEvent.click(within(notifier).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'setEventNotifier',
+        nodeId: 'ns=1;i=1001',
+        eventNotifier: 1,
+      }),
+    );
+    expect(screen.queryByRole('form', { name: 'Method attributes' })).toBeNull();
+
+    select('Reset');
+    applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
+    const method = screen.getByRole('form', { name: 'Method attributes' });
+    fireEvent.click(within(method).getByLabelText('Executable'));
+    fireEvent.click(within(method).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'setExecutable',
+        nodeId: 'ns=1;i=2000',
+        executable: false,
+      }),
+    );
+    expect(screen.queryByRole('form', { name: 'EventNotifier' })).toBeNull();
+  });
+
+  it('edits the SymbolicName, ReleaseStatus and translations of a node', async () => {
+    renderInEnglish(<App />);
+    await openFile('/models/model.xml');
+    select('SampleDevice');
+    applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
+    const form = screen.getByRole('form', { name: 'More attributes' });
+    fireEvent.change(within(form).getByLabelText('ReleaseStatus'), { target: { value: 'Draft' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'updateNodeMetadata',
+        nodeId: 'ns=1;i=1001',
+        symbolicName: undefined,
+        releaseStatus: 'Draft',
+        categories: [],
+        documentation: undefined,
+        displayNames: [],
+        descriptions: [],
+      }),
+    );
+  });
+
+  it('adds states and transitions to a state machine type', async () => {
+    renderInEnglish(<App />);
+    const machine = {
+      states: [{ nodeId: 'ns=1;i=5', browseName: '1:Idle', number: 1, initial: true }],
+      transitions: [],
+    };
+    const withMachine: EditorView = {
+      ...sampleView,
+      overview: { ...sampleOverview, stateMachines: [machine, null, null, null] },
+    };
+    await openFile('/models/model.xml', withMachine);
+    select('SampleDevice');
+    applyMock.mockResolvedValue({ ...withMachine, canUndo: true });
+    const state = screen.getByRole('form', { name: 'Add state' });
+    fireEvent.change(within(state).getByLabelText('BrowseName'), { target: { value: '1:Run' } });
+    fireEvent.click(within(state).getByRole('button', { name: 'Add state' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'addState',
+        nodeId: 'ns=1;i=1001',
+        browseName: '1:Run',
+        initial: false,
+      }),
+    );
+    const transition = await screen.findByRole('form', { name: 'Add transition' });
+    fireEvent.change(within(transition).getByLabelText('BrowseName'), {
+      target: { value: '1:Loop' },
+    });
+    fireEvent.click(within(transition).getByRole('button', { name: 'Add transition' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'addTransition',
+        nodeId: 'ns=1;i=1001',
+        browseName: '1:Loop',
+        from: 'ns=1;i=5',
+        to: 'ns=1;i=5',
+      }),
+    );
+  });
+
+  it('records the design notes of a node', async () => {
+    renderInEnglish(<App />);
+    await openFile('/models/model.xml', {
+      ...sampleView,
+      overview: { ...sampleOverview, designNotes: [{ owner: 'PLC 1' }, null, null, null] },
+    });
+    select('SampleDevice');
+    applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
+    const form = screen.getByRole('form', { name: 'Design notes' });
+    expect(within(form).getByLabelText('Owner')).toHaveValue('PLC 1');
+    fireEvent.change(within(form).getByLabelText('Update cycle'), { target: { value: '1 s' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'setDesignNotes',
+        nodeId: 'ns=1;i=1001',
+        owner: 'PLC 1',
+        updateCycle: '1 s',
+      }),
+    );
+  });
+
+  it('edits the access attributes of a node', async () => {
+    renderInEnglish(<App />);
+    await openFile('/models/model.xml');
+    select('SampleDevice');
+    applyMock.mockResolvedValueOnce({ ...sampleView, canUndo: true });
+    const form = screen.getByRole('form', { name: 'Access and permissions' });
+    fireEvent.change(within(form).getByLabelText('WriteMask'), { target: { value: '64' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'updateAccess',
+        nodeId: 'ns=1;i=1001',
+        writeMask: 64,
+        userWriteMask: 0,
+        accessRestrictions: undefined,
+        minimumSamplingInterval: undefined,
+        rolePermissions: [],
+      }),
+    );
+  });
+
+  it('sets the supertype of new types and changes it later', async () => {
+    renderInEnglish(<App />);
+    const withType: EditorView = {
+      ...sampleView,
+      overview: {
+        ...sampleOverview,
+        nodes: [...sampleOverview.nodes, boilerType],
+        tree: [...sampleOverview.tree, { index: 4, children: [] }],
+      },
+    };
+    await openFile('/models/model.xml', withType);
+
+    applyMock.mockResolvedValueOnce({ ...withType, canUndo: true });
+    const addForm = screen.getByRole('form', { name: 'Add node' });
+    fireEvent.change(within(addForm).getByLabelText('NodeClass'), {
+      target: { value: 'ObjectType' },
+    });
+    fireEvent.change(within(addForm).getByLabelText('Supertype'), {
+      target: { value: 'i=2041' },
+    });
+    fireEvent.change(within(addForm).getByLabelText('BrowseName'), {
+      target: { value: '1:OverheatEventType' },
+    });
+    fireEvent.click(within(addForm).getByRole('button', { name: 'Add node' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'addTopLevelNode',
+        nodeClass: 'ObjectType',
+        browseName: '1:OverheatEventType',
+        supertype: 'i=2041',
+      }),
+    );
+
+    select('BoilerType');
+    applyMock.mockResolvedValueOnce({ ...withType, canUndo: true });
+    const form = screen.getByRole('form', { name: 'Supertype' });
+    fireEvent.change(within(form).getByLabelText('Supertype'), { target: { value: 'i=2041' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(applyMock).toHaveBeenCalledWith({
+        type: 'changeSupertype',
+        nodeId: 'ns=1;i=3001',
+        supertype: 'i=2041',
+      }),
+    );
+
+    select('SampleDevice');
+    expect(screen.queryByRole('form', { name: 'Supertype' })).toBeNull();
+  });
+
   it('edits the engineering units and ranges of analog variables', async () => {
     const celsius = {
       namespaceUri: 'http://www.opcfoundation.org/UA/units/un/cefact',
@@ -2686,6 +2914,46 @@ describe('App', () => {
       expect(detailsHeading()).toHaveTextContent('Temperature');
     });
 
+    it('adds optional members of the type to an instance', async () => {
+      availableMembersMock.mockResolvedValue([
+        {
+          browseName: '1:Flow',
+          displayName: 'Flow',
+          nodeClass: 'Variable',
+          modellingRule: 'Optional',
+          declaredByLabel: 'PumpType',
+        },
+      ]);
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', withType);
+      select('BoilerType');
+      expect(screen.queryByRole('form', { name: 'Add members of the type' })).toBeNull();
+
+      select('SampleDevice');
+      const form = await screen.findByRole('form', { name: 'Add members of the type' });
+      expect(availableMembersMock).toHaveBeenCalledWith('ns=1;i=1001');
+      applyMock.mockResolvedValueOnce({ ...withType, canUndo: true });
+      fireEvent.click(within(form).getByRole('checkbox', { name: '1:Flow' }));
+      fireEvent.click(within(form).getByRole('button', { name: 'Add members' }));
+      await waitFor(() =>
+        expect(applyMock).toHaveBeenCalledWith({
+          type: 'addTypeMembers',
+          nodeId: 'ns=1;i=1001',
+          members: [{ declaration: '1:Flow' }],
+        }),
+      );
+    });
+
+    it('reports when the members of the type cannot be loaded', async () => {
+      availableMembersMock.mockRejectedValue({ code: 'noDocument', message: 'No NodeSet is open' });
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', withType);
+      select('SampleDevice');
+      expect(
+        await screen.findByText('Failed to load the members of the type: No NodeSet is open'),
+      ).toBeInTheDocument();
+    });
+
     it('reports when the inherited members cannot be loaded', async () => {
       inheritedMock.mockRejectedValue({ code: 'noDocument', message: 'No NodeSet is open' });
       renderInEnglish(<App />);
@@ -2727,6 +2995,49 @@ describe('App', () => {
 
       fireEvent.click(screen.getByRole('tab', { name: 'Nodes' }));
       expect(screen.getByRole('button', { name: 'Select SampleDevice' })).toBeInTheDocument();
+    });
+
+    it('views a type of a reference NodeSet from the type hierarchy', async () => {
+      hierarchyMock.mockResolvedValue([
+        {
+          nodeId: 'i=2041',
+          label: 'BaseEventType',
+          nodeClass: 'ObjectType',
+          local: false,
+          isAbstract: true,
+          children: [],
+        },
+      ]);
+      typeDetailsMock.mockResolvedValue({
+        nodeId: 'i=2041',
+        label: 'BaseEventType',
+        browseName: 'BaseEventType',
+        nodeClass: 'ObjectType',
+        local: false,
+        isAbstract: true,
+        members: [],
+      });
+      renderInEnglish(<App />);
+      await openFile('/models/model.xml', withType);
+      fireEvent.click(screen.getByRole('tab', { name: 'Type hierarchy' }));
+      await screen.findByRole('tree', { name: 'Type hierarchy' });
+      expect(hierarchyMock).toHaveBeenLastCalledWith(false);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Show types of reference NodeSets' }));
+      await waitFor(() => expect(hierarchyMock).toHaveBeenLastCalledWith(true));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'View BaseEventType' }));
+      const panel = await screen.findByRole('region', { name: 'BaseEventType' });
+      expect(typeDetailsMock).toHaveBeenCalledWith('i=2041');
+      fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('region', { name: 'BaseEventType' })).toBeNull();
+
+      // 型の内容を読めなかったとき
+      typeDetailsMock.mockRejectedValue({ code: 'nodeNotFound', nodeId: 'i=2041', message: '' });
+      fireEvent.click(screen.getByRole('button', { name: 'View BaseEventType' }));
+      expect(await screen.findByText(/^Failed to load type: /)).toBeInTheDocument();
+      // ノードの木に戻ると閉じる
+      fireEvent.click(screen.getByRole('tab', { name: 'Nodes' }));
+      expect(screen.queryByText(/^Failed to load type: /)).toBeNull();
     });
 
     it('reports when the type hierarchy cannot be loaded', async () => {
@@ -2878,7 +3189,7 @@ describe('App', () => {
     select('SampleDevice');
 
     applyMock.mockRejectedValueOnce('NodeId ns=1;i=1001 already exists');
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(applyAttributesButton());
 
     expect(await screen.findByRole('alert')).toHaveTextContent('NodeId ns=1;i=1001 already exists');
     expect(detailsHeading()).toHaveTextContent('SampleDevice');
@@ -2964,7 +3275,7 @@ describe('App', () => {
     expect(await screen.findByRole('button', { name: 'Graph Temperature' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Attributes' }));
-    expect(screen.getByRole('button', { name: 'Apply' })).toBeInTheDocument();
+    expect(applyAttributesButton()).toBeInTheDocument();
   });
 
   it('navigates to a node clicked in the graph', async () => {

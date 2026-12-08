@@ -76,6 +76,8 @@ export const sampleOverview: NodeSetOverview = {
   definitionKinds: [null, null, null, null],
   instanceDeclarations: [null, null, null, null],
   analogItems: [null, null, null, null],
+  designNotes: [null, null, null, null],
+  stateMachines: [null, null, null, null],
 };
 
 export const sampleView: EditorView = {

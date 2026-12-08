@@ -111,6 +111,7 @@ describe('CsvNodesDialog', () => {
       { kind: 'ambiguousParent', value: 'Dup' },
       { kind: 'invalidModellingRule', value: 'Sometimes' },
       { kind: 'modellingRuleOnType' },
+      { kind: 'invalidColumn', column: 'EURange', value: '9..1' },
     ];
     renderInJapanese(
       <CsvNodesDialog
@@ -143,6 +144,7 @@ describe('CsvNodesDialog', () => {
         'BrowseName が Dup の行が複数あり、親を決められません',
         'ModellingRule Sometimes はありません',
         '型には ModellingRule を付けられません',
+        'EURange の 9..1 は使えません',
       ].join(' / '),
     );
     expect(within(dialog).getByRole('button', { name: '1 件追加' })).toBeEnabled();
@@ -161,6 +163,7 @@ describe('CsvNodesDialog', () => {
       { kind: 'ambiguousParent', value: 'Dup' },
       { kind: 'invalidModellingRule', value: 'Sometimes' },
       { kind: 'modellingRuleOnType' },
+      { kind: 'invalidColumn', column: 'EURange', value: '9..1' },
     ];
     renderDialog([{ line: 2, nodeClass: 'Object', browseName: '1:A', problems }]);
     expect(screen.getAllByRole('row')[1]).toHaveTextContent(
@@ -176,6 +179,7 @@ describe('CsvNodesDialog', () => {
         'More than one row has the BrowseName Dup, so the parent is unclear',
         'Unknown ModellingRule Sometimes',
         'Types cannot have a ModellingRule',
+        'EURange 9..1 cannot be used',
       ].join(' / '),
     );
   });

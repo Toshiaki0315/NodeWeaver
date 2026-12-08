@@ -62,6 +62,26 @@ describe('messages', () => {
       { code: 'notAVariable', nodeId: 'ns=1;i=1', message: '' },
       { code: 'notAType', nodeId: 'ns=1;i=1', message: '' },
       { code: 'abstractType', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'supertypeCycle', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'notAnInstance', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'notAnObject', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'notAnEventType', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'notAStateMachine', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'notAState', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'initialStateExists', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'numberInUse', number: '3', message: '' },
+      { code: 'childNameInUse', browseName: '1:Idle', message: '' },
+      { code: 'translationNeedsLocale', message: '' },
+      { code: 'noOwnNamespace', message: '' },
+      { code: 'duplicateLocale', locale: 'ja', message: '' },
+      { code: 'invalidSamplingInterval', value: 'fast', message: '' },
+      { code: 'invalidRole', role: 'Nobody', message: '' },
+      { code: 'duplicateRole', role: 'i=15680', message: '' },
+      { code: 'noDefaultBrowseName', nodeId: 'ns=1;i=1', message: '' },
+      { code: 'memberNotFound', nodeId: 'ns=1;i=1', browseName: '1:Flow', message: '' },
+      { code: 'memberAlreadyExists', nodeId: 'ns=1;i=1', browseName: '1:Flow', message: '' },
+      { code: 'placeholderNeedsName', browseName: '1:<Axis>', message: '' },
+      { code: 'supertypeClassMismatch', nodeId: 'ns=1;i=1', supertype: 'ns=1;i=2', message: '' },
       { code: 'notAMethod', nodeId: 'ns=1;i=1', message: '' },
       { code: 'emptyArgumentName', message: '' },
       { code: 'duplicateArgumentName', name: 'Speed', message: '' },
@@ -202,6 +222,17 @@ describe('messages', () => {
         browseName: '1:Speed',
       },
       { ...base, kind: 'duplicateBrowseName', browseName: '1:Speed', count: 2 },
+      {
+        ...base,
+        kind: 'declarationMismatch',
+        declaration: 'ns=1;i=2',
+        attribute: 'ValueRank',
+        expected: '1',
+        actual: '-1',
+      },
+      { ...base, kind: 'valueTypeMismatch', dataType: 'Double', valueType: 'String' },
+      { ...base, kind: 'invalidRange', low: '100', high: '0' },
+      { ...base, kind: 'missingModellingRule', parent: 'ns=1;i=2' },
     ] as const;
 
     expect(issues.map((issue) => messages.en.issue(issue))).toEqual([
@@ -211,6 +242,10 @@ describe('messages', () => {
       'ns=1;i=5 uses the unknown DataType Nope in field X',
       'ns=1;i=5 lacks the mandatory child 1:Speed of ns=1;i=2',
       'ns=1;i=5 has 2 children named 1:Speed',
+      'The ValueRank -1 of ns=1;i=5 does not match 1 of its declaration ns=1;i=2',
+      'The Value of ns=1;i=5 is written as String, which does not match its DataType Double',
+      'The range of ns=1;i=5 has a low limit 100 above its high limit 0',
+      'ns=1;i=5 is a child of the type or instance declaration ns=1;i=2 but has no ModellingRule',
     ]);
     expect(issues.map((issue) => messages.ja.issue(issue))).toEqual([
       'ns=1;i=5 に型定義（HasTypeDefinition）がありません',
@@ -219,6 +254,10 @@ describe('messages', () => {
       'ns=1;i=5 のフィールド X の DataType Nope が見つかりません',
       'ns=1;i=5 に型 ns=1;i=2 の Mandatory な子 1:Speed がありません',
       'ns=1;i=5 の子に BrowseName 1:Speed が 2 個あります',
+      'ns=1;i=5 の ValueRank -1 は、型の宣言 ns=1;i=2 の 1 と合いません',
+      'ns=1;i=5 の Value は String として書かれていて、DataType Double と合いません',
+      'ns=1;i=5 の範囲は下限 100 が上限 0 より大きくなっています',
+      'ns=1;i=5 は型またはインスタンス宣言 ns=1;i=2 の子ですが、ModellingRule がありません',
     ]);
   });
 
