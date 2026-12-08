@@ -420,11 +420,7 @@ struct DesignWriter<'a> {
 impl<'a> DesignWriter<'a> {
     fn new(set: &'a NodeSet) -> Self {
         let namespace = own_namespace(set);
-        let target = usize::from(namespace)
-            .checked_sub(1)
-            .and_then(|index| set.namespace_uris.get(index))
-            .cloned()
-            .unwrap_or_default();
+        let target = set.namespace_uri(namespace).unwrap_or_default().to_string();
         let index_of = set.node_positions();
         let hierarchy = parents(set);
         let skipped: HashSet<usize> = set

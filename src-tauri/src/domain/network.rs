@@ -158,25 +158,16 @@ fn roots(graph: &NetworkGraph) -> Vec<String> {
         .collect()
 }
 
-/// `set` の名前空間番号の URI（NamespaceUris に無ければ "ns=番号"）
-fn namespace_uri(set: &NodeSet, index: u16) -> String {
-    match index {
-        0 => OPC_UA_NAMESPACE_URI.to_string(),
-        _ => set
-            .namespace_uris
-            .get(usize::from(index) - 1)
-            .cloned()
-            .unwrap_or_else(|| format!("ns={index}")),
-    }
-}
-
 /// `set` の NodeId を、名前空間 URI で修飾した ID にする
 fn qualified(set: &NodeSet, node_id: &NodeId) -> String {
     let local = NodeId {
         namespace_index: 0,
         identifier: node_id.identifier.clone(),
     };
-    format!("{}::{local}", namespace_uri(set, node_id.namespace_index))
+    format!(
+        "{}::{local}",
+        set.namespace_uri_text(node_id.namespace_index)
+    )
 }
 
 /// `source` の NodeId を、編集中の NodeSet `set` の名前空間番号に直す
@@ -184,7 +175,7 @@ fn local_node_id(set: &NodeSet, source: &NodeSet, node_id: &NodeId) -> Option<No
     let namespace_index = match node_id.namespace_index {
         0 => 0,
         index => {
-            let uri = namespace_uri(source, index);
+            let uri = source.namespace_uri_text(index);
             let position = set.namespace_uris.iter().position(|known| *known == uri)?;
             u16::try_from(position + 1).ok()?
         }

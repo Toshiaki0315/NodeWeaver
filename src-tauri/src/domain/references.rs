@@ -282,15 +282,7 @@ pub(super) struct NamespaceMapping<'a> {
 impl<'a> NamespaceMapping<'a> {
     /// 参照用 NodeSet の名前空間番号の URI（NamespaceUris に無ければ "ns=番号"）
     pub(super) fn uri(&self, index: u16) -> String {
-        match index {
-            0 => OPC_UA_NAMESPACE_URI.to_string(),
-            _ => self
-                .from
-                .namespace_uris
-                .get(usize::from(index) - 1)
-                .cloned()
-                .unwrap_or_else(|| format!("ns={index}")),
-        }
+        self.from.namespace_uri_text(index)
     }
 
     /// 編集中の NodeSet の名前空間番号を、参照用 NodeSet の番号に戻す。参照用 NodeSet に無い名前空間なら None
