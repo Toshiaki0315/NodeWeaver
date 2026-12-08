@@ -3,11 +3,11 @@
 
 use super::analog::alias_or_node_id;
 use super::csv_nodes::own_namespace;
-use super::editor::{insert_node, next_numeric_node_id, ns0, EditError, ParentLink};
+use super::editor::{insert_node, next_numeric_node_id, EditError, ParentLink};
 use super::instantiate::{children, type_definition};
 use super::property::find_property;
 use super::references::defining_namespace;
-use super::standard_ids::{HAS_COMPONENT_ID, HAS_PROPERTY_ID};
+use super::standard_ids::{ns0, HAS_COMPONENT_ID, HAS_PROPERTY_ID};
 use super::{NodeClass, NodeId, NodeSet, QualifiedName, UANode};
 use crate::xml::variant::{array_value_xml, scalar_value_text, scalar_value_xml};
 

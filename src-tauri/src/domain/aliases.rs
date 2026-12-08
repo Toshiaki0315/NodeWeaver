@@ -6,10 +6,10 @@
 
 use std::borrow::Cow;
 
-use super::editor::ns0;
 use super::graph::OTHER_REFERENCE_TYPES;
 use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
 use super::new_nodeset::STANDARD_ALIASES;
+use super::standard_ids::ns0;
 use super::{Alias, NodeSet, UANode};
 
 /// 参照型・DataType に使われているのに Alias も NodeId 表記も無い標準の名前へ、

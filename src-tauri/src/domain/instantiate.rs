@@ -4,13 +4,13 @@
 
 use std::collections::HashSet;
 
-use super::editor::{next_numeric_node_id, ns0, parent_node_id_mut, EditError, ParentLink};
+use super::editor::{next_numeric_node_id, parent_node_id_mut, EditError, ParentLink};
 use super::hierarchy::is_hierarchical_reference_type;
 use super::property::is_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
 use super::standard_ids::{
-    HAS_INTERFACE_ID, HAS_MODELLING_RULE_ID, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION_ID, MANDATORY_ID,
-    OBJECTS_FOLDER_ID,
+    ns0, HAS_INTERFACE_ID, HAS_MODELLING_RULE_ID, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION_ID,
+    MANDATORY_ID, OBJECTS_FOLDER_ID,
 };
 use super::type_attributes::modelling_rule;
 use super::{
@@ -82,7 +82,7 @@ pub(super) fn instantiate(
             &mut copied,
         )?);
     }
-    let mut base = NodeBase::new(NodeId::numeric(0, 0), browse_name);
+    let mut base = NodeBase::new(ns0(0), browse_name);
     base.references = vec![
         Reference {
             reference_type: link.reference_type,

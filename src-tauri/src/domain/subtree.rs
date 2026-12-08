@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use super::editor::{parent_node_id_mut, same_reference_type, EditError, ParentLink};
 use super::hierarchy::is_hierarchical_reference_type;
 use super::lookup::{existing_node, node_position};
+use super::standard_ids::ns0;
 use super::{Identifier, NodeId, NodeSet, QualifiedName, Reference, UANode};
 
 const HAS_SUBTYPE: &str = "HasSubtype";
@@ -266,12 +267,12 @@ pub(super) fn child_reference_type(set: &NodeSet, parent: &NodeId, node: &UANode
             })
             .map(|r| r.target.clone())
     };
-    let parent_is_folder = *parent == NodeId::numeric(0, OBJECTS_FOLDER)
-        || set.find_node(parent).and_then(type_definition) == Some(NodeId::numeric(0, FOLDER_TYPE));
+    let parent_is_folder = *parent == ns0(OBJECTS_FOLDER)
+        || set.find_node(parent).and_then(type_definition) == Some(ns0(FOLDER_TYPE));
     if parent_is_folder {
         "Organizes".into()
     } else if matches!(node, UANode::Variable(_))
-        && type_definition(node) == Some(NodeId::numeric(0, PROPERTY_TYPE))
+        && type_definition(node) == Some(ns0(PROPERTY_TYPE))
     {
         "HasProperty".into()
     } else {

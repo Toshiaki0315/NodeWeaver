@@ -6,11 +6,11 @@ use std::collections::BTreeSet;
 use super::csv_nodes::own_namespace;
 use super::data_type::{DataTypeDefinition, DataTypeField};
 use super::definition::{definition_kind, DefinitionKind};
-use super::editor::ns0;
 use super::instantiate::{supertype, Types};
 use super::method_arguments::data_type_id;
 use super::new_nodeset::OPC_UA_NAMESPACE_URI;
 use super::references::{defining_namespace, ReferenceLibrary};
+use super::standard_ids::ns0;
 use super::{Identifier, NodeId, NodeSet, UANode};
 use crate::xml::variant::escape;
 

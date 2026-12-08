@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::editor::{ns0, EditError};
+use super::editor::EditError;
 use super::graph::node_label;
 use super::instantiate::{
     children, insert, interfaces, is_child_reference, mark_mandatory, plan, supertype,
@@ -14,7 +14,7 @@ use super::instantiate::{
 };
 use super::lookup::existing_node;
 use super::references::ReferenceLibrary;
-use super::standard_ids::OPTIONAL_ID;
+use super::standard_ids::{ns0, OPTIONAL_ID};
 use super::type_attributes::{modelling_rule, ModellingRule};
 use super::{LocalizedText, NodeClass, NodeId, NodeSet, QualifiedName, Reference, UANode};
 

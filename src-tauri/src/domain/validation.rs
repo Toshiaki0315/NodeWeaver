@@ -12,7 +12,8 @@ use super::method_arguments::data_type_id;
 use super::property::is_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
 use super::standard_ids::{
-    HAS_INTERFACE_ID, HAS_MODELLING_RULE_ID, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION_ID, MANDATORY_ID,
+    ns0, HAS_INTERFACE_ID, HAS_MODELLING_RULE_ID, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION_ID,
+    MANDATORY_ID,
 };
 use super::{is_hierarchical_reference_type, NodeClass, NodeId, NodeSet, QualifiedName, UANode};
 
@@ -408,7 +409,7 @@ impl<'a> Model<'a> {
     }
 
     fn is_mandatory(&self, node: &'a UANode) -> bool {
-        self.modelling_rule(node) == Some(&NodeId::numeric(0, MANDATORY_ID))
+        self.modelling_rule(node) == Some(&ns0(MANDATORY_ID))
     }
 
     /// 型と上位の型、それらが実装する Interface が持つ Mandatory なインスタンス宣言の BrowseName

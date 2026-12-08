@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use super::{Model, ValidationIssue};
 use crate::domain::method_arguments::data_type_id;
-use crate::domain::standard_ids::ENUMERATION_ID;
+use crate::domain::standard_ids::{ns0, ENUMERATION_ID};
 use crate::domain::state_machine::{STATE_TYPE_IDS, TRANSITION_TYPE_IDS};
 use crate::domain::value::SCALAR_SUBTYPES;
 use crate::domain::{NodeId, QualifiedName, UANode, UAVariable};
@@ -75,7 +75,7 @@ impl Model<'_> {
     /// DataType の直接の上位の型（NodeSet 内の HasSubtype、または基本モデルの知っている継承）
     fn data_supertype(&self, id: &NodeId) -> Option<NodeId> {
         match ns0_number(id) {
-            Some(number) => standard_supertype(number).map(|parent| NodeId::numeric(0, parent)),
+            Some(number) => standard_supertype(number).map(ns0),
             None => self.supertypes.get(id).map(|parent| (*parent).clone()),
         }
     }
@@ -275,7 +275,7 @@ fn missing_modelling_rules(model: &Model) -> Vec<ValidationIssue> {
                 STATE_TYPE_IDS
                     .iter()
                     .chain(&TRANSITION_TYPE_IDS)
-                    .any(|id| *kind == NodeId::numeric(0, *id))
+                    .any(|id| *kind == ns0(*id))
             });
             if is_instance
                 && !is_type_information

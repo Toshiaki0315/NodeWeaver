@@ -23,7 +23,9 @@ use super::model_info::update_model_info;
 use super::namespace_metadata::add_namespace_metadata;
 use super::references::{ReferenceLibrary, ReferenceView};
 use super::renumber::{change_node_ids, renumber_nodes};
-use super::standard_ids::{HAS_PROPERTY_ID, OBJECTS_FOLDER_ID, PROPERTY_TYPE_ID, STRUCTURE_ID};
+use super::standard_ids::{
+    ns0, HAS_PROPERTY_ID, OBJECTS_FOLDER_ID, PROPERTY_TYPE_ID, STRUCTURE_ID,
+};
 use super::state_machine::{add_state, add_transition};
 use super::subtree::{duplicate_node, duplicate_nodes, move_node, move_nodes, move_nodes_into};
 use super::supertype::change_supertype;
@@ -586,10 +588,6 @@ impl NodeSetEditor {
             .push_back(std::mem::replace(&mut self.set, next));
         Ok(())
     }
-}
-
-pub(super) fn ns0(id: u32) -> NodeId {
-    NodeId::numeric(0, id)
 }
 
 fn apply_edit(
