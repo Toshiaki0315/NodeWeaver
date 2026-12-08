@@ -1,10 +1,15 @@
 //! 複数のモジュールで使う標準ノード（ns=0 の数値 NodeId）の番号
 
-use super::NodeId;
+use super::{NodeId, NodeSet};
 
 /// 標準ノード（ns=0）の数値 NodeId
 pub(super) fn ns0(id: u32) -> NodeId {
     NodeId::numeric(0, id)
+}
+
+/// 標準ノード `id` の書き方。NodeSet に Alias があればその名前、無ければ NodeId の表記
+pub(super) fn alias_or_node_id(set: &NodeSet, id: u32) -> String {
+    set.alias_or_node_id(&ns0(id))
 }
 
 pub(super) const STRUCTURE_ID: u32 = 22;
