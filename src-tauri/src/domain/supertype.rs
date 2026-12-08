@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use super::editor::EditError;
 use super::instantiate::supertype;
+use super::lookup::existing_node;
 use super::property::is_reference_type;
 use super::references::ReferenceLibrary;
 use super::standard_ids::HAS_SUBTYPE_ID;
@@ -21,10 +22,7 @@ pub(super) fn change_supertype(
     node_id: &NodeId,
     new_supertype: NodeId,
 ) -> Result<(), EditError> {
-    let node_class = set
-        .find_node(node_id)
-        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?
-        .node_class();
+    let node_class = existing_node(set, node_id)?.node_class();
     if !is_type_class(node_class) {
         return Err(EditError::NotATypeNode(node_id.clone()));
     }

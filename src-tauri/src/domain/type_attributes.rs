@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::editor::{ns0, EditError};
+use super::lookup::{existing_node_mut, node_position};
 use super::property::is_reference_type;
 use super::standard_ids::{HAS_MODELLING_RULE_ID, MANDATORY_ID, OPTIONAL_ID};
 use super::{Identifier, LocalizedText, NodeId, NodeSet, Reference, TreeItem, UANode};
@@ -128,11 +129,7 @@ pub(super) fn set_modelling_rule(
     node_id: &NodeId,
     rule: Option<ModellingRule>,
 ) -> Result<(), EditError> {
-    let index = set
-        .nodes
-        .iter()
-        .position(|n| n.node_id() == node_id)
-        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+    let index = node_position(set, node_id)?;
     if !matches!(
         set.nodes[index],
         UANode::Object(_) | UANode::Variable(_) | UANode::Method(_)
@@ -174,11 +171,7 @@ pub(super) fn update_type_attributes(
     node_id: &NodeId,
     attributes: TypeAttributes,
 ) -> Result<(), EditError> {
-    let node = set
-        .nodes
-        .iter_mut()
-        .find(|n| n.node_id() == node_id)
-        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+    let node = existing_node_mut(set, node_id)?;
     match node {
         UANode::ObjectType(n) => n.is_abstract = attributes.is_abstract,
         UANode::VariableType(n) => n.is_abstract = attributes.is_abstract,

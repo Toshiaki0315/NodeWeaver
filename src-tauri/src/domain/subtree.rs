@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::editor::{parent_node_id_mut, same_reference_type, EditError, ParentLink};
 use super::hierarchy::is_hierarchical_reference_type;
+use super::lookup::{existing_node, node_position};
 use super::{Identifier, NodeId, NodeSet, QualifiedName, Reference, UANode};
 
 const HAS_SUBTYPE: &str = "HasSubtype";
@@ -19,9 +20,7 @@ const OBJECTS_FOLDER: u32 = 85;
 /// - 子孫どうしの参照・ParentNodeId は複製先を指すように直し、外のノードへの参照はそのまま残す
 /// - サブタイプは複製せず、元の型のサブタイプのままにする
 pub(super) fn duplicate_node(set: &mut NodeSet, node_id: &NodeId) -> Result<NodeId, EditError> {
-    let root = set
-        .find_node(node_id)
-        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+    let root = existing_node(set, node_id)?;
     let hierarchy = Hierarchy::new(set);
     let members = hierarchy.subtree(node_id);
 
@@ -103,11 +102,7 @@ pub(super) fn move_node(
     node_id: &NodeId,
     parent: ParentLink,
 ) -> Result<(), EditError> {
-    let index = set
-        .nodes
-        .iter()
-        .position(|n| n.node_id() == node_id)
-        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+    let index = node_position(set, node_id)?;
     if !matches!(
         set.nodes[index],
         UANode::Object(_) | UANode::Variable(_) | UANode::Method(_)
@@ -226,9 +221,7 @@ pub(super) fn move_nodes_into(
         return Err(EditError::EmptySelection);
     }
     for node_id in topmost(set, node_ids) {
-        let node = set
-            .find_node(&node_id)
-            .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+        let node = existing_node(set, &node_id)?;
         let reference_type = parent_reference_type(set, &node_id)
             .unwrap_or_else(|| child_reference_type(set, parent, node));
         move_node(

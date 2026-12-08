@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 use super::editor::EditError;
+use super::lookup::node_position;
 use super::{NodeId, NodeSet, RolePermission, UANode};
 
 /// アクセスに関する属性
@@ -44,11 +45,7 @@ pub(super) fn update_access(
     node_id: &NodeId,
     access: AccessAttributes,
 ) -> Result<(), EditError> {
-    let index = set
-        .nodes
-        .iter()
-        .position(|n| n.node_id() == node_id)
-        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+    let index = node_position(set, node_id)?;
     let interval = sampling_interval(access.minimum_sampling_interval)?;
     if interval.is_some() && !matches!(set.nodes[index], UANode::Variable(_)) {
         return Err(EditError::NotAVariable(node_id.clone()));

@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::editor::EditError;
+use super::lookup::existing_node_mut;
 use super::{NodeId, NodeSet, UANode};
 use crate::xml::element::parse_element;
 use crate::xml::variant::escape;
@@ -155,11 +156,7 @@ pub(super) fn set_design_notes(
     node_id: &NodeId,
     notes: DesignNotes,
 ) -> Result<(), EditError> {
-    let node = set
-        .nodes
-        .iter_mut()
-        .find(|node| node.node_id() == node_id)
-        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+    let node = existing_node_mut(set, node_id)?;
     let notes = notes.normalized();
     let elements = &mut node.base_mut().extras.elements;
     let position = elements.iter().position(|raw| is_extensions(raw));

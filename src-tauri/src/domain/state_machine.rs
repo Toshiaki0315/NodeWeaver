@@ -9,6 +9,7 @@ use serde::Serialize;
 use super::analog::alias_or_node_id;
 use super::editor::{insert_node, next_numeric_node_id, ns0, EditError, ParentLink};
 use super::instantiate::{children, type_definition, Types};
+use super::lookup::existing_node;
 use super::members::type_chain;
 use super::property::{find_property, is_reference_type};
 use super::references::ReferenceLibrary;
@@ -149,9 +150,7 @@ fn check_owner(
     owner: &NodeId,
     browse_name: &QualifiedName,
 ) -> Result<StateMachineView, EditError> {
-    let node = set
-        .find_node(owner)
-        .ok_or_else(|| EditError::NodeNotFound(owner.clone()))?;
+    let node = existing_node(set, owner)?;
     if node.node_class() != NodeClass::ObjectType {
         return Err(EditError::NotAStateMachine(owner.clone()));
     }
