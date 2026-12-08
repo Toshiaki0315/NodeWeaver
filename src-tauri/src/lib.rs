@@ -85,3 +85,35 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+
+#[cfg(test)]
+mod tests {
+    /// webview の CSP（tauri.conf.json の app.security.csp）
+    fn csp() -> String {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        config["app"]["security"]["csp"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    #[test]
+    fn the_webview_runs_only_the_bundled_scripts() {
+        let csp = csp();
+        for directive in [
+            "default-src 'self'",
+            "script-src 'self'",
+            "object-src 'none'",
+            "base-uri 'none'",
+        ] {
+            assert!(csp.contains(directive), "{directive} is missing: {csp}");
+        }
+        for unsafe_source in ["'unsafe-inline'", "'unsafe-eval'", "*"] {
+            assert!(
+                !csp.contains(unsafe_source),
+                "{unsafe_source} is allowed: {csp}"
+            );
+        }
+    }
+}
