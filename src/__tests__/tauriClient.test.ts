@@ -64,6 +64,8 @@ import {
   loadReferenceNodeSet,
   onCloseRequested,
   getNetworkGraph,
+  pickImagePath,
+  saveImage,
   isNetworkWindow,
   onWindowFocus,
   openNetworkWindow,
@@ -313,6 +315,21 @@ describe('tauriClient', () => {
     await openNetworkWindow('model.xml — Network view');
     expect(invokeMock).toHaveBeenLastCalledWith('open_network_window', {
       title: 'model.xml — Network view',
+    });
+  });
+
+  it('asks where to save a PNG and saves its bytes', async () => {
+    saveDialogMock.mockResolvedValueOnce('/out/network.png');
+    await expect(pickImagePath('network.png')).resolves.toBe('/out/network.png');
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: 'network.png',
+      filters: [{ name: 'PNG', extensions: ['png'] }],
+    });
+    invokeMock.mockResolvedValueOnce(undefined);
+    await saveImage('/out/network.png', new Uint8Array([137, 80, 78, 71]));
+    expect(invokeMock).toHaveBeenLastCalledWith('save_image', {
+      path: '/out/network.png',
+      data: [137, 80, 78, 71],
     });
   });
 

@@ -2,9 +2,17 @@ import { useCallback, useEffect, useState } from 'react';
 import type { XYPosition } from '@xyflow/react';
 import { LANGUAGE_STORAGE_KEY, useI18n } from '../i18n/I18nProvider';
 import { describeError, type Localized } from '../i18n/describeError';
-import { isLanguage } from '../i18n/messages';
+import { isLanguage, type Messages } from '../i18n/messages';
 import { listenWhileMounted } from '../services/listenWhileMounted';
-import { confirm, getNetworkGraph, onWindowFocus } from '../services/tauriClient';
+import {
+  confirm,
+  getNetworkGraph,
+  onWindowFocus,
+  pickImagePath,
+  saveImage,
+} from '../services/tauriClient';
+import { flowElements } from './elements';
+import { networkImage, renderPng } from './exportImage';
 import { NetworkLegend } from './NetworkLegend';
 import { NetworkPropertyPanel } from './NetworkPropertyPanel';
 import { NetworkSearchBox } from './NetworkSearchBox';
@@ -24,12 +32,15 @@ import './network.css';
 
 /** すべて展開したときに見えるノードがこれより多ければ、先に確かめる */
 const EXPAND_CONFIRM_LIMIT = 1000;
+/** PNG の保存先として最初に出すファイル名 */
+const DEFAULT_IMAGE_NAME = 'network.png';
 
 /** ネットワーク図のウインドウ。開いている NodeSet と参照用 NodeSet のノードを、折り畳める図で見せる */
 export function NetworkApp() {
-  const { t, setLanguage } = useI18n();
+  const { t, language, setLanguage } = useI18n();
   const [state, setState] = useState<NetworkState | null>(null);
   const [error, setError] = useState<Localized | null>(null);
+  const [notice, setNotice] = useState<Localized | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ id: string; count: number } | null>(null);
 
@@ -84,6 +95,24 @@ export function NetworkApp() {
     update(expandAll);
   };
 
+  /** 見えているノードと参照を、選択による強調を抜いて PNG に書き出す */
+  const handleExportPng = async ({ graph, visible, positions }: NetworkState) => {
+    setNotice(null);
+    try {
+      const path = await pickImagePath(DEFAULT_IMAGE_NAME);
+      if (path === null) {
+        return;
+      }
+      const { nodes, edges } = flowElements(graph, visible, positions, { language });
+      await saveImage(path, await renderPng(networkImage(nodes, edges)));
+      const fileName = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+      setError(null);
+      setNotice(() => (m: Messages) => m.network.pngExported(fileName));
+    } catch (err) {
+      setError(() => describeError(err));
+    }
+  };
+
   const handleMove = (id: string, position: XYPosition) =>
     update((current) => moveNode(current, id, position));
 
@@ -116,11 +145,23 @@ export function NetworkApp() {
           <button type="button" onClick={() => void load()}>
             {t.network.reload}
           </button>
+          <button
+            type="button"
+            disabled={!state}
+            onClick={() => state && void handleExportPng(state)}
+          >
+            {t.network.exportPng}
+          </button>
         </div>
       </header>
       {error && (
         <p className="error-text network-error" role="alert">
           {error(t)}
+        </p>
+      )}
+      {notice && (
+        <p className="network-notice" role="status">
+          {notice(t)}
         </p>
       )}
       {state && state.graph.unresolved > 0 && (
