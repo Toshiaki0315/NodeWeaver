@@ -14,3 +14,6 @@ src-tauri/gen/schemas/
 
 # 外部から取得した OPC UA 情報モデル（OPCFoundation/UA-Nodeset のクローン）
 /UA-Nodeset/
+
+# ワークショップの資料（配布物）は構成管理しない
+/docs/workshop/
