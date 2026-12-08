@@ -8,7 +8,7 @@ use super::lookup::existing_node;
 use super::property::is_reference_type;
 use super::references::ReferenceLibrary;
 use super::standard_ids::HAS_SUBTYPE_ID;
-use super::{NodeClass, NodeId, NodeSet, Reference};
+use super::{NodeId, NodeSet, Reference};
 
 const HAS_SUBTYPE: &str = "HasSubtype";
 
@@ -23,7 +23,7 @@ pub(super) fn change_supertype(
     new_supertype: NodeId,
 ) -> Result<(), EditError> {
     let node_class = existing_node(set, node_id)?.node_class();
-    if !is_type_class(node_class) {
+    if !node_class.is_type() {
         return Err(EditError::NotATypeNode(node_id.clone()));
     }
     if is_self_or_subtype(set, &new_supertype, node_id) {
@@ -92,16 +92,6 @@ pub(super) fn change_supertype(
         },
     );
     Ok(())
-}
-
-fn is_type_class(node_class: NodeClass) -> bool {
-    matches!(
-        node_class,
-        NodeClass::ObjectType
-            | NodeClass::VariableType
-            | NodeClass::DataType
-            | NodeClass::ReferenceType
-    )
 }
 
 fn defines_namespace(set: &NodeSet, namespace_index: u16) -> bool {

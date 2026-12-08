@@ -177,7 +177,7 @@ impl ReferenceLibrary {
         let mut view = ReferenceView::default();
         for loaded in &self.nodesets {
             let namespace_uri = defining_namespace(&loaded.set);
-            let types: Vec<&UANode> = loaded.set.nodes.iter().filter(|n| is_type(n)).collect();
+            let types: Vec<&UANode> = loaded.set.nodes.iter().filter(|n| n.is_type()).collect();
             view.nodesets.push(ReferenceSummary {
                 name: loaded.name.clone(),
                 available: namespace_uri == OPC_UA_NAMESPACE_URI
@@ -268,16 +268,6 @@ pub(super) fn defining_namespace(set: &NodeSet) -> String {
         .map(|model| model.model_uri.clone())
         .or_else(|| set.namespace_uris.first().cloned())
         .unwrap_or_else(|| OPC_UA_NAMESPACE_URI.to_string())
-}
-
-fn is_type(node: &UANode) -> bool {
-    matches!(
-        node,
-        UANode::ObjectType(_)
-            | UANode::VariableType(_)
-            | UANode::DataType(_)
-            | UANode::ReferenceType(_)
-    )
 }
 
 /// 参照用 NodeSet の名前空間番号を、編集中の NodeSet の番号に直す

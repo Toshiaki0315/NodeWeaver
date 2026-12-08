@@ -30,16 +30,6 @@ pub struct InheritedMember {
     pub node_id: Option<NodeId>,
 }
 
-fn is_type(node: &UANode) -> bool {
-    matches!(
-        node,
-        UANode::ObjectType(_)
-            | UANode::VariableType(_)
-            | UANode::DataType(_)
-            | UANode::ReferenceType(_)
-    )
-}
-
 /// `type_id` の型が、上位の型と実装する Interface（とその上位）から継承した子ノード。
 /// 型自身の子と同じ BrowseName のもの（上書きしたもの）は除き、近い型のものを優先する。
 /// 型が見つからない・型でなければ None。名前空間を直せない子ノード・型は飛ばす
@@ -53,7 +43,7 @@ pub fn inherited_members(
         library,
     };
     match types.find(type_id) {
-        Some((_, node)) if is_type(node) => Some(members(types, type_id, true)),
+        Some((_, node)) if node.is_type() => Some(members(types, type_id, true)),
         _ => None,
     }
 }
@@ -102,7 +92,7 @@ pub fn type_details(
         local: set,
         library,
     };
-    let (source, node) = types.find(type_id).filter(|(_, node)| is_type(node))?;
+    let (source, node) = types.find(type_id).filter(|(_, node)| node.is_type())?;
     Some(TypeDetails {
         node_id: type_id.clone(),
         label: node_label(node),
@@ -214,7 +204,7 @@ pub fn type_hierarchy(
     let mut pending: Vec<NodeId> = set
         .nodes
         .iter()
-        .filter(|node| is_type(node))
+        .filter(|node| node.is_type())
         .map(|node| node.node_id().clone())
         .collect();
     if include_references {

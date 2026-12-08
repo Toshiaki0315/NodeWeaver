@@ -104,7 +104,8 @@ fn parent_of<'a>(set: &'a NodeSet, node: &UANode) -> Option<&'a UANode> {
     })
 }
 
-fn is_type(node: &UANode) -> bool {
+/// インスタンス宣言を子に持つ型（ObjectType・VariableType）か
+fn is_object_or_variable_type(node: &UANode) -> bool {
     matches!(node, UANode::ObjectType(_) | UANode::VariableType(_))
 }
 
@@ -120,7 +121,7 @@ fn counterparts<'a>(
     };
     let mut containers = Vec::new();
     let mut visited = HashSet::new();
-    if is_type(parent) {
+    if is_object_or_variable_type(parent) {
         // 型の直下の宣言は、上位の型・Interface の同じ名前の宣言を上書きしている
         type_chain(types, parent.node_id(), &mut visited, &mut containers);
     } else if let Some(type_id) = type_definition(local, parent) {

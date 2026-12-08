@@ -365,6 +365,17 @@ impl NodeClass {
     pub fn from_element_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|c| c.element_name() == name)
     }
+
+    /// 型のノードクラス（ObjectType・VariableType・DataType・ReferenceType）か
+    pub fn is_type(self) -> bool {
+        matches!(
+            self,
+            NodeClass::ObjectType
+                | NodeClass::VariableType
+                | NodeClass::DataType
+                | NodeClass::ReferenceType
+        )
+    }
 }
 
 /// 任意のノードクラスのノード
@@ -381,6 +392,11 @@ pub enum UANode {
 }
 
 impl UANode {
+    /// 型のノード（ObjectType・VariableType・DataType・ReferenceType）か
+    pub fn is_type(&self) -> bool {
+        self.node_class().is_type()
+    }
+
     pub fn node_class(&self) -> NodeClass {
         match self {
             UANode::Object(_) => NodeClass::Object,
@@ -480,6 +496,26 @@ mod tests {
                 additional_inverse_names: Vec::new(),
             }),
         ]
+    }
+
+    #[test]
+    fn tells_types_from_instances() {
+        let types: Vec<NodeClass> = sample_nodes()
+            .iter()
+            .filter(|node| node.is_type())
+            .map(UANode::node_class)
+            .collect();
+        assert_eq!(
+            types,
+            [
+                NodeClass::ObjectType,
+                NodeClass::VariableType,
+                NodeClass::DataType,
+                NodeClass::ReferenceType,
+            ]
+        );
+        assert!(NodeClass::DataType.is_type());
+        assert!(!NodeClass::Method.is_type());
     }
 
     #[test]
