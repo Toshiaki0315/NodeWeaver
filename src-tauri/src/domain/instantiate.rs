@@ -9,6 +9,7 @@ use super::editor::{
 };
 use super::hierarchy::is_hierarchical_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
+use super::type_attributes::modelling_rule;
 use super::{
     defaults, NodeBase, NodeId, NodeSet, QualifiedName, Reference, UAMethod, UANode, UAObject,
     UAVariable,
@@ -67,12 +68,17 @@ pub(super) fn instantiate(
         ),
     };
 
+    let in_type = parent_node_id
+        .as_ref()
+        .and_then(|parent| set.find_node(parent))
+        .is_some_and(|parent| declares_instances(set, parent));
+
     // 先に複製する内容をすべて組み立て、名前空間を直せないときはここで失敗する
     let mut copied = HashSet::new();
     let mut declarations = Vec::new();
     for member in members(&types, type_id)? {
         declarations.extend(plan(
-            set,
+            &types,
             member.source,
             member.node,
             &member.reference_type,
@@ -111,7 +117,12 @@ pub(super) fn instantiate(
     let instance_id = next_numeric_node_id(set, instance.base().browse_name.namespace_index);
     instance.base_mut().node_id = instance_id.clone();
     set.nodes.push(instance);
-    for declaration in declarations {
+    for mut declaration in declarations {
+        // 型の中に置くインスタンスの子はインスタンス宣言になるので、ModellingRule が要る。
+        // 複製するのは型の Mandatory な子だけなので、Mandatory にする
+        if in_type {
+            mark_mandatory(&mut declaration);
+        }
         insert(set, declaration, &instance_id);
     }
     Ok(instance_id)
@@ -146,7 +157,7 @@ pub(super) fn add_mandatory_members(
             continue;
         }
         declarations.extend(plan(
-            set,
+            &types,
             member.source,
             member.node,
             &member.reference_type,
@@ -160,6 +171,12 @@ pub(super) fn add_mandatory_members(
         insert(set, declaration, instance_id);
     }
     Ok(())
+}
+
+/// `node` の子がインスタンス宣言になるか（`node` が型か、ModellingRule のあるインスタンス宣言か）
+fn declares_instances(set: &NodeSet, node: &UANode) -> bool {
+    matches!(node, UANode::ObjectType(_) | UANode::VariableType(_))
+        || modelling_rule(set, node).is_some()
 }
 
 pub(super) fn mark_mandatory(declaration: &mut Declaration) {
@@ -438,14 +455,36 @@ pub(super) struct Declaration {
 }
 
 /// インスタンス宣言と、その Mandatory な子の複製を組み立てる。
-/// 名前・説明と属性を引き継ぎ、ModellingRule は付けない。複製済みの宣言と Object・Variable・Method 以外は None
+/// 名前・説明と属性を引き継ぎ、ModellingRule は付けない。複製済みの宣言と Object・Variable・Method 以外は None。
+/// 宣言の TypeDefinition の Mandatory な子のうち、宣言が持っていないものも補う
+/// （宣言の子に ModellingRule が無いときも、できるインスタンスが型の必須の子を持つように）
 pub(super) fn plan(
-    target: &NodeSet,
+    types: &Types<'_>,
     source: Source<'_>,
     declaration: &UANode,
     reference_type: &str,
     copied: &mut HashSet<(Option<usize>, NodeId)>,
 ) -> Result<Option<Declaration>, EditError> {
+    plan_expanding(
+        types,
+        source,
+        declaration,
+        reference_type,
+        copied,
+        &mut Vec::new(),
+    )
+}
+
+/// `expanding` は、子を補っている途中の TypeDefinition（自分自身を含む型で止まるように）
+fn plan_expanding(
+    types: &Types<'_>,
+    source: Source<'_>,
+    declaration: &UANode,
+    reference_type: &str,
+    copied: &mut HashSet<(Option<usize>, NodeId)>,
+    expanding: &mut Vec<NodeId>,
+) -> Result<Option<Declaration>, EditError> {
+    let target = types.local;
     let declaration_id = declaration.node_id();
     if !copied.insert(source.key(declaration_id)) {
         return Ok(None);
@@ -459,9 +498,12 @@ pub(super) fn plan(
     base.additional_display_names = original.additional_display_names.clone();
     base.description = original.description.clone();
     base.additional_descriptions = original.additional_descriptions.clone();
-    if let Some(target) = type_definition(source.set, declaration) {
+    let type_id = type_definition(source.set, declaration)
+        .map(|target| source.node_id(&target))
+        .transpose()?;
+    if let Some(type_id) = &type_id {
         base.references
-            .push(type_definition_reference(source.node_id(&target)?));
+            .push(type_definition_reference(type_id.clone()));
     }
     let node = match declaration {
         UANode::Object(object) => UANode::Object(UAObject {
@@ -482,7 +524,38 @@ pub(super) fn plan(
     };
     let mut children = Vec::new();
     for (child_reference, child) in mandatory_children(source.set, declaration_id) {
-        children.extend(plan(target, source, child, &child_reference, copied)?);
+        children.extend(plan_expanding(
+            types,
+            source,
+            child,
+            &child_reference,
+            copied,
+            expanding,
+        )?);
+    }
+    if let Some(type_id) = type_id.filter(|type_id| !expanding.contains(type_id)) {
+        let own: HashSet<QualifiedName> = children
+            .iter()
+            .map(|child: &Declaration| child.node.base().browse_name.clone())
+            .collect();
+        expanding.push(type_id.clone());
+        for member in members(types, &type_id)? {
+            let name = member
+                .source
+                .qualified_name(&member.node.base().browse_name)?;
+            if !own.contains(&name) {
+                // 同じ型の宣言がいくつあっても補えるよう、複製済みの記録は宣言ごとに分ける
+                children.extend(plan_expanding(
+                    types,
+                    member.source,
+                    member.node,
+                    &member.reference_type,
+                    &mut HashSet::new(),
+                    expanding,
+                )?);
+            }
+        }
+        expanding.pop();
     }
     Ok(Some(Declaration {
         reference_type: source.type_name(reference_type, target)?,
@@ -865,6 +938,172 @@ mod tests {
             object.base.references[0],
             reference("HasComponent", false, "ns=1;i=5000")
         );
+    }
+
+    /// `node_id` のノードの ModellingRule（HasModellingRule の参照先）
+    fn rule(set: &NodeSet, node_id: &NodeId) -> Option<String> {
+        node(set, node_id)
+            .base()
+            .references
+            .iter()
+            .find(|r| r.reference_type == "HasModellingRule")
+            .map(|r| r.target.to_string())
+    }
+
+    fn instantiate_boiler_under(set: &mut NodeSet, parent: &str) -> NodeId {
+        let parent = ParentLink {
+            node_id: id(parent),
+            reference_type: "HasComponent".into(),
+        };
+        instantiate(
+            set,
+            &local(),
+            &id("ns=1;i=1001"),
+            name("1:Backup"),
+            Some(parent),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn members_of_an_instance_inside_a_type_are_mandatory() {
+        // 型の下と、インスタンス宣言（ModellingRule のあるノード）の下
+        for parent in ["ns=1;i=1010", "ns=1;i=1006"] {
+            let mut set = types();
+            let instance = instantiate_boiler_under(&mut set, parent);
+            // インスタンス自身の ModellingRule は利用者が決める
+            assert_eq!(rule(&set, &instance), None);
+            let temperature = child(&set, &instance, "1:Temperature");
+            let members = [
+                temperature.clone(),
+                child(&set, &temperature, "EngineeringUnits"),
+                child(&set, &instance, "1:Start"),
+                child(&set, &instance, "1:Level"),
+            ];
+            for member in members {
+                assert_eq!(rule(&set, &member).as_deref(), Some("i=78"), "{member}");
+            }
+        }
+    }
+
+    #[test]
+    fn members_of_an_instance_outside_types_have_no_modelling_rule() {
+        let mut set = types();
+        let instance = instantiate_boiler_under(&mut set, "ns=1;i=5000");
+        for (_, member) in children(&set, &instance) {
+            assert_eq!(rule(&set, &member), None);
+        }
+    }
+
+    /// SteamBoilerType に、子を持たない Mandatory な BoilerType のインスタンス宣言 `name` を足す
+    fn add_bare_boiler_declaration(set: &mut NodeSet, node_id: &str, browse_name: &str) {
+        let mut base = NodeBase::new(id(node_id), name(browse_name));
+        base.references = vec![
+            reference("HasComponent", false, "ns=1;i=1010"),
+            reference("HasTypeDefinition", true, "ns=1;i=1001"),
+            reference("HasModellingRule", true, "i=78"),
+        ];
+        set.nodes.push(UANode::Object(UAObject {
+            base,
+            parent_node_id: Some(id("ns=1;i=1010")),
+            event_notifier: defaults::EVENT_NOTIFIER,
+        }));
+    }
+
+    #[test]
+    fn a_copied_declaration_gets_the_mandatory_members_of_its_type_that_it_lacks() {
+        let mut set = types();
+        // 同じ型の宣言が 2 つあっても、どちらにも補う
+        add_bare_boiler_declaration(&mut set, "ns=1;i=2001", "1:Spare");
+        add_bare_boiler_declaration(&mut set, "ns=1;i=2002", "1:Reserve");
+        let instance = instantiate(
+            &mut set,
+            &local(),
+            &id("ns=1;i=1010"),
+            name("1:Steam1"),
+            None,
+        )
+        .unwrap();
+        for declaration in ["1:Spare", "1:Reserve"] {
+            let copy = child(&set, &instance, declaration);
+            let names: Vec<_> = children(&set, &copy).into_iter().map(|(n, _)| n).collect();
+            assert_eq!(
+                names,
+                ["1:Temperature", "1:Start", "1:Level"],
+                "{declaration}"
+            );
+            let temperature = child(&set, &copy, "1:Temperature");
+            assert_eq!(children(&set, &temperature).len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_declaration_keeps_its_own_children_over_those_of_its_type() {
+        let mut set = types();
+        add_bare_boiler_declaration(&mut set, "ns=1;i=2001", "1:Spare");
+        // 宣言が自分で持つ Level（Float）は、型の Level（Double）で置き換えない
+        let mut base = NodeBase::new(id("ns=1;i=2003"), name("1:Level"));
+        base.references = vec![
+            reference("HasComponent", false, "ns=1;i=2001"),
+            reference("HasModellingRule", true, "i=78"),
+        ];
+        set.nodes.push(UANode::Variable(UAVariable {
+            base,
+            parent_node_id: Some(id("ns=1;i=2001")),
+            data_type: "Float".into(),
+            value_rank: -1,
+            array_dimensions: None,
+            access_level: defaults::ACCESS_LEVEL,
+            user_access_level: defaults::ACCESS_LEVEL,
+            historizing: false,
+            minimum_sampling_interval: None,
+            value: None,
+        }));
+        let instance = instantiate(
+            &mut set,
+            &local(),
+            &id("ns=1;i=1010"),
+            name("1:Steam1"),
+            None,
+        )
+        .unwrap();
+        let spare = child(&set, &instance, "1:Spare");
+        let names: Vec<_> = children(&set, &spare).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["1:Level", "1:Temperature", "1:Start"]);
+        let UANode::Variable(level) = node(&set, &child(&set, &spare, "1:Level")) else {
+            panic!("a Variable was expected");
+        };
+        assert_eq!(level.data_type, "Float");
+    }
+
+    #[test]
+    fn a_type_that_contains_itself_does_not_recurse_forever() {
+        let mut set = types();
+        // BoilerType が、子を持たない BoilerType の Mandatory な宣言を持つ
+        let mut base = NodeBase::new(id("ns=1;i=2001"), name("1:Inner"));
+        base.references = vec![
+            reference("HasComponent", false, "ns=1;i=1001"),
+            reference("HasTypeDefinition", true, "ns=1;i=1001"),
+            reference("HasModellingRule", true, "i=78"),
+        ];
+        set.nodes.push(UANode::Object(UAObject {
+            base,
+            parent_node_id: Some(id("ns=1;i=1001")),
+            event_notifier: defaults::EVENT_NOTIFIER,
+        }));
+        let instance = instantiate(
+            &mut set,
+            &local(),
+            &id("ns=1;i=1001"),
+            name("1:Boiler1"),
+            None,
+        )
+        .unwrap();
+        let inner = child(&set, &instance, "1:Inner");
+        let names: Vec<_> = children(&set, &inner).into_iter().map(|(n, _)| n).collect();
+        // 1 段だけ補い、Inner の中の Inner には何も補わない
+        assert_eq!(names, ["1:Temperature", "1:Start", "1:Level", "1:Inner"]);
+        assert_eq!(children(&set, &child(&set, &inner, "1:Inner")), []);
     }
 
     #[test]
