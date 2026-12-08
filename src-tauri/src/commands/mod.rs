@@ -251,27 +251,18 @@ impl AppState {
         let xml = read_file(&path)?;
         let (set, report) = read_nodeset_with_report(&xml)?;
         let editor = NodeSetEditor::new(set).with_dropped_content(report.dropped);
-        let mut document = self.lock();
-        let view = self.view(&editor, None);
         let path = PathBuf::from(path);
         self.remember_recent(&path);
-        *document = Some(Document {
-            editor,
-            path: Some(path),
-        });
-        Ok(view)
+        Ok(self.replace_document(editor, Some(path)))
     }
 
     /// 同梱のサンプルの NodeSet を、保存先の無い新しいドキュメントとして開く
     pub fn open_sample(&self) -> Result<SampleNodeSet, CommandError> {
         let (set, report) = read_nodeset_with_report(SAMPLE_NODESET)?;
         let editor = NodeSetEditor::new(set).with_dropped_content(report.dropped);
-        let mut document = self.lock();
-        let view = self.view(&editor, None);
-        *document = Some(Document { editor, path: None });
         Ok(SampleNodeSet {
             name: SAMPLE_FILE_NAME.to_string(),
-            view,
+            view: self.replace_document(editor, None),
         })
     }
 
@@ -281,13 +272,9 @@ impl AppState {
         let xml = read_file(&path)?;
         let design = read_model_design(&xml)?;
         let (set, unresolved) = from_model_design(&design);
-        let editor = NodeSetEditor::new(set);
-        let mut document = self.lock();
-        let view = self.view(&editor, None);
-        *document = Some(Document { editor, path: None });
         Ok(ImportedModelDesign {
             name: nodeset_file_name(&path),
-            view,
+            view: self.replace_document(NodeSetEditor::new(set), None),
             unresolved,
         })
     }
@@ -295,10 +282,7 @@ impl AppState {
     /// 名前空間 URI を指定して空の NodeSet を新規作成し、編集対象にする。失敗時は現在のドキュメントを維持する
     pub fn create(&self, namespace_uri: String) -> Result<EditorView, CommandError> {
         let editor = NodeSetEditor::new(new_nodeset(&namespace_uri)?);
-        let mut document = self.lock();
-        let view = self.view(&editor, None);
-        *document = Some(Document { editor, path: None });
-        Ok(view)
+        Ok(self.replace_document(editor, None))
     }
 
     pub fn apply(&self, edit: Edit) -> Result<EditorView, CommandError> {
@@ -411,8 +395,7 @@ impl AppState {
                 &excluded,
             )
             .map_err(CommandError::NodeNotFound)?;
-            write_atomically(Path::new(&path), &table)
-                .map_err(|source| CommandError::Write { path, source })
+            write_file(Path::new(&path), table)
         })
     }
 
@@ -446,10 +429,7 @@ impl AppState {
 
     /// UA-ModelCompiler 形式の NodeId 一覧 CSV を `path` に書き出す
     pub fn export_node_id_csv(&self, path: String) -> Result<(), CommandError> {
-        self.with_editor(|editor| {
-            write_atomically(Path::new(&path), export_node_id_csv(editor.set()))
-                .map_err(|source| CommandError::Write { path, source })
-        })
+        self.with_editor(|editor| write_file(Path::new(&path), export_node_id_csv(editor.set())))
     }
 
     /// `path` の NodeId 一覧 CSV に合わせた NodeId の割り当て（NodeSet は変えない）
@@ -467,6 +447,14 @@ impl AppState {
             editor.assign_node_ids(&csv)?;
             Ok(self.view(editor, None))
         })
+    }
+
+    /// 開いているドキュメントを `editor` に替え、その状態を返す
+    fn replace_document(&self, editor: NodeSetEditor, path: Option<PathBuf>) -> EditorView {
+        let mut document = self.lock();
+        let view = self.view(&editor, None);
+        *document = Some(Document { editor, path });
+        view
     }
 
     /// 参照用 NodeSet を加えたエディタの状態（`document` をロックしたまま呼んでよい）
@@ -494,10 +482,7 @@ impl AppState {
     /// 標準の名前で書いた参照型・DataType の Alias を補い、他のツールでも読めるファイルにする
     fn write(&self, document: &mut Document, path: PathBuf) -> Result<EditorView, CommandError> {
         let xml = write_nodeset(&with_standard_aliases(document.editor.set()));
-        write_atomically(&path, &xml).map_err(|err| CommandError::Write {
-            path: path.to_string_lossy().into_owned(),
-            source: err,
-        })?;
+        write_file(&path, xml)?;
         if document.path.as_ref() != Some(&path) {
             self.remember_recent(&path);
         }
@@ -566,33 +551,24 @@ impl AppState {
             .is_some_and(|document| document.editor.is_dirty())
     }
 
-    /// 編集中にパニックしても状態自体は一貫しているため、ポイズンは無視して使い続ける
     fn lock(&self) -> MutexGuard<'_, Option<Document>> {
-        self.document.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.document)
     }
 
     fn lock_validation(&self) -> MutexGuard<'_, ValidationOptions> {
-        self.validation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.validation)
     }
 
     fn lock_references(&self) -> MutexGuard<'_, ReferenceLibrary> {
-        self.references
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.references)
     }
 
     fn lock_import_source(&self) -> MutexGuard<'_, Option<NodeSet>> {
-        self.import_source
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.import_source)
     }
 
     fn lock_clipboard(&self) -> MutexGuard<'_, Option<CopiedNodes>> {
-        self.clipboard
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.clipboard)
     }
 
     fn with_document<T>(
@@ -610,6 +586,11 @@ impl AppState {
     ) -> Result<T, CommandError> {
         self.with_document(|document| f(&mut document.editor))
     }
+}
+
+/// 編集中にパニックしても状態自体は一貫しているため、ポイズンは無視して使い続ける
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// NodeSet2.xml を参照用に読み込む（名前はファイル名）
@@ -643,6 +624,19 @@ fn read_file(path: &str) -> Result<String, CommandError> {
         path: path.to_string(),
         source: err,
     })
+}
+
+/// `contents` を一時ファイル経由で `path` に書く
+fn write_file(path: &Path, contents: impl AsRef<[u8]>) -> Result<(), CommandError> {
+    write_atomically(path, contents).map_err(|source| CommandError::Write {
+        path: path.to_string_lossy().into_owned(),
+        source,
+    })
+}
+
+/// メニューを変えられなかった理由
+fn menu_error(err: tauri::Error) -> CommandError {
+    CommandError::Menu(err.to_string())
 }
 
 #[tauri::command]
@@ -711,7 +705,7 @@ pub fn save_nodeset_as(
 /// メニューの表示言語を切り替える
 #[tauri::command]
 pub fn set_menu_language(app: AppHandle, language: Language) -> Result<(), CommandError> {
-    menu::apply(&app, language).map_err(|err| CommandError::Menu(err.to_string()))
+    menu::apply(&app, language).map_err(menu_error)
 }
 
 /// メニューの項目のうち、今使えるもの（操作の名前 → 使えるか）を反映する
@@ -722,8 +716,7 @@ pub fn get_recent_files(
     state: State<'_, AppState>,
 ) -> Result<Vec<String>, CommandError> {
     let paths = state.recent_files();
-    menu::set_recent_files(&app, paths.clone())
-        .map_err(|err| CommandError::Menu(err.to_string()))?;
+    menu::set_recent_files(&app, paths.clone()).map_err(menu_error)?;
     Ok(paths)
 }
 
@@ -731,7 +724,7 @@ pub fn get_recent_files(
 #[tauri::command]
 pub fn clear_recent_files(app: AppHandle, state: State<'_, AppState>) -> Result<(), CommandError> {
     state.clear_recent_files();
-    menu::set_recent_files(&app, Vec::new()).map_err(|err| CommandError::Menu(err.to_string()))
+    menu::set_recent_files(&app, Vec::new()).map_err(menu_error)
 }
 
 #[tauri::command]
@@ -739,7 +732,7 @@ pub fn set_menu_state(
     app: AppHandle,
     enabled: std::collections::HashMap<String, bool>,
 ) -> Result<(), CommandError> {
-    menu::set_enabled(&app, &enabled).map_err(|err| CommandError::Menu(err.to_string()))
+    menu::set_enabled(&app, &enabled).map_err(menu_error)
 }
 
 /// 前回読み込んでいた参照用 NodeSet を読み込み直す
@@ -957,7 +950,7 @@ pub fn add_csv_nodes(state: State<'_, AppState>, path: String) -> Result<EditorV
 /// 画面で作った画像（ネットワーク図の PNG）を `path` に保存する
 #[tauri::command(async)]
 pub fn save_image(path: String, data: Vec<u8>) -> Result<(), CommandError> {
-    write_atomically(Path::new(&path), data).map_err(|source| CommandError::Write { path, source })
+    write_file(Path::new(&path), data)
 }
 
 /// UA-ModelCompiler 形式の NodeId 一覧 CSV を書き出す
@@ -2222,6 +2215,23 @@ mod tests {
         for result in [state.save(), state.save_as("/tmp/unused.xml".into())] {
             assert!(matches!(result, Err(CommandError::NoDocument)));
         }
+    }
+
+    #[test]
+    fn writes_files_and_tells_where_writing_failed() {
+        let dir = scratch_dir("write-file");
+        let file = dir.join("out.txt");
+        write_file(&file, "ok").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "ok");
+
+        let missing = dir.join("missing").join("out.txt");
+        match write_file(&missing, "x") {
+            Err(CommandError::Write { path, .. }) => {
+                assert_eq!(path, missing.to_string_lossy());
+            }
+            other => panic!("unexpected result: {other:?}"),
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
