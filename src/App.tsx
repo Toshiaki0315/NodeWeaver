@@ -107,6 +107,7 @@ import type {
   NodeIdAssignment,
   ReleaseStatus,
   DataTypeField,
+  Edit,
   EditorView,
   ExportFormat,
   ImportSource,
@@ -401,9 +402,10 @@ export function App() {
   };
 
   /** 名前空間とモデル表を更新する。失敗したらダイアログを開いたまま理由を表示する */
-  const handleUpdateModelInfo = async (namespaceUris: string[], models: ModelTableEntry[]) => {
+  /** モデル情報のダイアログからの編集。失敗したらダイアログを開いたまま理由を表示する */
+  const applyModelEdit = async (edit: Edit) => {
     try {
-      const next = await applyEdit({ type: 'updateModelInfo', namespaceUris, models });
+      const next = await applyEdit(edit);
       setModelDialog(null);
       showView(next);
     } catch (err) {
@@ -411,16 +413,11 @@ export function App() {
     }
   };
 
+  const handleUpdateModelInfo = (namespaceUris: string[], models: ModelTableEntry[]) =>
+    applyModelEdit({ type: 'updateModelInfo', namespaceUris, models });
+
   /** この NodeSet の名前空間の NamespaceMetadata を作り（更新し）、そのノードを選ぶ */
-  const handleAddNamespaceMetadata = async () => {
-    try {
-      const next = await applyEdit({ type: 'addNamespaceMetadata' });
-      setModelDialog(null);
-      showView(next);
-    } catch (err) {
-      setModelDialog({ error: describeError(err) });
-    }
-  };
+  const handleAddNamespaceMetadata = () => applyModelEdit({ type: 'addNamespaceMetadata' });
 
   /** 参照用 NodeSet を読み込む・外す。結果はダイアログを開いたまま表示する */
   const changeReferences = async (action: () => Promise<EditorView | null>) => {
@@ -485,7 +482,6 @@ export function App() {
     }
   };
 
-  /** 比べるファイルを選んで比べる（選ぶのをやめたら何もしない） */
   /** UA Cloud Library のダイアログを開く */
   const handleOpenCloudLibrary = async () => {
     try {
@@ -569,6 +565,7 @@ export function App() {
     }
   };
 
+  /** 比べるファイルを選んで比べる（選ぶのをやめたら何もしない） */
   const handleCompare = async () => {
     try {
       const path = await pickNodeSetFile();
@@ -580,23 +577,33 @@ export function App() {
     }
   };
 
-  /** CSV ファイルを選び、各行から作るノードを確かめるダイアログを開く（選ぶのをやめたら何もしない） */
-  const handleChooseCsv = async () => {
+  /**
+   * CSV ファイルを選び、`preview` の結果を `show` でダイアログに出す（選ぶのをやめたら何もしない）。
+   * 選んだ後に失敗したら、ダイアログに理由を表示する
+   */
+  const chooseCsv = async <T,>(
+    preview: (path: string) => Promise<T>,
+    show: (path: string, result: T | null, error?: Localized) => void,
+  ) => {
     let path: string | null = null;
     try {
       path = await pickCsvFile();
       if (path === null) {
         return;
       }
-      setCsvDialog({ path, rows: await previewCsvNodes(path) });
+      show(path, await preview(path));
     } catch (err) {
       if (path === null) {
         showError(err);
       } else {
-        setCsvDialog({ path, rows: null, error: describeError(err) });
+        show(path, null, describeError(err));
       }
     }
   };
+
+  /** CSV ファイルを選び、各行から作るノードを確かめるダイアログを開く */
+  const handleChooseCsv = () =>
+    chooseCsv(previewCsvNodes, (path, rows, error) => setCsvDialog({ path, rows, error }));
 
   /** CSV の問題の無い行のノードを作る。失敗したらダイアログを開いたまま理由を表示する */
   const handleAddCsv = async (path: string, rows: CsvRow[] | null) => {
@@ -627,23 +634,11 @@ export function App() {
     }
   };
 
-  /** NodeId 一覧 CSV を選び、変える NodeId を確かめるダイアログを開く（選ぶのをやめたら何もしない） */
-  const handleChooseNodeIdCsv = async () => {
-    let path: string | null = null;
-    try {
-      path = await pickCsvFile();
-      if (path === null) {
-        return;
-      }
-      setNodeIdDialog({ path, plan: await previewNodeIdAssignment(path) });
-    } catch (err) {
-      if (path === null) {
-        showError(err);
-      } else {
-        setNodeIdDialog({ path, plan: null, error: describeError(err) });
-      }
-    }
-  };
+  /** NodeId 一覧 CSV を選び、変える NodeId を確かめるダイアログを開く */
+  const handleChooseNodeIdCsv = () =>
+    chooseCsv(previewNodeIdAssignment, (path, plan, error) =>
+      setNodeIdDialog({ path, plan, error }),
+    );
 
   /** NodeId 一覧 CSV に合わせて NodeId を変える。失敗したらダイアログを開いたまま理由を表示する */
   const handleAssignNodeIds = async (path: string, plan: NodeIdAssignment | null) => {
