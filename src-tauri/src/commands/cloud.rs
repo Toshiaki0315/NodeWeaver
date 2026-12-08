@@ -131,6 +131,8 @@ impl Transport for UreqTransport {
     fn get(&self, url: &str, api_key: &str) -> Result<(u16, String), String> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            // ureq は転送先にも X-API-Key を付けて送るので、リダイレクトは追わずに状態コードとして返す
+            .max_redirects(0)
             .timeout_global(Some(Duration::from_secs(120)))
             .build()
             .into();
@@ -395,11 +397,9 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn sends_the_api_key_over_http() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
+    /// 1 回だけ要求を受け、`response` を返して、受けた要求の行（小文字）を返すサーバー
+    fn serve_once(listener: TcpListener, response: String) -> std::thread::JoinHandle<Vec<String>> {
+        std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut headers = Vec::new();
@@ -411,15 +411,23 @@ mod tests {
                 }
                 headers.push(line.trim().to_ascii_lowercase());
             }
-            let body = "[]";
-            write!(
-                stream,
+            stream.write_all(response.as_bytes()).unwrap();
+            headers
+        })
+    }
+
+    #[test]
+    fn sends_the_api_key_over_http() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let body = "[]";
+        let server = serve_once(
+            listener,
+            format!(
                 "HTTP/1.1 401 Unauthorized\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
-            )
-            .unwrap();
-            headers
-        });
+            ),
+        );
         let answer = UreqTransport
             .get(&format!("http://{address}/infomodel/find2"), "CL-secret")
             .unwrap();
@@ -432,5 +440,30 @@ mod tests {
         assert!(UreqTransport
             .get(&format!("http://{address}/"), "k")
             .is_err());
+    }
+
+    #[test]
+    fn does_not_follow_redirects_with_the_api_key() {
+        let elsewhere = TcpListener::bind("127.0.0.1:0").unwrap();
+        elsewhere.set_nonblocking(true).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = serve_once(
+            listener,
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://{}/stolen\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                elsewhere.local_addr().unwrap()
+            ),
+        );
+        let (status, _) = UreqTransport
+            .get(&format!("http://{address}/infomodel/find2"), "CL-secret")
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(status, 302);
+        // リダイレクト先には API キーを送らない（つなぎにも行かない）
+        assert_eq!(
+            elsewhere.accept().map(|_| ()).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 }

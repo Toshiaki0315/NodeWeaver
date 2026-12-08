@@ -517,12 +517,21 @@ impl<'a> DesignWriter<'a> {
     }
 
     /// 入れ子の親の SymbolicName と `_` でつないだ名前
+    /// （親が循環していれば、一巡したところで止める）
     fn symbolic_id(&self, index: usize) -> String {
-        let own = symbolic_name(&self.set.nodes[index].base().browse_name.name);
-        match self.parent_of.get(&index) {
-            Some(&parent) => format!("{}_{own}", self.symbolic_id(parent)),
-            None => own,
+        let mut chain = vec![index];
+        while let Some(&parent) = self.parent_of.get(chain.last().unwrap()) {
+            if chain.contains(&parent) {
+                break;
+            }
+            chain.push(parent);
         }
+        chain
+            .iter()
+            .rev()
+            .map(|&i| symbolic_name(&self.set.nodes[i].base().browse_name.name))
+            .collect::<Vec<_>>()
+            .join("_")
     }
 
     fn node(&self, index: usize, parent: Option<usize>) -> Option<DesignNode> {
@@ -1468,6 +1477,35 @@ mod tests {
             .references
             .iter()
             .any(|r| !r.is_forward && r.target == NodeId::numeric(0, 85)));
+    }
+
+    #[test]
+    fn a_parent_cycle_does_not_recurse_forever() {
+        // A and B are each other's HasComponent parent; C refers to A
+        let xml = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:cycle</Uri></NamespaceUris>
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:A"><DisplayName>A</DisplayName>
+    <References><Reference ReferenceType="i=47">ns=1;i=2</Reference><Reference ReferenceType="i=40">i=58</Reference></References>
+  </UAObject>
+  <UAObject NodeId="ns=1;i=2" BrowseName="1:B"><DisplayName>B</DisplayName>
+    <References><Reference ReferenceType="i=47">ns=1;i=1</Reference><Reference ReferenceType="i=40">i=58</Reference></References>
+  </UAObject>
+  <UAObject NodeId="ns=1;i=3" BrowseName="1:C"><DisplayName>C</DisplayName>
+    <References><Reference ReferenceType="i=35">ns=1;i=1</Reference><Reference ReferenceType="i=40">i=58</Reference></References>
+  </UAObject>
+</UANodeSet>"#;
+        let design = to_model_design(&crate::xml::read_nodeset(xml).unwrap());
+        let c = design
+            .nodes
+            .iter()
+            .find(|node| node.symbolic_name == "C")
+            .unwrap();
+        let targets: Vec<&str> = c
+            .references
+            .iter()
+            .map(|r| r.target.name.as_str())
+            .collect();
+        assert!(targets.contains(&"B_A"), "{targets:?}");
     }
 
     #[test]
