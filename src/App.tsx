@@ -37,6 +37,8 @@ import { AnalogPropertiesForm } from './components/AnalogPropertiesForm';
 import { TypeHierarchyView } from './components/TypeHierarchyView';
 import { TypeDetailsPanel } from './components/TypeDetailsPanel';
 import { useLoaded } from './hooks/useLoaded';
+import { baseName, exportPathFor, nodeIdCsvPathFor } from './filePaths';
+import { isTextInput, shortcutAction } from './shortcuts';
 import { NodeTree } from './components/NodeTree';
 import { ReferenceGraphView } from './components/ReferenceGraphView';
 import { namespacePrefix, nodeLabel } from './components/format';
@@ -154,91 +156,11 @@ function nodeIds(nodes: UANode[]): string[] {
   return nodes.map((node) => node.nodeId);
 }
 
-function baseName(path: string): string {
-  return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
-}
-
-/** 開いているファイルの隣に、拡張子を書き出す形式のものに替えて置くパス（未保存なら nodes） */
-function exportPathFor(path: string | null, format: ExportFormat): string {
-  // NodeSet2.xml は開いているファイルを上書きしないよう、別の名前にする
-  const extension = {
-    csv: 'csv',
-    markdown: 'md',
-    nodeSet: 'subset.xml',
-    xmlSchema: 'xsd',
-    jsonSchema: 'schema.json',
-    modelDesign: 'ModelDesign.xml',
-    binarySchema: 'Types.bsd',
-  }[format];
-  return path === null ? `nodes.${extension}` : withExtension(path, extension);
-}
-
 /** ReleaseStatus が Draft・Deprecated のノードの数 */
 function releaseCountsOf(nodes: UANode[]): { Draft: number; Deprecated: number } {
   const count = (status: ReleaseStatus) =>
     nodes.filter((node) => node.releaseStatus === status).length;
   return { Draft: count('Draft'), Deprecated: count('Deprecated') };
-}
-
-/** 開いているファイルの隣に置く NodeId 一覧 CSV のパス（未保存なら NodeIds.csv） */
-function nodeIdCsvPathFor(path: string | null): string {
-  return path === null ? 'NodeIds.csv' : withExtension(path, 'NodeIds.csv');
-}
-
-/** `path` の拡張子を `extension` に替えたパス */
-function withExtension(path: string, extension: string): string {
-  const name = baseName(path);
-  const dot = name.lastIndexOf('.');
-  const stem = dot > 0 ? name.slice(0, dot) : name;
-  return `${path.slice(0, path.length - name.length)}${stem}.${extension}`;
-}
-
-/** テキスト入力欄（フォーム要素・編集可能領域）の中か */
-function isTextInput(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    target.closest('input, textarea, select, [contenteditable="true"]') !== null
-  );
-}
-
-/** キー入力に割り当てた操作（メニューの操作の一部） */
-type ShortcutAction = Extract<
-  MenuAction,
-  'save' | 'saveAs' | 'undo' | 'redo' | 'copyNodes' | 'pasteNodes' | 'duplicate' | 'remove' | 'search'
->;
-
-/**
- * キー入力に割り当てた操作（割り当てが無ければ null）。
- * テキスト入力欄の中の取り消し・コピー・貼り付け・削除と、画面の文字を選んでいるときのコピーは
- * ブラウザ標準に任せる
- */
-function shortcutAction(event: KeyboardEvent): ShortcutAction | null {
-  const inText = isTextInput(event.target);
-  if (!(event.metaKey || event.ctrlKey)) {
-    return !inText && (event.key === 'Delete' || event.key === 'Backspace') ? 'remove' : null;
-  }
-  const key = event.key.toLowerCase();
-  if (key === 's') {
-    return event.shiftKey ? 'saveAs' : 'save';
-  }
-  if (key === 'f') {
-    return 'search';
-  }
-  if (inText) {
-    return null;
-  }
-  switch (key) {
-    case 'z':
-      return event.shiftKey ? 'redo' : 'undo';
-    case 'c':
-      return window.getSelection()?.isCollapsed === false ? null : 'copyNodes';
-    case 'v':
-      return 'pasteNodes';
-    case 'd':
-      return 'duplicate';
-    default:
-      return null;
-  }
 }
 
 export function App() {
@@ -367,6 +289,14 @@ export function App() {
   const mayDiscard = async () =>
     !(fileLabel && view?.dirty) || (await confirm(t.discardDialog(fileLabel)));
 
+  /** 開いた・作ったドキュメントを表示し、選択と比較の結果を消す */
+  const showDocument = (path: string | null, fileName: string | null, next: EditorView) => {
+    setFile((previous) => ({ path, fileName, revision: (previous?.revision ?? 0) + 1 }));
+    showView(next);
+    setSelectedNodeId(null);
+    setComparison(null);
+  };
+
   /** `path` の NodeSet を開く。`choosePath` なら、開く前に未保存の確認とファイルの選択をする */
   const openPath = async (choosePath: () => Promise<string | null>) => {
     let fileName: string | null = null;
@@ -382,14 +312,7 @@ export function App() {
       fileName = name;
       setStatus((m) => m.loading(name));
       const next = await openNodeSet(path);
-      setFile((previous) => ({
-        path,
-        fileName: name,
-        revision: (previous?.revision ?? 0) + 1,
-      }));
-      showView(next);
-      setSelectedNodeId(null);
-      setComparison(null);
+      showDocument(path, name, next);
       const count = next.overview.nodes.length;
       setStatus((m) => m.loaded(count, name));
       void refreshRecentFiles();
@@ -422,6 +345,7 @@ export function App() {
 
   const handleNew = async () => {
     try {
+      // 未保存の変更が無ければ待たずに、クリックしたその場でダイアログを開く
       if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
         return;
       }
@@ -434,19 +358,12 @@ export function App() {
   /** 同梱のサンプル NodeSet を、保存先の無い新しいドキュメントとして開く */
   const handleOpenSample = async () => {
     try {
-      if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
+      if (!(await mayDiscard())) {
         return;
       }
       const { name, view: next } = await openSampleNodeSet();
       setHelpOpen(false);
-      setFile((previous) => ({
-        path: null,
-        fileName: name,
-        revision: (previous?.revision ?? 0) + 1,
-      }));
-      showView(next);
-      setSelectedNodeId(null);
-      setComparison(null);
+      showDocument(null, name, next);
       setStatus((m) => m.sampleOpened(name));
     } catch (err) {
       showError(err);
@@ -456,7 +373,7 @@ export function App() {
   /** UA-ModelCompiler の ModelDesign XML から NodeSet を作り、保存先の無い新しいドキュメントとして開く */
   const handleOpenModelDesign = async () => {
     try {
-      if (fileLabel && view?.dirty && !(await confirm(t.discardDialog(fileLabel)))) {
+      if (!(await mayDiscard())) {
         return;
       }
       const path = await pickModelDesignFile();
@@ -464,14 +381,7 @@ export function App() {
         return;
       }
       const { name, view: next, unresolved } = await openModelDesign(path);
-      setFile((previous) => ({
-        path: null,
-        fileName: name,
-        revision: (previous?.revision ?? 0) + 1,
-      }));
-      showView(next);
-      setSelectedNodeId(null);
-      setComparison(null);
+      showDocument(null, name, next);
       setStatus((m) => m.modelDesignOpened(name, baseName(path), unresolved));
     } catch (err) {
       showError(err);
@@ -483,14 +393,7 @@ export function App() {
     try {
       const next = await createNodeSet(namespaceUri);
       setNewDialog(null);
-      setFile((previous) => ({
-        path: null,
-        fileName: null,
-        revision: (previous?.revision ?? 0) + 1,
-      }));
-      showView(next);
-      setSelectedNodeId(null);
-      setComparison(null);
+      showDocument(null, null, next);
       setStatus((m) => m.created);
     } catch (err) {
       setNewDialog({ error: describeError(err) });
