@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+use super::property::is_reference_type;
+use super::standard_ids::HAS_SUBTYPE_ID;
 use super::{Identifier, NodeId, NodeSet};
 
 /// 標準の階層参照型（名前, ns=0 の数値 NodeId）
@@ -25,6 +27,12 @@ pub(super) const HIERARCHICAL_REFERENCE_TYPES: [(&str, u32); 11] = [
 pub struct TreeItem {
     pub index: usize,
     pub children: Vec<TreeItem>,
+}
+
+/// 親から子への参照（HasSubtype を除く階層参照）か
+pub(super) fn is_child_reference(set: &NodeSet, reference_type: &str) -> bool {
+    is_hierarchical_reference_type(set, reference_type)
+        && !is_reference_type(set, reference_type, HAS_SUBTYPE_ID)
 }
 
 /// 参照型（Alias 名・NodeId 文字列・標準参照型名）が階層参照か判定する
@@ -148,6 +156,17 @@ mod tests {
         NodeSet {
             nodes,
             ..NodeSet::default()
+        }
+    }
+
+    #[test]
+    fn child_references_are_hierarchical_but_not_subtypes() {
+        let set = NodeSet::default();
+        for child in ["HasComponent", "HasProperty", "Organizes", "i=47"] {
+            assert!(is_child_reference(&set, child), "{child}");
+        }
+        for other in ["HasSubtype", "i=45", "HasTypeDefinition", "i=40"] {
+            assert!(!is_child_reference(&set, other), "{other}");
         }
     }
 

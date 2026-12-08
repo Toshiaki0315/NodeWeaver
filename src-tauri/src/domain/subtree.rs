@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::editor::{parent_node_id_mut, same_reference_type, EditError, ParentLink};
-use super::hierarchy::is_hierarchical_reference_type;
+use super::hierarchy::{is_child_reference, is_hierarchical_reference_type};
 use super::lookup::{existing_node, node_position};
 use super::standard_ids::ns0;
 use super::{Identifier, NodeId, NodeSet, QualifiedName, Reference, UANode};
@@ -278,11 +278,6 @@ pub(super) fn child_reference_type(set: &NodeSet, parent: &NodeId, node: &UANode
     } else {
         "HasComponent".into()
     }
-}
-
-pub(super) fn is_child_reference(set: &NodeSet, reference_type: &str) -> bool {
-    is_hierarchical_reference_type(set, reference_type)
-        && !same_reference_type(set, reference_type, HAS_SUBTYPE)
 }
 
 /// NodeSet の親子関係（どちらのノードに記録された階層参照も数える）

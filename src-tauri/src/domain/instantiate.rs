@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use super::editor::{next_numeric_node_id, parent_node_id_mut, EditError, ParentLink};
-use super::hierarchy::is_hierarchical_reference_type;
+use super::hierarchy::is_child_reference;
 use super::property::is_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
 use super::standard_ids::{
@@ -283,11 +283,6 @@ fn type_definition_reference(target: NodeId) -> Reference {
 }
 
 /// 親から子への参照（HasSubtype 以外の階層参照）か
-pub(super) fn is_child_reference(set: &NodeSet, reference_type: &str) -> bool {
-    is_hierarchical_reference_type(set, reference_type)
-        && !is_reference_type(set, reference_type, HAS_SUBTYPE_ID)
-}
-
 fn is_mandatory(set: &NodeSet, node: &UANode) -> bool {
     node.base().references.iter().any(|r| {
         r.is_forward

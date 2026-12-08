@@ -3,9 +3,10 @@
 use std::collections::{HashMap, HashSet};
 
 use super::editor::{parent_node_id_mut, EditError, ParentLink};
+use super::hierarchy::is_child_reference;
 use super::references::defining_namespace;
 use super::standard_ids::ns0;
-use super::subtree::{is_child_reference, topmost, Hierarchy, NodeIdAllocator};
+use super::subtree::{topmost, Hierarchy, NodeIdAllocator};
 use super::{Alias, NodeId, NodeSet, QualifiedName, Reference, UANode};
 use crate::xml::value_ids::{map_value_ids, IdMapper};
 

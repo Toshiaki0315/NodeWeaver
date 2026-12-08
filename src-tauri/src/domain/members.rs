@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 
 use super::editor::EditError;
 use super::graph::node_label;
+use super::hierarchy::is_child_reference;
 use super::instantiate::{
-    children, insert, interfaces, is_child_reference, mark_mandatory, plan, supertype,
-    type_definition, Declaration, Source, Types,
+    children, insert, interfaces, mark_mandatory, plan, supertype, type_definition, Declaration,
+    Source, Types,
 };
 use super::lookup::existing_node;
 use super::references::ReferenceLibrary;
