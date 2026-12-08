@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 use super::editor::EditError;
+use super::lookup::existing_node_mut;
 use super::{LocalizedText, NodeId, NodeSet, ReleaseStatus};
 
 /// ノードの補助的な属性と翻訳
@@ -62,11 +63,7 @@ pub(super) fn update_metadata(
     node_id: &NodeId,
     metadata: NodeMetadata,
 ) -> Result<(), EditError> {
-    let node = set
-        .nodes
-        .iter_mut()
-        .find(|n| n.node_id() == node_id)
-        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+    let node = existing_node_mut(set, node_id)?;
     let base = node.base_mut();
     let display_names = translations(Some(&base.display_name), metadata.display_names)?;
     let mut descriptions = translations(base.description.as_ref(), metadata.descriptions)?;

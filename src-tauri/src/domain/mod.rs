@@ -19,6 +19,7 @@ pub mod graph;
 pub mod hierarchy;
 pub mod import;
 pub mod instantiate;
+mod lookup;
 pub mod members;
 pub mod metadata;
 pub mod method_arguments;

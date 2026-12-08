@@ -12,6 +12,7 @@ use super::instantiate::{
     children, insert, interfaces, is_child_reference, mark_mandatory, plan, supertype,
     type_definition, Declaration, Source, Types,
 };
+use super::lookup::existing_node;
 use super::references::ReferenceLibrary;
 use super::standard_ids::OPTIONAL_ID;
 use super::type_attributes::{modelling_rule, ModellingRule};
@@ -228,9 +229,7 @@ pub(super) fn add_members(
         return Err(EditError::EmptySelection);
     }
     let declarations = {
-        let node = set
-            .find_node(node_id)
-            .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+        let node = existing_node(set, node_id)?;
         if instance(set, node_id).is_none() {
             return Err(EditError::NotAnInstance(node_id.clone()));
         }

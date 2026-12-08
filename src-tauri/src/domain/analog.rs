@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use super::editor::{delete_node, next_numeric_node_id, ns0, EditError};
 use super::instantiate::supertype;
+use super::lookup::existing_node;
 use super::property::{find_property, is_reference_type};
 use super::standard_ids::{
     HAS_MODELLING_RULE_ID, HAS_PROPERTY_ID, HAS_TYPE_DEFINITION_ID, MANDATORY_ID, OPTIONAL_ID,
@@ -116,9 +117,7 @@ pub(super) fn update_analog(
     owner: &NodeId,
     update: AnalogUpdate,
 ) -> Result<(), EditError> {
-    let node = set
-        .find_node(owner)
-        .ok_or_else(|| EditError::NodeNotFound(owner.clone()))?;
+    let node = existing_node(set, owner)?;
     let is_declaration = match node {
         UANode::VariableType(_) => true,
         UANode::Variable(_) => modelling_rule(set, node).is_some(),

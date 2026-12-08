@@ -15,6 +15,7 @@ use super::events::{check_event_reference, subscribe_to_events};
 use super::graph::OTHER_REFERENCE_TYPES;
 use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
 use super::instantiate::instantiate;
+use super::lookup::{existing_node_mut, node_position};
 use super::members::{add_members, MemberChoice};
 use super::metadata::{update_metadata, NodeMetadata};
 use super::method_arguments::{update_method_arguments, ArgumentDirection};
@@ -591,13 +592,6 @@ pub(super) fn ns0(id: u32) -> NodeId {
     NodeId::numeric(0, id)
 }
 
-fn find_node_mut<'a>(set: &'a mut NodeSet, node_id: &NodeId) -> Result<&'a mut UANode, EditError> {
-    set.nodes
-        .iter_mut()
-        .find(|n| n.node_id() == node_id)
-        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))
-}
-
 fn apply_edit(
     set: &mut NodeSet,
     edit: Edit,
@@ -629,7 +623,7 @@ fn apply_edit(
             node_id,
             event_notifier,
         } => {
-            match find_node_mut(set, &node_id)? {
+            match existing_node_mut(set, &node_id)? {
                 UANode::Object(object) => object.event_notifier = event_notifier,
                 _ => return Err(EditError::NotAnObject(node_id)),
             }
@@ -639,7 +633,7 @@ fn apply_edit(
             node_id,
             executable,
         } => {
-            match find_node_mut(set, &node_id)? {
+            match existing_node_mut(set, &node_id)? {
                 UANode::Method(method) => method.executable = executable,
                 _ => return Err(EditError::NotAMethod(node_id)),
             }
@@ -681,11 +675,7 @@ fn apply_edit(
             display_name,
             description,
         } => {
-            let node = set
-                .nodes
-                .iter_mut()
-                .find(|n| n.node_id() == &node_id)
-                .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+            let node = existing_node_mut(set, &node_id)?;
             let base = node.base_mut();
             base.browse_name = browse_name;
             base.display_name = display_name;
@@ -867,11 +857,7 @@ fn update_variable(
     node_id: &NodeId,
     update: VariableUpdate,
 ) -> Result<(), EditError> {
-    let index = set
-        .nodes
-        .iter()
-        .position(|n| n.node_id() == node_id)
-        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+    let index = node_position(set, node_id)?;
     if !matches!(
         set.nodes[index],
         UANode::Variable(_) | UANode::VariableType(_)
@@ -1053,11 +1039,7 @@ pub(super) fn same_reference_type(set: &NodeSet, a: &str, b: &str) -> bool {
 }
 
 fn add_reference(set: &mut NodeSet, relation: Relation) -> Result<NodeId, EditError> {
-    let source_index = set
-        .nodes
-        .iter()
-        .position(|n| n.node_id() == &relation.source)
-        .ok_or_else(|| EditError::NodeNotFound(relation.source.clone()))?;
+    let source_index = node_position(set, &relation.source)?;
     if relation.reference_type.is_empty() {
         return Err(EditError::EmptyReferenceType);
     }
@@ -1324,11 +1306,7 @@ pub(super) fn parent_node_id_mut(node: &mut UANode) -> Option<&mut Option<NodeId
 
 /// 最初に見つかったノードを削除する。同じ NodeId のノードが残らない場合のみ、それを指す参照も取り除く
 pub(super) fn delete_node(set: &mut NodeSet, node_id: &NodeId) -> Result<(), EditError> {
-    let index = set
-        .nodes
-        .iter()
-        .position(|n| n.node_id() == node_id)
-        .ok_or_else(|| EditError::NodeNotFound(node_id.clone()))?;
+    let index = node_position(set, node_id)?;
     set.nodes.remove(index);
     if set.find_node(node_id).is_some() {
         return Ok(());

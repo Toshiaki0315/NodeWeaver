@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use super::editor::{normalize_array_dimensions, EditError, MIN_VALUE_RANK};
 use super::instantiate::supertype;
+use super::lookup::node_position;
 use super::method_arguments::data_type_id;
 use super::property::{find_property, is_reference_type};
 use super::standard_ids::{ENUMERATION_ID, HAS_SUBTYPE_ID, STRUCTURE_ID, UNION_ID};
@@ -137,11 +138,7 @@ pub(super) fn update_definition(
     data_type: &NodeId,
     fields: Vec<DataTypeField>,
 ) -> Result<(), EditError> {
-    let index = set
-        .nodes
-        .iter()
-        .position(|n| n.node_id() == data_type)
-        .ok_or_else(|| EditError::NodeNotFound(data_type.clone()))?;
+    let index = node_position(set, data_type)?;
     if !matches!(set.nodes[index], UANode::DataType(_)) {
         return Err(EditError::NotADataType(data_type.clone()));
     }
