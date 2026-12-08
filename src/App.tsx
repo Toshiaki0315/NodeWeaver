@@ -190,6 +190,7 @@ function exportPathFor(path: string | null, format: ExportFormat): string {
     xmlSchema: 'xsd',
     jsonSchema: 'schema.json',
     modelDesign: 'ModelDesign.xml',
+    binarySchema: 'Types.bsd',
   }[format];
   return path === null ? `nodes.${extension}` : withExtension(path, extension);
 }

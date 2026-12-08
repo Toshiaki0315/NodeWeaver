@@ -1,5 +1,5 @@
 //! ノードの一覧を CSV・Markdown の表に、選んだノードを部分的な NodeSet2.xml に、
-//! DataType の定義を XML Schema・JSON Schema に、または ModelDesign XML に書き出す
+//! DataType の定義を XML Schema・JSON Schema・OPC Binary の型辞書に、または ModelDesign XML に書き出す
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -7,10 +7,12 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 use super::analog::analog_view;
+use super::binary_schema::export_binary_schema;
 use super::design_notes::{design_notes, DesignNotes};
 use super::editor::same_reference_type;
 use super::hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
 use super::model_design::to_model_design;
+use super::references::ReferenceLibrary;
 use super::release_filter::without_release_status;
 use super::schema::{json_schema, xml_schema};
 use super::subset::subset_nodeset;
@@ -32,6 +34,8 @@ pub enum ExportFormat {
     JsonSchema,
     /// 選んだノードとその依存先の、UA-ModelCompiler の入力形式（ModelDesign XML）
     ModelDesign,
+    /// 選んだノードが使う DataType の OPC Binary の型辞書（`.bsd`）
+    BinarySchema,
 }
 
 const COLUMNS: [&str; 14] = [
@@ -57,6 +61,23 @@ const COLUMNS: [&str; 14] = [
 /// NodeSet に無いノードを選んでいれば、その NodeId を返す
 pub fn export_nodes(
     set: &NodeSet,
+    node_ids: &[NodeId],
+    format: ExportFormat,
+    excluded: &[ReleaseStatus],
+) -> Result<String, NodeId> {
+    export_nodes_with_references(
+        set,
+        &ReferenceLibrary::default(),
+        node_ids,
+        format,
+        excluded,
+    )
+}
+
+/// [`export_nodes`] と同じ。型辞書（`.bsd`）では、参照用 NodeSet `library` の型も名前で書く
+pub fn export_nodes_with_references(
+    set: &NodeSet,
+    library: &ReferenceLibrary,
     node_ids: &[NodeId],
     format: ExportFormat,
     excluded: &[ReleaseStatus],
@@ -89,6 +110,7 @@ pub fn export_nodes(
         ExportFormat::ModelDesign => {
             crate::xml::model_design::write_model_design(&to_model_design(&chosen()))
         }
+        ExportFormat::BinarySchema => export_binary_schema(&chosen(), library),
     })
 }
 
@@ -431,7 +453,8 @@ in degrees</Description>
             "nodeSet",
             "xmlSchema",
             "jsonSchema",
-            "modelDesign"
+            "modelDesign",
+            "binarySchema"
         ]))
         .unwrap();
         assert_eq!(
@@ -442,7 +465,8 @@ in degrees</Description>
                 ExportFormat::NodeSet,
                 ExportFormat::XmlSchema,
                 ExportFormat::JsonSchema,
-                ExportFormat::ModelDesign
+                ExportFormat::ModelDesign,
+                ExportFormat::BinarySchema
             ]
         );
     }
@@ -530,6 +554,11 @@ in degrees</Description>
                 .collect::<Vec<_>>(),
             ["Mode", "Settings"]
         );
+        // OPC Binary の型辞書（.bsd）も同じ範囲の DataType を書く
+        let bsd = export_nodes(&set, &ids(&["ns=1;i=2"]), ExportFormat::BinarySchema, &[]).unwrap();
+        assert!(bsd.contains(r#"<opc:EnumeratedType Name="Mode" LengthInBits="32">"#));
+        assert!(bsd.contains(r#"<opc:Field Name="Mode" TypeName="tns:Mode"/>"#));
+        assert!(!bsd.contains("Other"), "{bsd}");
     }
 
     #[test]

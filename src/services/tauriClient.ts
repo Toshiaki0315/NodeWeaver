@@ -264,6 +264,7 @@ const EXPORT_FILTERS: Record<ExportFormat, { name: string; extensions: string[] 
   xmlSchema: { name: 'XML Schema', extensions: ['xsd'] },
   jsonSchema: { name: 'JSON Schema', extensions: ['json'] },
   modelDesign: { name: 'ModelDesign XML', extensions: ['xml'] },
+  binarySchema: { name: 'OPC Binary Schema', extensions: ['bsd'] },
 };
 
 /** 書き出し先選択ダイアログを開き、選ばれたパスを返す（キャンセル時は null） */

@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::domain::model_design::{from_model_design, nodeset_file_name};
 use crate::domain::{
-    available_members, build_tree, diff_nodesets, export_node_id_csv, export_nodes,
+    available_members, build_tree, diff_nodesets, export_node_id_csv, export_nodes_with_references,
     inherited_members, new_nodeset, plan_csv_nodes, plan_node_id_assignment, reference_graph,
     type_details, type_hierarchy, unece_units, with_standard_aliases, AvailableMember, CopiedNodes,
     CsvRow, Edit, EditError, EditorView, EuInformation, ExportFormat, InheritedMember, NodeDiff,
@@ -403,8 +403,14 @@ impl AppState {
         path: String,
     ) -> Result<(), CommandError> {
         self.with_editor(|editor| {
-            let table = export_nodes(editor.set(), &node_ids, format, &excluded)
-                .map_err(CommandError::NodeNotFound)?;
+            let table = export_nodes_with_references(
+                editor.set(),
+                &self.lock_references(),
+                &node_ids,
+                format,
+                &excluded,
+            )
+            .map_err(CommandError::NodeNotFound)?;
             write_atomically(Path::new(&path), &table)
                 .map_err(|source| CommandError::Write { path, source })
         })
@@ -1798,6 +1804,50 @@ mod tests {
             ),
             Err(CommandError::Write { .. })
         ));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn exports_a_type_dictionary_that_names_the_types_of_the_reference_nodesets() {
+        let dir = scratch_dir("binary-schema");
+        let model = dir.join("model.xml");
+        std::fs::write(
+            &model,
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:vendor:pump</Uri></NamespaceUris>
+  <UADataType NodeId="ns=1;i=1" BrowseName="1:Limits">
+    <DisplayName>Limits</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Limits">
+      <Field Name="Range" DataType="i=884"/>
+      <Field Name="Since" DataType="i=294"/>
+    </Definition>
+  </UADataType>
+</UANodeSet>"#,
+        )
+        .unwrap();
+        let state = AppState::with_reference_store(dir.join("r.json"));
+        state.load_bundled_references();
+        state.open(model.to_string_lossy().into_owned()).unwrap();
+        let path = dir.join("model.Types.bsd");
+        state
+            .export_nodes(
+                vec![],
+                ExportFormat::BinarySchema,
+                vec![],
+                path.to_string_lossy().into_owned(),
+            )
+            .unwrap();
+        let bsd = std::fs::read_to_string(&path).unwrap();
+        // 基本 NodeSet の構造体は名前で、UtcTime は上位の組み込み型で書く
+        assert!(
+            bsd.contains(r#"<opc:Field Name="Range" TypeName="ua:Range"/>"#),
+            "{bsd}"
+        );
+        assert!(
+            bsd.contains(r#"<opc:Field Name="Since" TypeName="opc:DateTime"/>"#),
+            "{bsd}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

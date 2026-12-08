@@ -62,6 +62,7 @@ export function ExportDialog({
     { value: 'xmlSchema', label: 'XML Schema (XSD)' },
     { value: 'jsonSchema', label: 'JSON Schema' },
     { value: 'modelDesign', label: 'ModelDesign XML' },
+    { value: 'binarySchema', label: 'Binary Schema (BSD)' },
   ];
 
   return (
