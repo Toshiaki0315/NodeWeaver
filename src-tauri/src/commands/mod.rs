@@ -1019,7 +1019,7 @@ mod tests {
     #[test]
     fn test_get_app_version() {
         let version = get_app_version();
-        assert_eq!(version, "0.4.1");
+        assert_eq!(version, "0.5.0");
     }
 
     fn opened() -> AppState {
