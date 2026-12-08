@@ -15,6 +15,7 @@ const HAS_COMPONENT_ID: u32 = 47;
 const NAMESPACES_ID: u32 = 11715;
 const NAMESPACE_METADATA_TYPE_ID: u32 = 11616;
 const NAMESPACE_URI: &str = "NamespaceUri";
+const SYMBOLIC_NAME: &str = "NamespaceMetadata";
 
 /// NamespaceMetadataType の Mandatory なプロパティ（BrowseName, DataType, ValueRank）
 const PROPERTIES: [(&str, u32, i32); 7] = [
@@ -97,6 +98,13 @@ pub(super) fn add_namespace_metadata(set: &mut NodeSet) -> Result<NodeId, EditEr
         }
     };
 
+    // BrowseName は URI で識別子にならないので、NodeId 一覧 CSV のための名前を付ける
+    if let Some(node) = set.nodes.iter_mut().find(|n| n.node_id() == &metadata) {
+        node.base_mut()
+            .symbolic_name
+            .get_or_insert_with(|| SYMBOLIC_NAME.into());
+    }
+
     let present: Vec<QualifiedName> = children(set, &metadata)
         .iter()
         .map(|(_, child)| child.base().browse_name.clone())
@@ -173,7 +181,7 @@ mod tests {
         assert_eq!(metadata, NodeId::numeric(1, 2));
         let xml = write_nodeset(&set);
         assert!(
-            xml.contains(r#"<UAObject NodeId="ns=1;i=2" BrowseName="1:urn:vendor:pump">"#),
+            xml.contains(r#"<UAObject NodeId="ns=1;i=2" BrowseName="1:urn:vendor:pump" SymbolicName="NamespaceMetadata">"#),
             "{xml}"
         );
         assert!(xml.contains(
@@ -248,6 +256,30 @@ mod tests {
             &QualifiedName::new(0, "StaticNumericNodeIdRange")
         )
         .is_some());
+    }
+
+    #[test]
+    fn names_an_existing_metadata_that_has_no_symbolic_name() {
+        let mut set = read_nodeset(MODEL).unwrap();
+        let metadata = add_namespace_metadata(&mut set).unwrap();
+        let index = set
+            .nodes
+            .iter()
+            .position(|n| n.node_id() == &metadata)
+            .unwrap();
+        set.nodes[index].base_mut().symbolic_name = None;
+        add_namespace_metadata(&mut set).unwrap();
+        assert_eq!(
+            set.nodes[index].base().symbolic_name.as_deref(),
+            Some("NamespaceMetadata")
+        );
+        // 付いている名前は変えない
+        set.nodes[index].base_mut().symbolic_name = Some("PumpMetadata".into());
+        add_namespace_metadata(&mut set).unwrap();
+        assert_eq!(
+            set.nodes[index].base().symbolic_name.as_deref(),
+            Some("PumpMetadata")
+        );
     }
 
     #[test]

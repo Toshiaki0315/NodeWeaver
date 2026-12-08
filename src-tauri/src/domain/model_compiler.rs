@@ -46,7 +46,8 @@ pub struct NodeIdAssignment {
 }
 
 /// NodeSet 自身の名前空間のノードの SymbolicName（ノードの番号 → 名前）。
-/// 子は、型の継承（HasSubtype）以外の階層参照の親の名前と `_` でつなぐ（例: `BoilerType_Drum_Level`）
+/// 子は、型の継承（HasSubtype）以外の階層参照の親の名前と `_` でつなぐ（例: `BoilerType_Drum_Level`）。
+/// 名前は SymbolicName 属性、無ければ BrowseName で、C の識別子に使える文字だけにする
 pub fn symbolic_names(set: &NodeSet) -> HashMap<usize, String> {
     let namespace = own_namespace(set);
     let parents = parents(set);
@@ -222,18 +223,30 @@ fn symbolic_name(set: &NodeSet, parents: &HashMap<usize, usize>, index: usize) -
             break;
         }
         seen.push(i);
-        let name: String = set.nodes[i]
-            .base()
-            .browse_name
-            .name
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
+        let base = set.nodes[i].base();
+        let name = base
+            .symbolic_name
+            .as_deref()
+            .unwrap_or(&base.browse_name.name);
+        let name = identifier(name);
         parts.push(name);
         current = parents.get(&i).copied();
     }
     parts.reverse();
     parts.join("_")
+}
+
+/// C の識別子に使える文字（英数字と `_`）だけにした名前。残らなければ `Node`
+fn identifier(name: &str) -> String {
+    let kept: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    if kept.is_empty() {
+        "Node".into()
+    } else {
+        kept
+    }
 }
 
 #[cfg(test)]
@@ -310,6 +323,43 @@ mod tests {
              BoilerType_Drum_Level,3,Variable\r\n\
              SuperBoilerType,4,ObjectType\r\n\
              Plant1_Drum,6,Object\r\n"
+        );
+    }
+
+    /// SymbolicName を持つノードと、C の識別子に使えない文字を含む BrowseName のノード
+    const NAMES: &str = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:names</Uri></NamespaceUris>
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:urn:vendor:pump/" SymbolicName="NamespaceMetadata">
+    <DisplayName>urn:vendor:pump/</DisplayName>
+  </UAObject>
+  <UAVariable NodeId="ns=1;i=2" BrowseName="NamespaceUri" DataType="String">
+    <DisplayName>NamespaceUri</DisplayName>
+    <References><Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1</Reference></References>
+  </UAVariable>
+  <UAObject NodeId="ns=1;i=3" BrowseName="1:http://example.com/UA/Pump-2/">
+    <DisplayName>x</DisplayName>
+  </UAObject>
+  <UAObject NodeId="ns=1;i=4" BrowseName="1:&lt;Motor #1&gt;">
+    <DisplayName>x</DisplayName>
+    <References><Reference ReferenceType="HasComponent" IsForward="false">ns=1;i=3</Reference></References>
+  </UAObject>
+  <UAObject NodeId="ns=1;i=5" BrowseName="1:温度">
+    <DisplayName>x</DisplayName>
+  </UAObject>
+</UANodeSet>"#;
+
+    #[test]
+    fn uses_the_symbolic_name_attribute_and_only_identifier_characters() {
+        // SymbolicName 属性があれば BrowseName より優先する。英数字と _ 以外は除き、
+        // 使える文字が残らない名前は Node にする
+        let set = crate::xml::read_nodeset(NAMES).unwrap();
+        assert_eq!(
+            export_node_id_csv(&set),
+            "NamespaceMetadata,1,Object\r\n\
+             NamespaceMetadata_NamespaceUri,2,Variable\r\n\
+             httpexamplecomUAPump2,3,Object\r\n\
+             httpexamplecomUAPump2_Motor1,4,Object\r\n\
+             Node,5,Object\r\n"
         );
     }
 

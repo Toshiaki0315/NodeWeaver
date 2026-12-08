@@ -720,7 +720,8 @@ export type ExportFormat =
   | 'nodeSet'
   | 'xmlSchema'
   | 'jsonSchema'
-  | 'modelDesign';
+  | 'modelDesign'
+  | 'binarySchema';
 
 export interface RestoreReport {
   /** 読み込み直した NodeSet のファイル名 */

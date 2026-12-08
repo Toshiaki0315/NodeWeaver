@@ -195,7 +195,7 @@ pub(super) fn mark_mandatory(declaration: &mut Declaration) {
 pub(super) struct Source<'a> {
     pub(super) set: &'a NodeSet,
     /// 参照用 NodeSet の番号と名前空間の対応（編集中の NodeSet なら None）
-    reference: Option<(usize, NamespaceMapping<'a>)>,
+    pub(super) reference: Option<(usize, NamespaceMapping<'a>)>,
 }
 
 impl Source<'_> {

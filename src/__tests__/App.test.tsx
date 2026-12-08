@@ -1959,6 +1959,19 @@ describe('App', () => {
       );
     });
 
+    it('exports a type dictionary next to the opened file', async () => {
+      renderInEnglish(<App />);
+      await openFile();
+      fireEvent.click(menuItem('Export…'));
+      const dialog = screen.getByRole('dialog', { name: 'Export nodes' });
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'Binary Schema (BSD)' }));
+      pickExportMock.mockResolvedValueOnce(null);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+      await waitFor(() =>
+        expect(pickExportMock).toHaveBeenCalledWith('binarySchema', '/models/model.Types.bsd'),
+      );
+    });
+
     it('exports a JSON Schema next to the opened file', async () => {
       renderInEnglish(<App />);
       await openFile();

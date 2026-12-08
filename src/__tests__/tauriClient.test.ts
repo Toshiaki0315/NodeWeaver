@@ -147,6 +147,12 @@ describe('tauriClient', () => {
       defaultPath: '/out/model.ModelDesign.xml',
       filters: [{ name: 'ModelDesign XML', extensions: ['xml'] }],
     });
+    saveDialogMock.mockResolvedValueOnce(null);
+    await pickExportPath('binarySchema', '/out/model.Types.bsd');
+    expect(saveDialogMock).toHaveBeenLastCalledWith({
+      defaultPath: '/out/model.Types.bsd',
+      filters: [{ name: 'OPC Binary Schema', extensions: ['bsd'] }],
+    });
   });
 
   it('confirm shows a warning dialog with the given text', async () => {

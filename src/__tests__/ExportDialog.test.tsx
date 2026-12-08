@@ -60,6 +60,16 @@ describe('ExportDialog', () => {
     ]);
   });
 
+  it('exports the DataTypes as an OPC Binary type dictionary', () => {
+    const { dialog, onExport } = renderDialog(1);
+    expect(
+      within(dialog).getByText(/Binary Schema is the type dictionary \(\.bsd\)/),
+    ).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Binary Schema (BSD)' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export…' }));
+    expect(onExport).toHaveBeenCalledWith('selected', 'binarySchema', []);
+  });
+
   it('exports the nodes as a UA-ModelCompiler ModelDesign', () => {
     const { dialog, onExport } = renderDialog(1);
     expect(within(dialog).getByText(/ModelDesign XML is the input of UA-ModelCompiler/)).toBeVisible();

@@ -105,3 +105,8 @@ OPC UA 情報モデルの作成手順（利用目的の整理 → 標準モデ�
 - [x] 設計書だけに書く項目（担当・更新周期・保持性・エラー条件・検証方法など）をノードごとに記録し、表に書き出せるようにする
 - [x] ステートマシン（FiniteStateMachineType の State・Transition）の作成を支援する
 - [x] 名前空間メタデータ（NamespaceMetadataType のインスタンス）をモデル情報から作れるようにする
+
+## Phase 16: open62541 などのツールにそのまま渡せる書き出し
+open62541 v1.4.14 の Nodeset Compiler・NodeId ヘッダー生成・データ型生成に実際に通して見つかった箇所
+- [x] NodeId 一覧 CSV の SymbolicName を、SymbolicName 属性を優先し、C の識別子に使える文字（英数字と `_`）だけにする。名前空間メタデータには SymbolicName（NamespaceMetadata）を付ける
+- [x] DataType の定義から、OPC Binary の型辞書（`.bsd`）を書き出す（構造体・省略できるフィールド・配列・Union・列挙型・OptionSet。「書き出し…」の形式に追加）
