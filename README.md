@@ -79,8 +79,8 @@ PR と main への push では、GitHub Actions（`.github/workflows/ci.yml`）�
 3. main の最新のコミットにタグを付けて push する。
    ```bash
    git switch main && git pull --ff-only
-   git tag v0.4.0
-   git push origin v0.4.0
+   git tag v0.4.1
+   git push origin v0.4.1
    ```
 4. Release ワークフローは次のように進む。
    - タグとアプリのバージョンが一致することを確かめる。
