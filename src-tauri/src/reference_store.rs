@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use crate::atomic_file::write_atomically;
+
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -37,7 +39,7 @@ pub fn write_json<T: Serialize>(file: &Path, value: &T) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let json = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
-    std::fs::write(file, json)
+    write_atomically(file, json)
 }
 
 #[cfg(test)]
@@ -65,6 +67,28 @@ mod tests {
         assert_eq!(read(&file), paths);
         write(&file, &[]).unwrap();
         assert!(read(&file).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn replaces_the_file_instead_of_writing_over_it() {
+        use std::io::Read as _;
+        let dir = scratch_dir("replace");
+        let file = dir.join("recent-files.json");
+        write(&file, &["/models/a.xml".to_string()]).unwrap();
+        let before = std::fs::read_to_string(&file).unwrap();
+        // 保存の前に開いていた読み手は、途中まで書き換わったファイルではなく元の内容を最後まで読める
+        let mut reader = std::fs::File::open(&file).unwrap();
+        write(&file, &["/models/b.xml".to_string()]).unwrap();
+        let mut seen = String::new();
+        reader.read_to_string(&mut seen).unwrap();
+        assert_eq!(seen, before);
+        assert_eq!(read(&file), ["/models/b.xml"]);
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["recent-files.json"], "no temp files are left");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

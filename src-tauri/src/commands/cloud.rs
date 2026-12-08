@@ -13,6 +13,7 @@ use crate::domain::cloud_library::{
 };
 
 use super::CommandError;
+use crate::atomic_file::write_atomically;
 
 /// HTTP の GET（状態コードと本文を返す）
 pub trait Transport: Send + Sync {
@@ -95,7 +96,7 @@ impl CloudState {
         let path = dir.join(file_name(&downloaded));
         let path_text = path.to_string_lossy().into_owned();
         std::fs::create_dir_all(&dir)
-            .and_then(|()| std::fs::write(&path, downloaded.xml))
+            .and_then(|()| write_atomically(&path, downloaded.xml))
             .map_err(|source| CommandError::Write {
                 path: path_text.clone(),
                 source,
@@ -370,6 +371,35 @@ mod tests {
         let (state, _) = cloud(Ok((200, body.into())), with_key());
         state.set_download_dir(dir.join("file"));
         assert!(matches!(state.download(7), Err(CommandError::Write { .. })));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn replaces_a_nodeset_downloaded_before() {
+        use std::io::Read as _;
+        let dir = scratch_dir("download-again");
+        let first = r#"{"title":"DI","nodeset":{"identifier":7,"nodesetXml":"<UANodeSet/>"}}"#;
+        let (state, _) = cloud(Ok((200, first.into())), with_key());
+        state.set_download_dir(dir.clone());
+        let path = state.download(7).unwrap();
+        // ダウンロードし直す前に開いていた読み手は、元の内容を最後まで読める
+        let mut reader = std::fs::File::open(&path).unwrap();
+        let second = r#"{"title":"DI","nodeset":{"identifier":7,"nodesetXml":"<UANodeSet LastModified=\"2026-01-01\"/>"}}"#;
+        let (state, _) = cloud(Ok((200, second.into())), with_key());
+        state.set_download_dir(dir.clone());
+        assert_eq!(state.download(7).unwrap(), path);
+        let mut seen = String::new();
+        reader.read_to_string(&mut seen).unwrap();
+        assert_eq!(seen, "<UANodeSet/>");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            r#"<UANodeSet LastModified="2026-01-01"/>"#
+        );
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["DI.7.NodeSet2.xml"], "no temp files are left");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
