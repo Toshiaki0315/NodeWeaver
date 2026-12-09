@@ -115,7 +115,7 @@ pub(super) fn add_csv_nodes(set: &mut NodeSet, csv: &str) -> Result<Vec<NodeId>,
         let (Some(node_id), Some(mut node)) = (row.row.node_id, row.node) else {
             continue;
         };
-        insert_node(
+        let inserted = insert_node(
             set,
             node.node_class,
             node.browse_name,
@@ -123,7 +123,6 @@ pub(super) fn add_csv_nodes(set: &mut NodeSet, csv: &str) -> Result<Vec<NodeId>,
             Some(node.link),
             node.parent_node_id,
         );
-        let inserted = set.nodes.last_mut().expect("the node was just inserted");
         if let Some(type_definition) = node.type_definition {
             set_type_definition(inserted, type_definition);
         }
