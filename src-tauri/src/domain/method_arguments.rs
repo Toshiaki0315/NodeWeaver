@@ -7,20 +7,19 @@ use serde::{Deserialize, Serialize};
 use super::editor::{
     delete_node, next_numeric_node_id, normalize_array_dimensions, EditError, MIN_VALUE_RANK,
 };
-use super::property::{find_property, is_reference_type};
+use super::property::find_property;
 use super::standard_ids::{
-    alias_or_node_id, ns0, HAS_MODELLING_RULE_ID, MANDATORY_ID, PROPERTY_TYPE_ID,
+    alias_or_node_id, ns0, HAS_MODELLING_RULE, HAS_PROPERTY, HAS_TYPE_DEFINITION, MANDATORY_ID,
+    PROPERTY_TYPE_ID,
 };
+use super::type_attributes::is_modelling_rule_reference;
 use super::{
     defaults, Argument, NodeBase, NodeId, NodeSet, QualifiedName, Reference, UANode, UAVariable,
 };
 use crate::xml::argument::{arguments_from_value, arguments_value_xml};
 use crate::xml::variant::SCALAR_TYPES;
 
-/// 参照型と標準ノード（ns=0 の数値 NodeId）
-const HAS_PROPERTY: &str = "HasProperty";
-const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
-const HAS_MODELLING_RULE: &str = "HasModellingRule";
+/// Argument（ns=0 の DataType）
 const ARGUMENT_ID: u32 = 296;
 /// 引数のプロパティは Argument の 1 次元配列
 const ARGUMENTS_VALUE_RANK: i32 = 1;
@@ -77,10 +76,11 @@ pub(super) fn update_method_arguments(
     let UANode::Method(method_node) = node else {
         return Err(EditError::NotAMethod(method.clone()));
     };
-    let is_declaration =
-        method_node.base.references.iter().any(|r| {
-            r.is_forward && is_reference_type(set, &r.reference_type, HAS_MODELLING_RULE_ID)
-        });
+    let is_declaration = method_node
+        .base
+        .references
+        .iter()
+        .any(|r| is_modelling_rule_reference(set, r));
     let arguments = normalize_arguments(set, arguments)?;
     let existing = find_property(set, method, &direction.browse_name())
         .map(|(index, var)| (index, var.base.node_id.clone()));

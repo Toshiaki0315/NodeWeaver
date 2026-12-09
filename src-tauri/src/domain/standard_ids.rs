@@ -26,3 +26,36 @@ pub(super) const OPTIONAL_ID: u32 = 80;
 pub(super) const OBJECTS_FOLDER_ID: u32 = 85;
 pub(super) const UNION_ID: u32 = 12756;
 pub(super) const HAS_INTERFACE_ID: u32 = 17603;
+
+// 標準の参照型の名前（新しく書く参照に使う。読むときは表記を問わず is_reference_type で比べる）
+pub(super) const ORGANIZES: &str = "Organizes";
+pub(super) const HAS_MODELLING_RULE: &str = "HasModellingRule";
+pub(super) const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
+pub(super) const HAS_SUBTYPE: &str = "HasSubtype";
+pub(super) const HAS_PROPERTY: &str = "HasProperty";
+pub(super) const HAS_COMPONENT: &str = "HasComponent";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::graph::OTHER_REFERENCE_TYPES;
+    use crate::domain::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
+
+    #[test]
+    fn reference_type_names_are_those_of_their_ids() {
+        let known: Vec<_> = HIERARCHICAL_REFERENCE_TYPES
+            .iter()
+            .chain(OTHER_REFERENCE_TYPES.iter())
+            .collect();
+        for (name, id) in [
+            (ORGANIZES, 35),
+            (HAS_MODELLING_RULE, HAS_MODELLING_RULE_ID),
+            (HAS_TYPE_DEFINITION, HAS_TYPE_DEFINITION_ID),
+            (HAS_SUBTYPE, HAS_SUBTYPE_ID),
+            (HAS_PROPERTY, HAS_PROPERTY_ID),
+            (HAS_COMPONENT, HAS_COMPONENT_ID),
+        ] {
+            assert!(known.contains(&&(name, id)), "{name} = i={id}");
+        }
+    }
+}

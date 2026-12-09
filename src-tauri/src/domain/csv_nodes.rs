@@ -10,7 +10,9 @@ use super::analog::{update_analog, AnalogUpdate};
 use super::editor::{insert_node, set_type_definition, top_level_parent, ParentLink};
 use super::method_arguments::data_type_id;
 use super::references::defining_namespace;
-use super::standard_ids::{ns0, OBJECTS_FOLDER_ID, PROPERTY_TYPE_ID};
+use super::standard_ids::{
+    ns0, HAS_COMPONENT, HAS_PROPERTY, HAS_SUBTYPE, OBJECTS_FOLDER_ID, ORGANIZES, PROPERTY_TYPE_ID,
+};
 use super::subtree::NodeIdAllocator;
 use super::type_attributes::{modelling_rule, set_modelling_rule, ModellingRule};
 use super::units::{unece_units, EuInformation, Range};
@@ -728,15 +730,15 @@ fn finish(
         NodeClass::Object | NodeClass::Variable | NodeClass::Method
     );
     let (parent, default_reference) = match row.parent {
-        Some(parent) if is_type => (parent, "HasSubtype"),
-        Some(parent) if parent == ns0(OBJECTS_FOLDER_ID) => (parent, "Organizes"),
+        Some(parent) if is_type => (parent, HAS_SUBTYPE),
+        Some(parent) if parent == ns0(OBJECTS_FOLDER_ID) => (parent, ORGANIZES),
         Some(parent)
             if node_class == NodeClass::Variable
                 && row.type_definition == Some(ns0(PROPERTY_TYPE_ID)) =>
         {
-            (parent, "HasProperty")
+            (parent, HAS_PROPERTY)
         }
-        Some(parent) => (parent, "HasComponent"),
+        Some(parent) => (parent, HAS_COMPONENT),
         None => {
             let (reference, id) = top_level_parent(node_class).expect("Methods have a parent");
             (ns0(id), reference)

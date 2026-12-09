@@ -16,6 +16,7 @@ use super::standard_ids::{
     alias_or_node_id, ns0, HAS_COMPONENT_ID, HAS_ENCODING_ID, HAS_MODELLING_RULE_ID,
     HAS_PROPERTY_ID, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION_ID, PROPERTY_TYPE_ID, UNION_ID,
 };
+use super::type_attributes::is_modelling_rule_reference;
 use super::{
     Argument, DataTypeDefinition, DataTypeField, Identifier, LocalizedText, NodeBase, NodeId,
     NodeSet, QualifiedName, Reference, UADataType, UAMethod, UANode, UAObject, UAObjectType,
@@ -561,9 +562,7 @@ impl<'a> DesignWriter<'a> {
         design.modelling_rule = base
             .references
             .iter()
-            .find(|r| {
-                r.is_forward && is_reference_type(set, &r.reference_type, HAS_MODELLING_RULE_ID)
-            })
+            .find(|r| is_modelling_rule_reference(set, r))
             .and_then(|r| MODELLING_RULES.iter().find(|(_, id)| ns0(*id) == r.target))
             .map(|(name, _)| (*name).to_string());
         let parent_link = parent.and_then(|parent| self.parent_link(index, parent));

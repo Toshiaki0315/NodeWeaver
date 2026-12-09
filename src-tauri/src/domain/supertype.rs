@@ -7,10 +7,8 @@ use super::instantiate::supertype;
 use super::lookup::existing_node;
 use super::property::is_reference_type;
 use super::references::ReferenceLibrary;
-use super::standard_ids::HAS_SUBTYPE_ID;
+use super::standard_ids::{HAS_SUBTYPE, HAS_SUBTYPE_ID};
 use super::{NodeId, NodeSet, Reference};
-
-const HAS_SUBTYPE: &str = "HasSubtype";
 
 /// 型 `node_id` の上位の型を `new_supertype` に変える。今の HasSubtype の参照（型の逆方向参照・
 /// 上位の型の順方向参照のどちらに記録されていても）を取り除き、型に逆方向参照を 1 つ記録する。

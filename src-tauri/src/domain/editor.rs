@@ -24,7 +24,8 @@ use super::namespace_metadata::add_namespace_metadata;
 use super::references::{ReferenceLibrary, ReferenceView};
 use super::renumber::{change_node_ids, renumber_nodes};
 use super::standard_ids::{
-    ns0, HAS_PROPERTY_ID, OBJECTS_FOLDER_ID, PROPERTY_TYPE_ID, STRUCTURE_ID,
+    ns0, HAS_PROPERTY, HAS_PROPERTY_ID, HAS_SUBTYPE, HAS_TYPE_DEFINITION, OBJECTS_FOLDER_ID,
+    ORGANIZES, PROPERTY_TYPE_ID, STRUCTURE_ID,
 };
 use super::state_machine::{add_state, add_transition};
 use super::subtree::{duplicate_node, duplicate_nodes, move_node, move_nodes, move_nodes_into};
@@ -42,10 +43,7 @@ use super::{
 use crate::xml::typed_value::{write_value, TypeLayout, Value};
 use crate::xml::variant::{scalar_value_xml, VariantError};
 
-/// HasTypeDefinition / HasProperty と、新規インスタンスの既定 TypeDefinition（すべて ns=0）
-const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
-const ORGANIZES: &str = "Organizes";
-const HAS_SUBTYPE: &str = "HasSubtype";
+/// NonHierarchicalReferences と、新規インスタンスの既定 TypeDefinition（すべて ns=0）
 const NON_HIERARCHICAL_REFERENCES_ID: u32 = 32;
 const BASE_OBJECT_TYPE_ID: u32 = 58;
 const BASE_DATA_VARIABLE_TYPE_ID: u32 = 63;
@@ -1213,7 +1211,7 @@ pub(super) fn insert_node(
     let mut base = NodeBase::new(node_id.clone(), browse_name);
     let is_property = parent.as_ref().is_some_and(|link| {
         set.resolve_node_id(&link.reference_type) == Ok(ns0(HAS_PROPERTY_ID))
-            || link.reference_type.trim() == "HasProperty"
+            || link.reference_type.trim() == HAS_PROPERTY
     });
     if let Some(link) = parent {
         base.references.push(Reference {

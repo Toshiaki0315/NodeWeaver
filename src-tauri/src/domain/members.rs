@@ -14,11 +14,10 @@ use super::instantiate::{
 };
 use super::lookup::existing_node;
 use super::references::ReferenceLibrary;
-use super::standard_ids::{ns0, OPTIONAL_ID};
+use super::standard_ids::{ns0, HAS_MODELLING_RULE, OPTIONAL_ID};
 use super::type_attributes::{modelling_rule, ModellingRule};
 use super::{LocalizedText, NodeClass, NodeId, NodeSet, QualifiedName, Reference, UANode};
 
-const HAS_MODELLING_RULE: &str = "HasModellingRule";
 /// 親をたどる深さの上限（参照が循環していても止まるように）
 const MAX_DEPTH: usize = 64;
 
