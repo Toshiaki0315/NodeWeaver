@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react';
 import type { CloudNodeSet } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
 import { Dialog } from './Dialog';
+import { ErrorText } from './ErrorText';
 
 interface CloudLibraryDialogProps {
   /** API キーを設定してあるか */
@@ -138,11 +139,7 @@ export function CloudLibraryDialog({
           </table>
         </div>
       )}
-      {error && (
-        <p role="alert" className="error-text">
-          {error}
-        </p>
-      )}
+      <ErrorText message={error} />
       <div className="dialog-buttons">
         {canLoadMore && (
           <button type="button" disabled={busy} onClick={onLoadMore}>

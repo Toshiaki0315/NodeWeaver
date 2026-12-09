@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { MissingModel, ReferenceSummary } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
 import { Dialog } from './Dialog';
+import { ErrorText } from './ErrorText';
 
 interface ReferenceNodeSetsDialogProps {
   nodesets: ReferenceSummary[];
@@ -101,11 +102,7 @@ export function ReferenceNodeSetsDialog({
           </ul>
         </section>
       )}
-      {error && (
-        <p role="alert" className="error-text">
-          {error}
-        </p>
-      )}
+      <ErrorText message={error} />
       <div className="dialog-buttons">
         <button type="button" onClick={onLoad}>
           {t.loadReferenceNodeSet}

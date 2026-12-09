@@ -7,6 +7,7 @@ import {
 } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
 import { Dialog } from './Dialog';
+import { ErrorText } from './ErrorText';
 
 interface ValidationOptionsDialogProps {
   /** 今の設定 */
@@ -90,11 +91,7 @@ export function ValidationOptionsDialog({
           })}
         </tbody>
       </table>
-      {error && (
-        <p role="alert" className="error-text">
-          {error}
-        </p>
-      )}
+      <ErrorText message={error} />
       <div className="dialog-buttons">
         <button type="button" disabled={!changed} onClick={() => onApply({ rules })}>
           {t.apply}

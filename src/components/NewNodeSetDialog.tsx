@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import { Dialog } from './Dialog';
+import { ErrorText } from './ErrorText';
 
 interface NewNodeSetDialogProps {
   /** 前回の作成に失敗した理由 */
@@ -35,11 +36,7 @@ export function NewNodeSetDialog({ error, onCreate, onCancel }: NewNodeSetDialog
           autoFocus
           onChange={(e) => setNamespaceUri(e.target.value)}
         />
-        {error && (
-          <p role="alert" className="error-text">
-            {error}
-          </p>
-        )}
+        <ErrorText message={error} />
         <div className="dialog-buttons">
           <button type="button" onClick={onCancel}>
             {t.cancel}

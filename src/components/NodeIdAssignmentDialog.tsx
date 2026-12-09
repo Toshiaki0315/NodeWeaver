@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { NodeIdAssignment } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
 import { Dialog } from './Dialog';
+import { ErrorText } from './ErrorText';
 
 interface NodeIdAssignmentDialogProps {
   /** 読み込んだ CSV のファイル名 */
@@ -72,11 +73,7 @@ export function NodeIdAssignmentDialog({
           </ul>
         </>
       )}
-      {error && (
-        <p role="alert" className="error-text">
-          {error}
-        </p>
-      )}
+      <ErrorText message={error} />
       <div className="dialog-buttons">
         <button type="button" onClick={onAssign} disabled={count === 0}>
           {t.assignNodeIds(count)}
