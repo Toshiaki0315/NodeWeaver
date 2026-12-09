@@ -1,6 +1,7 @@
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import type { ModelTableEntry } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
+import { Dialog } from './Dialog';
 
 interface ModelInfoDialogProps {
   namespaceUris: string[];
@@ -120,241 +121,227 @@ export function ModelInfoDialog({
     }
   };
 
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      onCancel();
-    }
-  };
-
   return (
-    <div className="dialog-backdrop">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={`${id}-title`}
-        className="dialog model-info-dialog"
-        onKeyDown={handleKeyDown}
-      >
-        <form onSubmit={handleSubmit} aria-labelledby={`${id}-title`}>
-          <h2 id={`${id}-title`}>{t.modelInfoTitle}</h2>
+    <Dialog titleId={`${id}-title`} className="model-info-dialog" onClose={onCancel}>
+      <form onSubmit={handleSubmit} aria-labelledby={`${id}-title`}>
+        <h2 id={`${id}-title`}>{t.modelInfoTitle}</h2>
 
-          <h3>{t.namespaces}</h3>
-          {namespaces.length === 0 ? (
-            <p className="placeholder">{t.noNamespaces}</p>
-          ) : (
-            <ol className="namespace-list">
-              {namespaces.map((uri, i) => {
-                const index = i + 1;
-                return (
-                  <li key={i}>
-                    <span className="namespace-index">ns={index}</span>
-                    <input
-                      aria-label={t.namespaceLabel(index)}
-                      value={uri}
-                      placeholder="http://example.com/UA/MyModel/"
-                      onChange={(e) => renameNamespace(i, e.target.value)}
-                    />
-                    {/* 途中の名前空間を消すと NodeId の番号がずれるため、消せるのは末尾だけ */}
-                    {index === namespaces.length && (
-                      <button
-                        type="button"
-                        aria-label={t.removeNamespace(index)}
-                        title={t.removeNamespace(index)}
-                        onClick={() => setNamespaces((current) => current.slice(0, -1))}
-                      >
-                        ×
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-          <div className="form-buttons">
-            <button type="button" onClick={() => setNamespaces((current) => [...current, ''])}>
-              {t.addNamespace}
-            </button>
-          </div>
-
-          <h3>{t.models}</h3>
-          {models.length === 0 && <p className="placeholder">{t.noModels}</p>}
-          {models.map((model, i) => {
-            const label = t.modelLabel(model.modelUri);
-            // ModelUri は名前空間から選ぶ。名前空間に無い URI のモデルもそのまま選べるようにしておく
-            const choices = namespaces.filter((uri) => uri.trim() !== '');
-            if (!choices.includes(model.modelUri)) {
-              choices.push(model.modelUri);
-            }
-            return (
-              <fieldset key={model.key} className="model-entry" aria-label={label}>
-                <div className="model-fields">
-                  <label>
-                    ModelUri
-                    <select
-                      value={model.modelUri}
-                      onChange={(e) =>
-                        updateModel(i, (row) => ({ ...row, modelUri: e.target.value }))
-                      }
+        <h3>{t.namespaces}</h3>
+        {namespaces.length === 0 ? (
+          <p className="placeholder">{t.noNamespaces}</p>
+        ) : (
+          <ol className="namespace-list">
+            {namespaces.map((uri, i) => {
+              const index = i + 1;
+              return (
+                <li key={i}>
+                  <span className="namespace-index">ns={index}</span>
+                  <input
+                    aria-label={t.namespaceLabel(index)}
+                    value={uri}
+                    placeholder="http://example.com/UA/MyModel/"
+                    onChange={(e) => renameNamespace(i, e.target.value)}
+                  />
+                  {/* 途中の名前空間を消すと NodeId の番号がずれるため、消せるのは末尾だけ */}
+                  {index === namespaces.length && (
+                    <button
+                      type="button"
+                      aria-label={t.removeNamespace(index)}
+                      title={t.removeNamespace(index)}
+                      onClick={() => setNamespaces((current) => current.slice(0, -1))}
                     >
-                      {choices.map((uri) => (
-                        <option key={uri} value={uri}>
-                          {uri}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Version
-                    <input
-                      value={model.version}
-                      placeholder="1.0.0"
-                      onChange={(e) =>
-                        updateModel(i, (row) => ({ ...row, version: e.target.value }))
-                      }
-                    />
-                  </label>
-                  <label>
-                    PublicationDate
-                    <input
-                      value={model.publicationDate}
-                      placeholder="2026-07-30T00:00:00Z"
-                      onChange={(e) =>
-                        updateModel(i, (row) => ({ ...row, publicationDate: e.target.value }))
-                      }
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    aria-label={t.removeModel(model.modelUri)}
-                    title={t.removeModel(model.modelUri)}
-                    onClick={() => setModels((current) => current.filter((_, j) => j !== i))}
-                  >
-                    ×
-                  </button>
-                </div>
+                      ×
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        <div className="form-buttons">
+          <button type="button" onClick={() => setNamespaces((current) => [...current, ''])}>
+            {t.addNamespace}
+          </button>
+        </div>
 
-                <h4>{t.requiredModels}</h4>
-                {model.required.length === 0 ? (
-                  <p className="placeholder">{t.noRequiredModels}</p>
-                ) : (
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>ModelUri</th>
-                        <th>Version</th>
-                        <th>PublicationDate</th>
-                        <th>
-                          <span className="visually-hidden">{t.actions}</span>
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {model.required.map((row, j) => {
-                        const n = j + 1;
-                        return (
-                          <tr key={row.key}>
-                            <td>
-                              <input
-                                aria-label={`Required ModelUri ${n}`}
-                                value={row.modelUri}
-                                placeholder="http://opcfoundation.org/UA/"
-                                onChange={(e) => updateRequired(i, j, { modelUri: e.target.value })}
-                              />
-                            </td>
-                            <td>
-                              <input
-                                aria-label={`Required Version ${n}`}
-                                value={row.version}
-                                onChange={(e) => updateRequired(i, j, { version: e.target.value })}
-                              />
-                            </td>
-                            <td>
-                              <input
-                                aria-label={`Required PublicationDate ${n}`}
-                                value={row.publicationDate}
-                                onChange={(e) =>
-                                  updateRequired(i, j, { publicationDate: e.target.value })
-                                }
-                              />
-                            </td>
-                            <td>
-                              <button
-                                type="button"
-                                aria-label={t.removeRequiredModel(n)}
-                                title={t.removeRequiredModel(n)}
-                                onClick={() =>
-                                  updateModel(i, (current) => ({
-                                    ...current,
-                                    required: current.required.filter((_, k) => k !== j),
-                                  }))
-                                }
-                              >
-                                ×
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                )}
-                <div className="form-buttons">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateModel(i, (current) => ({
-                        ...current,
-                        required: [
-                          ...current.required,
-                          toRequiredRow({ modelUri: '' }, nextKey.current++),
-                        ],
-                      }))
+        <h3>{t.models}</h3>
+        {models.length === 0 && <p className="placeholder">{t.noModels}</p>}
+        {models.map((model, i) => {
+          const label = t.modelLabel(model.modelUri);
+          // ModelUri は名前空間から選ぶ。名前空間に無い URI のモデルもそのまま選べるようにしておく
+          const choices = namespaces.filter((uri) => uri.trim() !== '');
+          if (!choices.includes(model.modelUri)) {
+            choices.push(model.modelUri);
+          }
+          return (
+            <fieldset key={model.key} className="model-entry" aria-label={label}>
+              <div className="model-fields">
+                <label>
+                  ModelUri
+                  <select
+                    value={model.modelUri}
+                    onChange={(e) =>
+                      updateModel(i, (row) => ({ ...row, modelUri: e.target.value }))
                     }
                   >
-                    {t.addRequiredModel}
-                  </button>
-                </div>
-              </fieldset>
-            );
-          })}
-          <div className="form-buttons">
-            <button
-              type="button"
-              disabled={freeNamespace === undefined}
-              onClick={freeNamespace === undefined ? undefined : () => addModel(freeNamespace)}
-            >
-              {t.addModel}
-            </button>
-          </div>
+                    {choices.map((uri) => (
+                      <option key={uri} value={uri}>
+                        {uri}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Version
+                  <input
+                    value={model.version}
+                    placeholder="1.0.0"
+                    onChange={(e) =>
+                      updateModel(i, (row) => ({ ...row, version: e.target.value }))
+                    }
+                  />
+                </label>
+                <label>
+                  PublicationDate
+                  <input
+                    value={model.publicationDate}
+                    placeholder="2026-07-30T00:00:00Z"
+                    onChange={(e) =>
+                      updateModel(i, (row) => ({ ...row, publicationDate: e.target.value }))
+                    }
+                  />
+                </label>
+                <button
+                  type="button"
+                  aria-label={t.removeModel(model.modelUri)}
+                  title={t.removeModel(model.modelUri)}
+                  onClick={() => setModels((current) => current.filter((_, j) => j !== i))}
+                >
+                  ×
+                </button>
+              </div>
 
-          <h3>NamespaceMetadata</h3>
-          <p className="hint">{t.namespaceMetadataHelp}</p>
-          <div className="form-buttons">
-            {/* 適用済みのモデル情報から作るので、適用していない変更があるうちは作れない */}
-            <button
-              type="button"
-              disabled={changed || initialUris.length === 0 || !onAddNamespaceMetadata}
-              onClick={onAddNamespaceMetadata}
-            >
-              {t.addNamespaceMetadata}
-            </button>
-          </div>
+              <h4>{t.requiredModels}</h4>
+              {model.required.length === 0 ? (
+                <p className="placeholder">{t.noRequiredModels}</p>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>ModelUri</th>
+                      <th>Version</th>
+                      <th>PublicationDate</th>
+                      <th>
+                        <span className="visually-hidden">{t.actions}</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {model.required.map((row, j) => {
+                      const n = j + 1;
+                      return (
+                        <tr key={row.key}>
+                          <td>
+                            <input
+                              aria-label={`Required ModelUri ${n}`}
+                              value={row.modelUri}
+                              placeholder="http://opcfoundation.org/UA/"
+                              onChange={(e) => updateRequired(i, j, { modelUri: e.target.value })}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              aria-label={`Required Version ${n}`}
+                              value={row.version}
+                              onChange={(e) => updateRequired(i, j, { version: e.target.value })}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              aria-label={`Required PublicationDate ${n}`}
+                              value={row.publicationDate}
+                              onChange={(e) =>
+                                updateRequired(i, j, { publicationDate: e.target.value })
+                              }
+                            />
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              aria-label={t.removeRequiredModel(n)}
+                              title={t.removeRequiredModel(n)}
+                              onClick={() =>
+                                updateModel(i, (current) => ({
+                                  ...current,
+                                  required: current.required.filter((_, k) => k !== j),
+                                }))
+                              }
+                            >
+                              ×
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+              <div className="form-buttons">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateModel(i, (current) => ({
+                      ...current,
+                      required: [
+                        ...current.required,
+                        toRequiredRow({ modelUri: '' }, nextKey.current++),
+                      ],
+                    }))
+                  }
+                >
+                  {t.addRequiredModel}
+                </button>
+              </div>
+            </fieldset>
+          );
+        })}
+        <div className="form-buttons">
+          <button
+            type="button"
+            disabled={freeNamespace === undefined}
+            onClick={freeNamespace === undefined ? undefined : () => addModel(freeNamespace)}
+          >
+            {t.addModel}
+          </button>
+        </div>
 
-          {error && (
-            <p role="alert" className="error-text">
-              {error}
-            </p>
-          )}
-          <div className="dialog-buttons">
-            <button type="button" onClick={onCancel}>
-              {t.cancel}
-            </button>
-            <button type="submit" disabled={!canApply}>
-              {t.apply}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <h3>NamespaceMetadata</h3>
+        <p className="hint">{t.namespaceMetadataHelp}</p>
+        <div className="form-buttons">
+          {/* 適用済みのモデル情報から作るので、適用していない変更があるうちは作れない */}
+          <button
+            type="button"
+            disabled={changed || initialUris.length === 0 || !onAddNamespaceMetadata}
+            onClick={onAddNamespaceMetadata}
+          >
+            {t.addNamespaceMetadata}
+          </button>
+        </div>
+
+        {error && (
+          <p role="alert" className="error-text">
+            {error}
+          </p>
+        )}
+        <div className="dialog-buttons">
+          <button type="button" onClick={onCancel}>
+            {t.cancel}
+          </button>
+          <button type="submit" disabled={!canApply}>
+            {t.apply}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

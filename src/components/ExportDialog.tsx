@@ -1,6 +1,7 @@
-import { useId, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import type { ExportFormat, ReleaseStatus } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
+import { Dialog } from './Dialog';
 
 /** 書き出すノード（選んだノードとその子孫か、すべて） */
 export type ExportScope = 'selected' | 'all';
@@ -40,12 +41,6 @@ export function ExportDialog({
       current.includes(status) ? current.filter((s) => s !== status) : [...current, status],
     );
 
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      onClose();
-    }
-  };
-
   const handleExport = (event: FormEvent) => {
     event.preventDefault();
     onExport(scope, format, excluded);
@@ -66,75 +61,67 @@ export function ExportDialog({
   ];
 
   return (
-    <div className="dialog-backdrop">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={`${id}-title`}
-        className="dialog export-dialog"
-        onKeyDown={handleKeyDown}
-      >
-        <h2 id={`${id}-title`}>{t.exportNodesTitle}</h2>
-        <p className="dialog-help">{t.exportNodesHelp}</p>
-        <form onSubmit={handleExport}>
-          <fieldset>
-            <legend>{t.exportScope}</legend>
-            {scopes.map((option) => (
-              <label key={option.value} className="radio-option">
-                <input
-                  type="radio"
-                  name={`${id}-scope`}
-                  value={option.value}
-                  checked={scope === option.value}
-                  disabled={option.disabled}
-                  onChange={() => setScope(option.value)}
-                />
-                {option.label}
-              </label>
-            ))}
-          </fieldset>
-          <fieldset>
-            <legend>{t.exportFormat}</legend>
-            {formats.map((option) => (
-              <label key={option.value} className="radio-option">
-                <input
-                  type="radio"
-                  name={`${id}-format`}
-                  value={option.value}
-                  checked={format === option.value}
-                  onChange={() => setFormat(option.value)}
-                />
-                {option.label}
-              </label>
-            ))}
-          </fieldset>
-          <fieldset>
-            <legend>{t.exportReleaseStatus}</legend>
-            <p className="dialog-help">{t.exportReleaseStatusHelp}</p>
-            {OPTIONAL_STATUSES.map((status) => (
-              <label key={status} className="radio-option">
-                <input
-                  type="checkbox"
-                  checked={!excluded.includes(status)}
-                  onChange={() => toggleStatus(status)}
-                />
-                {t.includeReleaseStatus(status, releaseCounts[status])}
-              </label>
-            ))}
-          </fieldset>
-          {error && (
-            <p role="alert" className="error-text">
-              {error}
-            </p>
-          )}
-          <div className="dialog-buttons">
-            <button type="submit">{t.exportButton}</button>
-            <button type="button" onClick={onClose}>
-              {t.close}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Dialog titleId={`${id}-title`} className="export-dialog" onClose={onClose}>
+      <h2 id={`${id}-title`}>{t.exportNodesTitle}</h2>
+      <p className="dialog-help">{t.exportNodesHelp}</p>
+      <form onSubmit={handleExport}>
+        <fieldset>
+          <legend>{t.exportScope}</legend>
+          {scopes.map((option) => (
+            <label key={option.value} className="radio-option">
+              <input
+                type="radio"
+                name={`${id}-scope`}
+                value={option.value}
+                checked={scope === option.value}
+                disabled={option.disabled}
+                onChange={() => setScope(option.value)}
+              />
+              {option.label}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset>
+          <legend>{t.exportFormat}</legend>
+          {formats.map((option) => (
+            <label key={option.value} className="radio-option">
+              <input
+                type="radio"
+                name={`${id}-format`}
+                value={option.value}
+                checked={format === option.value}
+                onChange={() => setFormat(option.value)}
+              />
+              {option.label}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset>
+          <legend>{t.exportReleaseStatus}</legend>
+          <p className="dialog-help">{t.exportReleaseStatusHelp}</p>
+          {OPTIONAL_STATUSES.map((status) => (
+            <label key={status} className="radio-option">
+              <input
+                type="checkbox"
+                checked={!excluded.includes(status)}
+                onChange={() => toggleStatus(status)}
+              />
+              {t.includeReleaseStatus(status, releaseCounts[status])}
+            </label>
+          ))}
+        </fieldset>
+        {error && (
+          <p role="alert" className="error-text">
+            {error}
+          </p>
+        )}
+        <div className="dialog-buttons">
+          <button type="submit">{t.exportButton}</button>
+          <button type="button" onClick={onClose}>
+            {t.close}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
