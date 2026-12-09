@@ -80,7 +80,7 @@ pub(super) fn add_namespace_metadata(set: &mut NodeSet) -> Result<NodeId, EditEr
                 node_id: ns0(NAMESPACES_ID),
                 reference_type: alias_or_node_id(set, HAS_COMPONENT_ID),
             };
-            insert_node(
+            let inserted = insert_node(
                 set,
                 NodeClass::Object,
                 QualifiedName::new(namespace, uri.clone()),
@@ -88,7 +88,6 @@ pub(super) fn add_namespace_metadata(set: &mut NodeSet) -> Result<NodeId, EditEr
                 Some(parent),
                 None,
             );
-            let inserted = set.nodes.last_mut().expect("the node was just inserted");
             set_type_definition(inserted, ns0(NAMESPACE_METADATA_TYPE_ID));
             node_id
         }
@@ -125,16 +124,15 @@ pub(super) fn add_namespace_metadata(set: &mut NodeSet) -> Result<NodeId, EditEr
             node_id: metadata.clone(),
             reference_type: alias_or_node_id(set, HAS_PROPERTY_ID),
         };
-        insert_node(
+        let data_type = alias_or_node_id(set, data_type);
+        if let UANode::Variable(property) = insert_node(
             set,
             NodeClass::Variable,
             browse_name,
             property_id,
             Some(parent),
             Some(metadata.clone()),
-        );
-        let data_type = alias_or_node_id(set, data_type);
-        if let Some(UANode::Variable(property)) = set.nodes.last_mut() {
+        ) {
             property.data_type = data_type;
             property.value_rank = value_rank;
             property.value = value;

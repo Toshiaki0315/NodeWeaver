@@ -1154,14 +1154,15 @@ fn add_node(
         }
     }
     let parent_node_id = parent.as_ref().map(|link| link.node_id.clone());
-    Ok(insert_node(
+    insert_node(
         set,
         node_class,
         browse_name,
-        node_id,
+        node_id.clone(),
         parent,
         parent_node_id,
-    ))
+    );
+    Ok(node_id)
 }
 
 /// 最上位ノードの親（参照型, ns=0 の数値 NodeId）
@@ -1189,17 +1190,19 @@ fn add_top_level_node(
         node_id: ns0(parent_id),
         reference_type: reference_type.into(),
     };
-    Ok(insert_node(
+    insert_node(
         set,
         node_class,
         browse_name,
-        node_id,
+        node_id.clone(),
         Some(parent),
         None,
-    ))
+    );
+    Ok(node_id)
 }
 
-/// 親への逆方向参照と既定の TypeDefinition を付けてノードを追加する（NodeId の重複は呼び出し側で確認済み）
+/// 親への逆方向参照と既定の TypeDefinition を付けてノードを追加し、追加したノードを返す
+/// （NodeId の重複は呼び出し側で確認済み）
 pub(super) fn insert_node(
     set: &mut NodeSet,
     node_class: NodeClass,
@@ -1207,8 +1210,8 @@ pub(super) fn insert_node(
     node_id: NodeId,
     parent: Option<ParentLink>,
     parent_node_id: Option<NodeId>,
-) -> NodeId {
-    let mut base = NodeBase::new(node_id.clone(), browse_name);
+) -> &mut UANode {
+    let mut base = NodeBase::new(node_id, browse_name);
     let is_property = parent.as_ref().is_some_and(|link| {
         set.resolve_node_id(&link.reference_type) == Ok(ns0(HAS_PROPERTY_ID))
             || link.reference_type.trim() == HAS_PROPERTY
@@ -1235,7 +1238,7 @@ pub(super) fn insert_node(
     }
 
     set.nodes.push(new_node(node_class, base, parent_node_id));
-    node_id
+    set.nodes.last_mut().expect("the node was just pushed")
 }
 
 /// `insert_node` が付けた既定の TypeDefinition を `target` に差し替える
@@ -1461,7 +1464,7 @@ mod tests {
             reference_type: "Organizes".into(),
         };
         let id = NodeId::numeric(1, 1);
-        insert_node(
+        let inserted = insert_node(
             &mut set,
             NodeClass::Object,
             QualifiedName::new(1, "Motor"),
@@ -1469,7 +1472,9 @@ mod tests {
             Some(parent),
             None,
         );
-        set_type_definition(&mut set.nodes[0], NodeId::numeric(0, 61));
+        assert_eq!(inserted.node_id(), &id);
+        set_type_definition(inserted, NodeId::numeric(0, 61));
+        assert_eq!(set.nodes.len(), 1);
         assert_eq!(
             set.nodes[0].base().references,
             [

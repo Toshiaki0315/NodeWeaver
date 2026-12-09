@@ -14,7 +14,7 @@ use super::lookup::existing_node;
 use super::members::type_chain;
 use super::property::{find_property, is_reference_type};
 use super::references::ReferenceLibrary;
-use super::standard_ids::{alias_or_node_id, ns0};
+use super::standard_ids::{alias_or_node_id, ns0, HAS_COMPONENT_ID, HAS_PROPERTY_ID};
 use super::{NodeClass, NodeId, NodeSet, QualifiedName, Reference, UANode};
 use crate::xml::variant::{scalar_value_text, scalar_value_xml};
 
@@ -191,8 +191,8 @@ fn insert_element(
         node_id: node_id.clone(),
         reference_type: alias_or_node_id(set, reference_type),
     };
-    let parent = link(set, 47, owner);
-    insert_node(
+    let parent = link(set, HAS_COMPONENT_ID, owner);
+    let element = insert_node(
         set,
         NodeClass::Object,
         browse_name,
@@ -200,20 +200,18 @@ fn insert_element(
         Some(parent),
         Some(owner.clone()),
     );
-    let element = set.nodes.last_mut().expect("the node was just inserted");
     set_type_definition(element, ns0(type_id));
     let property_id = next_numeric_node_id(set, owner.namespace_index);
-    let parent = link(set, 46, &node_id);
-    insert_node(
+    let parent = link(set, HAS_PROPERTY_ID, &node_id);
+    let data_type = alias_or_node_id(set, UINT32_ID);
+    if let UANode::Variable(variable) = insert_node(
         set,
         NodeClass::Variable,
         QualifiedName::new(0, property),
         property_id,
         Some(parent),
         Some(node_id.clone()),
-    );
-    let data_type = alias_or_node_id(set, UINT32_ID);
-    if let Some(UANode::Variable(variable)) = set.nodes.last_mut() {
+    ) {
         variable.data_type = data_type;
         variable.value =
             Some(scalar_value_xml("UInt32", &number.to_string()).expect("a u32 is a valid UInt32"));
