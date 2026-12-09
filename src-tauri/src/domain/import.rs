@@ -279,7 +279,11 @@ impl<'a> Importer<'a> {
             return true;
         }
         if reference.is_forward {
-            !super::editor::same_reference_type(self.source, &reference.reference_type, HAS_SUBTYPE)
+            !super::reference_type::same_reference_type(
+                self.source,
+                &reference.reference_type,
+                HAS_SUBTYPE,
+            )
         } else {
             !(is_root && is_child_reference(self.source, &reference.reference_type))
         }

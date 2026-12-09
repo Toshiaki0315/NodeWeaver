@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::property::is_reference_type;
+use super::reference_type::is_reference_type;
 use super::standard_ids::HAS_TYPE_DEFINITION_ID;
 use super::{DomainError, NodeId, RolePermission, UANode, XmlExtras, OPC_UA_NAMESPACE_URI};
 

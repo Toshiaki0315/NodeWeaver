@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::editor::EditError;
 use super::lookup::{existing_node_mut, node_position};
-use super::property::is_reference_type;
+use super::reference_type::is_reference_type;
 use super::standard_ids::{
     alias_or_node_id, ns0, HAS_MODELLING_RULE_ID, MANDATORY_ID, OPTIONAL_ID,
 };

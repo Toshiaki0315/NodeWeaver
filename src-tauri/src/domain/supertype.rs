@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use super::editor::EditError;
 use super::instantiate::supertype;
 use super::lookup::existing_node;
-use super::property::is_reference_type;
+use super::reference_type::is_reference_type;
 use super::references::ReferenceLibrary;
 use super::standard_ids::{HAS_SUBTYPE, HAS_SUBTYPE_ID};
 use super::{NodeId, NodeSet, Reference};
