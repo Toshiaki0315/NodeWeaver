@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use super::property::is_reference_type;
+use super::reference_type::is_reference_type;
 use super::standard_ids::HAS_SUBTYPE_ID;
 use super::{Identifier, NodeId, NodeSet};
 

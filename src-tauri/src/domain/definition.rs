@@ -8,7 +8,8 @@ use super::editor::{normalize_array_dimensions, EditError, MIN_VALUE_RANK};
 use super::instantiate::supertype;
 use super::lookup::node_position;
 use super::method_arguments::data_type_id;
-use super::property::{find_property, is_reference_type};
+use super::property::find_property;
+use super::reference_type::is_reference_type;
 use super::standard_ids::{ENUMERATION_ID, HAS_SUBTYPE_ID, STRUCTURE_ID, UNION_ID};
 use super::{
     DataTypeDefinition, DataTypeField, Identifier, LocalizedText, NodeId, NodeSet, QualifiedName,

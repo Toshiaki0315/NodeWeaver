@@ -1,13 +1,8 @@
 //! ノードのプロパティ（HasProperty でつながった子の Variable）の検索
 
-use super::editor::same_reference_type;
-use super::standard_ids::{ns0, HAS_PROPERTY_ID};
+use super::reference_type::is_reference_type;
+use super::standard_ids::HAS_PROPERTY_ID;
 use super::{NodeId, NodeSet, QualifiedName, Reference, UANode, UAVariable};
-
-/// 参照型が `id`（ns=0 の数値 NodeId）を表すか（Alias・NodeId 表記を問わない）
-pub(super) fn is_reference_type(set: &NodeSet, reference_type: &str, id: u32) -> bool {
-    same_reference_type(set, reference_type, &ns0(id).to_string())
-}
 
 /// `owner` の BrowseName が `name` のプロパティ（位置, ノード）。
 /// HasProperty は子の逆方向参照・`owner` の順方向参照のどちらに記録されていてもよい

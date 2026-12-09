@@ -12,7 +12,8 @@ use super::editor::{
 use super::instantiate::{children, Types};
 use super::lookup::existing_node;
 use super::members::type_chain;
-use super::property::{find_property, is_reference_type};
+use super::property::find_property;
+use super::reference_type::is_reference_type;
 use super::references::ReferenceLibrary;
 use super::standard_ids::{alias_or_node_id, ns0, HAS_COMPONENT_ID, HAS_PROPERTY_ID};
 use super::{NodeClass, NodeId, NodeSet, QualifiedName, Reference, UANode};

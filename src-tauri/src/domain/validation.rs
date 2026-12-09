@@ -9,7 +9,7 @@ use thiserror::Error;
 
 use super::instantiate::{interfaces, mandatory_children, supertype};
 use super::method_arguments::data_type_id;
-use super::property::is_reference_type;
+use super::reference_type::is_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
 use super::standard_ids::{
     ns0, HAS_INTERFACE_ID, HAS_MODELLING_RULE_ID, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION_ID,

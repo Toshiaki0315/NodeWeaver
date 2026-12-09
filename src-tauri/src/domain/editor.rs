@@ -12,8 +12,6 @@ use super::csv_nodes::CsvError;
 use super::definition::update_definition;
 use super::design_notes::{set_design_notes, DesignNotes};
 use super::events::{check_event_reference, subscribe_to_events};
-use super::graph::OTHER_REFERENCE_TYPES;
-use super::hierarchy::HIERARCHICAL_REFERENCE_TYPES;
 use super::instantiate::instantiate;
 use super::lookup::{existing_node_mut, node_position};
 use super::members::{add_members, MemberChoice};
@@ -21,6 +19,7 @@ use super::metadata::{update_metadata, NodeMetadata};
 use super::method_arguments::{update_method_arguments, ArgumentDirection};
 use super::model_info::update_model_info;
 use super::namespace_metadata::add_namespace_metadata;
+use super::reference_type::same_reference_type;
 use super::references::{ReferenceLibrary, ReferenceView};
 use super::renumber::{change_node_ids, renumber_nodes};
 use super::standard_ids::{
@@ -1012,26 +1011,6 @@ impl Relation {
             })
             .collect()
     }
-}
-
-/// 参照型の NodeId。Alias・NodeId 文字列のほか、Alias 未定義の標準参照型名も解決する
-fn reference_type_id(set: &NodeSet, reference_type: &str) -> Option<NodeId> {
-    set.resolve_node_id(reference_type).ok().or_else(|| {
-        HIERARCHICAL_REFERENCE_TYPES
-            .iter()
-            .chain(OTHER_REFERENCE_TYPES.iter())
-            .find(|(name, _)| *name == reference_type.trim())
-            .map(|(_, id)| ns0(*id))
-    })
-}
-
-/// 表記が違っても（例: `HasComponent` と `i=47`）同じ参照型か
-pub(super) fn same_reference_type(set: &NodeSet, a: &str, b: &str) -> bool {
-    a.trim() == b.trim()
-        || matches!(
-            (reference_type_id(set, a), reference_type_id(set, b)),
-            (Some(x), Some(y)) if x == y
-        )
 }
 
 fn add_reference(set: &mut NodeSet, relation: Relation) -> Result<NodeId, EditError> {

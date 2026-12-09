@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use super::editor::{next_numeric_node_id, parent_node_id_mut, EditError, ParentLink};
 use super::hierarchy::is_child_reference;
-use super::property::is_reference_type;
+use super::reference_type::is_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
 use super::standard_ids::{
     ns0, HAS_INTERFACE_ID, HAS_MODELLING_RULE, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION, MANDATORY_ID,

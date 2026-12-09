@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use super::editor::same_reference_type;
+use super::reference_type::same_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
 use super::standard_ids::HAS_SUBTYPE;
 use super::{Identifier, NodeId, NodeSet, QualifiedName, UADataType, UANode, OPC_UA_NAMESPACE_URI};

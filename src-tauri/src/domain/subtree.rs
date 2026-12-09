@@ -3,9 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::editor::{parent_node_id_mut, same_reference_type, EditError, ParentLink};
+use super::editor::{parent_node_id_mut, EditError, ParentLink};
 use super::hierarchy::{is_child_reference, is_hierarchical_reference_type};
 use super::lookup::{existing_node, node_position};
+use super::reference_type::same_reference_type;
 use super::standard_ids::{ns0, HAS_COMPONENT, HAS_PROPERTY, HAS_SUBTYPE, ORGANIZES};
 use super::{Identifier, NodeId, NodeSet, QualifiedName, Reference, UANode};
 

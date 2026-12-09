@@ -10,7 +10,7 @@ use super::instantiate::{add_mandatory_members, supertype};
 use super::method_arguments::{method_arguments, update_method_arguments, ArgumentDirection};
 use super::model_compiler::parents;
 use super::new_nodeset::new_nodeset;
-use super::property::is_reference_type;
+use super::reference_type::is_reference_type;
 use super::references::ReferenceLibrary;
 use super::standard_ids::{
     alias_or_node_id, ns0, HAS_COMPONENT_ID, HAS_ENCODING_ID, HAS_MODELLING_RULE_ID,

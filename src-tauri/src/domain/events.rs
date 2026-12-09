@@ -2,7 +2,7 @@
 //! 張るときの規則
 
 use super::editor::EditError;
-use super::property::is_reference_type;
+use super::reference_type::is_reference_type;
 use super::{NodeClass, NodeId, NodeSet, UANode};
 
 const HAS_EVENT_SOURCE_ID: u32 = 36;
