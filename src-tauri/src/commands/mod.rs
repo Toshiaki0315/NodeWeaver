@@ -286,49 +286,44 @@ impl AppState {
     }
 
     pub fn apply(&self, edit: Edit) -> Result<EditorView, CommandError> {
-        self.with_editor(|editor| {
-            let focus = editor.apply_with_references(edit, &self.lock_references())?;
-            Ok(self.view(editor, focus))
-        })
+        self.edit(|editor| Ok(editor.apply_with_references(edit, &self.lock_references())?))
     }
 
     pub fn undo(&self) -> Result<EditorView, CommandError> {
-        self.with_editor(|editor| {
+        self.edit(|editor| {
             editor.undo()?;
-            Ok(self.view(editor, None))
+            Ok(None)
         })
     }
 
     pub fn redo(&self) -> Result<EditorView, CommandError> {
-        self.with_editor(|editor| {
+        self.edit(|editor| {
             editor.redo()?;
-            Ok(self.view(editor, None))
+            Ok(None)
         })
     }
 
     /// NodeSet2.xml を参照用に読み込む（同じ名前空間を定義する NodeSet は置き換える）。
     /// 編集の履歴には入れず、開いている NodeSet が変わっても読み込んだままにする
     pub fn load_reference(&self, path: String) -> Result<EditorView, CommandError> {
-        self.with_editor(|editor| {
+        self.edit(|_| {
             let nodeset = read_reference(&path)?;
             let mut library = self.lock_references();
             library.add(nodeset);
             self.remember_references(&library);
-            drop(library);
-            Ok(self.view(editor, None))
+            Ok(None)
         })
     }
 
     /// `namespace_uri` を定義する参照用 NodeSet を外す
     pub fn remove_reference(&self, namespace_uri: String) -> Result<EditorView, CommandError> {
-        self.with_editor(|editor| {
+        self.edit(|_| {
             let mut library = self.lock_references();
             if !library.remove(&namespace_uri) {
                 return Err(CommandError::ReferenceNotLoaded(namespace_uri));
             }
             self.remember_references(&library);
-            drop(library);
-            Ok(self.view(editor, None))
+            Ok(None)
         })
     }
 
@@ -350,11 +345,10 @@ impl AppState {
         node_ids: Vec<NodeId>,
         parent: Option<ParentLink>,
     ) -> Result<EditorView, CommandError> {
-        self.with_editor(|editor| {
+        self.edit(|editor| {
             let source = self.lock_import_source();
             let source = source.as_ref().ok_or(CommandError::NoImportSource)?;
-            let focus = editor.import_nodes(source, &node_ids, parent)?;
-            Ok(self.view(editor, focus))
+            Ok(editor.import_nodes(source, &node_ids, parent)?)
         })
     }
 
@@ -370,11 +364,10 @@ impl AppState {
 
     /// コピーしたノードを `parent` の下（無ければ最上位）に貼り付ける
     pub fn paste_nodes(&self, parent: Option<NodeId>) -> Result<EditorView, CommandError> {
-        self.with_editor(|editor| {
+        self.edit(|editor| {
             let clipboard = self.lock_clipboard();
             let copied = clipboard.as_ref().ok_or(CommandError::NothingCopied)?;
-            let focus = editor.paste_nodes(copied, parent.as_ref())?;
-            Ok(self.view(editor, focus))
+            Ok(editor.paste_nodes(copied, parent.as_ref())?)
         })
     }
 
@@ -420,11 +413,7 @@ impl AppState {
 
     /// CSV の問題の無い行のノードを作る
     pub fn add_csv_nodes(&self, path: String) -> Result<EditorView, CommandError> {
-        self.with_editor(|editor| {
-            let csv = read_file(&path)?;
-            let focus = editor.add_csv_nodes(&csv)?;
-            Ok(self.view(editor, focus))
-        })
+        self.edit(|editor| Ok(editor.add_csv_nodes(&read_file(&path)?)?))
     }
 
     /// UA-ModelCompiler 形式の NodeId 一覧 CSV を `path` に書き出す
@@ -442,10 +431,9 @@ impl AppState {
 
     /// `path` の NodeId 一覧 CSV に合わせて NodeId を変える
     pub fn assign_node_ids(&self, path: String) -> Result<EditorView, CommandError> {
-        self.with_editor(|editor| {
-            let csv = read_file(&path)?;
-            editor.assign_node_ids(&csv)?;
-            Ok(self.view(editor, None))
+        self.edit(|editor| {
+            editor.assign_node_ids(&read_file(&path)?)?;
+            Ok(None)
         })
     }
 
@@ -585,6 +573,17 @@ impl AppState {
         f: impl FnOnce(&mut NodeSetEditor) -> Result<T, CommandError>,
     ) -> Result<T, CommandError> {
         self.with_document(|document| f(&mut document.editor))
+    }
+
+    /// 開いている NodeSet を `f` で変え、`f` が返すノードに焦点を当てた状態を返す
+    fn edit(
+        &self,
+        f: impl FnOnce(&mut NodeSetEditor) -> Result<Option<NodeId>, CommandError>,
+    ) -> Result<EditorView, CommandError> {
+        self.with_editor(|editor| {
+            let focus = f(editor)?;
+            Ok(self.view(editor, focus))
+        })
     }
 }
 
@@ -1014,6 +1013,27 @@ mod tests {
             "type": "addNode", "nodeClass": "Object", "browseName": name
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn edits_return_the_view_focused_on_what_they_name() {
+        let state = opened();
+        let focus = NodeId::numeric(1, 1);
+        let view = state
+            .edit(|editor| {
+                assert_eq!(editor.set().nodes.len(), 2);
+                Ok(Some(focus.clone()))
+            })
+            .unwrap();
+        assert_eq!(view.focus_node_id, Some(focus));
+        assert_eq!(view.overview.nodes.len(), 2);
+
+        let err = AppState::default().edit(|_| Ok(None)).unwrap_err();
+        assert!(matches!(err, CommandError::NoDocument));
+        let err = state
+            .edit(|_| Err(CommandError::NothingCopied))
+            .unwrap_err();
+        assert!(matches!(err, CommandError::NothingCopied));
     }
 
     #[test]
