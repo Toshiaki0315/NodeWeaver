@@ -1,9 +1,10 @@
-import { useId, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import type { ImportSource, NodeClass, UANode } from '../types/nodeset';
 import { NodeTree } from './NodeTree';
 import type { NewParent } from './MoveNodeForm';
 import { useI18n } from '../i18n/I18nProvider';
 import { NodeOptions } from './NodeOptions';
+import { Dialog } from './Dialog';
 
 /** 子を持てるノードクラス（取り込み先の親の候補） */
 const PARENT_CLASSES: NodeClass[] = ['Object', 'Variable', 'ObjectType', 'VariableType'];
@@ -50,12 +51,6 @@ export function ImportNodesDialog({
   }
   const canImport = source !== null && selected.length > 0;
 
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      onClose();
-    }
-  };
-
   const handleImport = (event: FormEvent) => {
     event.preventDefault();
     if (!source || !canImport) {
@@ -67,79 +62,71 @@ export function ImportNodesDialog({
   };
 
   return (
-    <div className="dialog-backdrop">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={`${id}-title`}
-        className="dialog import-dialog"
-        onKeyDown={handleKeyDown}
-      >
-        <h2 id={`${id}-title`}>{t.importNodesTitle}</h2>
-        <p className="dialog-help">{t.importNodesHelp}</p>
-        <div className="import-source">
-          <button type="button" onClick={onPickSource}>
-            {t.chooseImportSource}
-          </button>
-          <span className={source ? 'import-source-name' : 'placeholder'}>
-            {source ? source.name : t.noImportSource}
-          </span>
-        </div>
-        <form onSubmit={handleImport}>
-          {source && (
-            <div className="import-tree">
-              <NodeTree
-                key={source.name}
-                nodes={source.nodes}
-                tree={source.tree}
-                selectedIndex={selected.length > 0 ? selected[selected.length - 1] : null}
-                selectedIndexes={selected}
-                onSelect={(index) => setSelected([index])}
-                onSelectMany={setSelected}
-              />
-              <p className="import-selection" aria-live="polite">
-                {selected.length > 0 && t.selectedNodes(selected.length)}
-              </p>
-            </div>
-          )}
-          <div className="import-parent">
-            <label htmlFor={`${id}-parent`}>{t.importParent}</label>
-            <input
-              id={`${id}-parent`}
-              list={`${id}-parents`}
-              value={parent}
-              placeholder={t.importParentPlaceholder}
-              onChange={(e) => setParent(e.target.value)}
-            />
-            <NodeOptions id={`${id}-parents`} candidates={parents} query={parent}>
-              <option value="i=85" label="Objects" />
-            </NodeOptions>
-            <label htmlFor={`${id}-reference`}>ReferenceType</label>
-            <select
-              id={`${id}-reference`}
-              value={referenceType}
-              onChange={(e) => setReferenceType(e.target.value)}
-            >
-              {IMPORT_REFERENCE_TYPES.map((type) => (
-                <option key={type}>{type}</option>
-              ))}
-            </select>
-          </div>
-          {error && (
-            <p role="alert" className="error-text">
-              {error}
-            </p>
-          )}
-          <div className="dialog-buttons">
-            <button type="submit" disabled={!canImport}>
-              {t.importButton}
-            </button>
-            <button type="button" onClick={onClose}>
-              {t.close}
-            </button>
-          </div>
-        </form>
+    <Dialog titleId={`${id}-title`} className="import-dialog" onClose={onClose}>
+      <h2 id={`${id}-title`}>{t.importNodesTitle}</h2>
+      <p className="dialog-help">{t.importNodesHelp}</p>
+      <div className="import-source">
+        <button type="button" onClick={onPickSource}>
+          {t.chooseImportSource}
+        </button>
+        <span className={source ? 'import-source-name' : 'placeholder'}>
+          {source ? source.name : t.noImportSource}
+        </span>
       </div>
-    </div>
+      <form onSubmit={handleImport}>
+        {source && (
+          <div className="import-tree">
+            <NodeTree
+              key={source.name}
+              nodes={source.nodes}
+              tree={source.tree}
+              selectedIndex={selected.length > 0 ? selected[selected.length - 1] : null}
+              selectedIndexes={selected}
+              onSelect={(index) => setSelected([index])}
+              onSelectMany={setSelected}
+            />
+            <p className="import-selection" aria-live="polite">
+              {selected.length > 0 && t.selectedNodes(selected.length)}
+            </p>
+          </div>
+        )}
+        <div className="import-parent">
+          <label htmlFor={`${id}-parent`}>{t.importParent}</label>
+          <input
+            id={`${id}-parent`}
+            list={`${id}-parents`}
+            value={parent}
+            placeholder={t.importParentPlaceholder}
+            onChange={(e) => setParent(e.target.value)}
+          />
+          <NodeOptions id={`${id}-parents`} candidates={parents} query={parent}>
+            <option value="i=85" label="Objects" />
+          </NodeOptions>
+          <label htmlFor={`${id}-reference`}>ReferenceType</label>
+          <select
+            id={`${id}-reference`}
+            value={referenceType}
+            onChange={(e) => setReferenceType(e.target.value)}
+          >
+            {IMPORT_REFERENCE_TYPES.map((type) => (
+              <option key={type}>{type}</option>
+            ))}
+          </select>
+        </div>
+        {error && (
+          <p role="alert" className="error-text">
+            {error}
+          </p>
+        )}
+        <div className="dialog-buttons">
+          <button type="submit" disabled={!canImport}>
+            {t.importButton}
+          </button>
+          <button type="button" onClick={onClose}>
+            {t.close}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
