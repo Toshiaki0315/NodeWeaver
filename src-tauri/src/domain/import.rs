@@ -5,14 +5,12 @@ use std::collections::{HashMap, HashSet};
 use super::editor::{parent_node_id_mut, EditError, ParentLink};
 use super::hierarchy::is_child_reference;
 use super::references::defining_namespace;
-use super::standard_ids::ns0;
+use super::standard_ids::{ns0, HAS_SUBTYPE, ORGANIZES};
 use super::subtree::{topmost, Hierarchy, NodeIdAllocator};
 use super::{Alias, NodeId, NodeSet, QualifiedName, Reference, UANode};
 use crate::xml::value_ids::{map_value_ids, IdMapper};
 
-const HAS_SUBTYPE: &str = "HasSubtype";
 const OBJECTS_FOLDER: u32 = 85;
-const ORGANIZES: &str = "Organizes";
 
 /// `source` の `node_ids` のノードを子孫ごと `target` に取り込み、取り込んだ（最上位の）ノードの NodeId を返す。
 ///

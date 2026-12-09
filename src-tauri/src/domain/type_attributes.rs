@@ -56,7 +56,7 @@ impl ModellingRule {
     }
 }
 
-fn is_modelling_rule_reference(set: &NodeSet, reference: &Reference) -> bool {
+pub(super) fn is_modelling_rule_reference(set: &NodeSet, reference: &Reference) -> bool {
     reference.is_forward && is_reference_type(set, &reference.reference_type, HAS_MODELLING_RULE_ID)
 }
 

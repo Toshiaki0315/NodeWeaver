@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use super::editor::same_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
+use super::standard_ids::HAS_SUBTYPE;
 use super::{Identifier, NodeId, NodeSet, QualifiedName, UADataType, UANode, OPC_UA_NAMESPACE_URI};
 use crate::xml::typed_value::{
     read_value, EnumChoice, EnumLayout, FieldLayout, Rank, StructureLayout, TypeLayout, Value,
@@ -11,7 +12,6 @@ use crate::xml::typed_value::{
 use crate::xml::variant::{array_value_items, scalar_value_text, SCALAR_TYPES, TYPES_NAMESPACE};
 
 const HAS_ENCODING: &str = "HasEncoding";
-const HAS_SUBTYPE: &str = "HasSubtype";
 const DEFAULT_XML: &str = "Default XML";
 
 /// 基本モデルにある、組み込みスカラー型の派生型（基本モデルを参照用に読み込んでいなくても扱う）

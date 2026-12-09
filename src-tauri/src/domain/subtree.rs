@@ -6,10 +6,9 @@ use std::collections::{HashMap, HashSet};
 use super::editor::{parent_node_id_mut, same_reference_type, EditError, ParentLink};
 use super::hierarchy::{is_child_reference, is_hierarchical_reference_type};
 use super::lookup::{existing_node, node_position};
-use super::standard_ids::ns0;
+use super::standard_ids::{ns0, HAS_COMPONENT, HAS_PROPERTY, HAS_SUBTYPE, ORGANIZES};
 use super::{Identifier, NodeId, NodeSet, QualifiedName, Reference, UANode};
 
-const HAS_SUBTYPE: &str = "HasSubtype";
 const FOLDER_TYPE: u32 = 61;
 const PROPERTY_TYPE: u32 = 68;
 const OBJECTS_FOLDER: u32 = 85;
@@ -264,13 +263,13 @@ pub(super) fn child_reference_type(set: &NodeSet, parent: &NodeId, node: &UANode
             .and_then(|parent| set.type_definition(parent))
             == Some(ns0(FOLDER_TYPE));
     if parent_is_folder {
-        "Organizes".into()
+        ORGANIZES.into()
     } else if matches!(node, UANode::Variable(_))
         && set.type_definition(node) == Some(ns0(PROPERTY_TYPE))
     {
-        "HasProperty".into()
+        HAS_PROPERTY.into()
     } else {
-        "HasComponent".into()
+        HAS_COMPONENT.into()
     }
 }
 

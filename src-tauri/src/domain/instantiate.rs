@@ -9,17 +9,14 @@ use super::hierarchy::is_child_reference;
 use super::property::is_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
 use super::standard_ids::{
-    ns0, HAS_INTERFACE_ID, HAS_MODELLING_RULE_ID, HAS_SUBTYPE_ID, MANDATORY_ID, OBJECTS_FOLDER_ID,
+    ns0, HAS_INTERFACE_ID, HAS_MODELLING_RULE, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION, MANDATORY_ID,
+    OBJECTS_FOLDER_ID, ORGANIZES,
 };
-use super::type_attributes::modelling_rule;
+use super::type_attributes::{is_modelling_rule_reference, modelling_rule};
 use super::{
     defaults, NodeBase, NodeId, NodeSet, QualifiedName, Reference, UAMethod, UANode, UAObject,
     UAVariable,
 };
-
-/// 参照型と標準ノード（ns=0 の数値 NodeId）
-const ORGANIZES: &str = "Organizes";
-const HAS_TYPE_DEFINITION: &str = "HasTypeDefinition";
 
 /// `type_id` の型のインスタンスを作り、その NodeId を返す。`parent` が無ければ Objects フォルダの下に置く。
 /// 型は編集中の NodeSet になければ `library`（参照用 NodeSet）から探す。
@@ -177,7 +174,7 @@ fn declares_instances(set: &NodeSet, node: &UANode) -> bool {
 
 pub(super) fn mark_mandatory(declaration: &mut Declaration) {
     declaration.node.base_mut().references.push(Reference {
-        reference_type: "HasModellingRule".into(),
+        reference_type: HAS_MODELLING_RULE.into(),
         is_forward: true,
         target: ns0(MANDATORY_ID),
     });
@@ -283,11 +280,10 @@ fn type_definition_reference(target: NodeId) -> Reference {
 
 /// 親から子への参照（HasSubtype 以外の階層参照）か
 fn is_mandatory(set: &NodeSet, node: &UANode) -> bool {
-    node.base().references.iter().any(|r| {
-        r.is_forward
-            && r.target == ns0(MANDATORY_ID)
-            && is_reference_type(set, &r.reference_type, HAS_MODELLING_RULE_ID)
-    })
+    node.base()
+        .references
+        .iter()
+        .any(|r| r.target == ns0(MANDATORY_ID) && is_modelling_rule_reference(set, r))
 }
 
 /// `parent` の Mandatory な子（親から子への参照型, 子）。NodeSet 内の出現順
