@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import type { ModelTableEntry } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
 import { Dialog } from './Dialog';
+import { ErrorText } from './ErrorText';
 
 interface ModelInfoDialogProps {
   namespaceUris: string[];
@@ -328,11 +329,7 @@ export function ModelInfoDialog({
           </button>
         </div>
 
-        {error && (
-          <p role="alert" className="error-text">
-            {error}
-          </p>
-        )}
+        <ErrorText message={error} />
         <div className="dialog-buttons">
           <button type="button" onClick={onCancel}>
             {t.cancel}

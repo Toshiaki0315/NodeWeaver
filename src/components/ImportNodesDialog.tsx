@@ -5,6 +5,7 @@ import type { NewParent } from './MoveNodeForm';
 import { useI18n } from '../i18n/I18nProvider';
 import { NodeOptions } from './NodeOptions';
 import { Dialog } from './Dialog';
+import { ErrorText } from './ErrorText';
 
 /** 子を持てるノードクラス（取り込み先の親の候補） */
 const PARENT_CLASSES: NodeClass[] = ['Object', 'Variable', 'ObjectType', 'VariableType'];
@@ -113,11 +114,7 @@ export function ImportNodesDialog({
             ))}
           </select>
         </div>
-        {error && (
-          <p role="alert" className="error-text">
-            {error}
-          </p>
-        )}
+        <ErrorText message={error} />
         <div className="dialog-buttons">
           <button type="submit" disabled={!canImport}>
             {t.importButton}

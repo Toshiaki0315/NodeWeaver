@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react';
 import type { ExportFormat, ReleaseStatus } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
 import { Dialog } from './Dialog';
+import { ErrorText } from './ErrorText';
 
 /** 書き出すノード（選んだノードとその子孫か、すべて） */
 export type ExportScope = 'selected' | 'all';
@@ -110,11 +111,7 @@ export function ExportDialog({
             </label>
           ))}
         </fieldset>
-        {error && (
-          <p role="alert" className="error-text">
-            {error}
-          </p>
-        )}
+        <ErrorText message={error} />
         <div className="dialog-buttons">
           <button type="submit">{t.exportButton}</button>
           <button type="button" onClick={onClose}>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { XYPosition } from '@xyflow/react';
+import { ErrorText } from '../components/ErrorText';
 import { LANGUAGE_STORAGE_KEY, useI18n } from '../i18n/I18nProvider';
 import { describeError, type Localized } from '../i18n/describeError';
 import { isLanguage, type Messages } from '../i18n/messages';
@@ -154,11 +155,7 @@ export function NetworkApp() {
           </button>
         </div>
       </header>
-      {error && (
-        <p className="error-text network-error" role="alert">
-          {error(t)}
-        </p>
-      )}
+      <ErrorText message={error?.(t)} className="network-error" />
       {notice && (
         <p className="network-notice" role="status">
           {notice(t)}

@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { CsvRow } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
 import { Dialog } from './Dialog';
+import { ErrorText } from './ErrorText';
 
 interface CsvNodesDialogProps {
   /** 読み込んだ CSV のファイル名 */
@@ -72,11 +73,7 @@ export function CsvNodesDialog({
           </div>
         </>
       )}
-      {error && (
-        <p role="alert" className="error-text">
-          {error}
-        </p>
-      )}
+      <ErrorText message={error} />
       <div className="dialog-buttons">
         <button type="button" onClick={onAdd} disabled={adding === 0}>
           {t.addCsvNodes(adding)}
