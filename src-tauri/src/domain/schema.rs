@@ -237,8 +237,9 @@ pub fn xml_schema(set: &NodeSet, library: &ReferenceLibrary) -> String {
                      \x20     <xs:choice>\n",
                 );
                 for field in exported.fields() {
-                    out.push_str("  ");
-                    out.push_str(&xsd_field(set, types, field));
+                    for line in xsd_field(set, types, field).lines() {
+                        let _ = writeln!(out, "  {line}");
+                    }
                 }
                 out.push_str("      </xs:choice>\n    </xs:sequence>\n  </xs:complexType>\n");
             }
@@ -515,7 +516,20 @@ fn xsd_built_in(name: &str) -> (String, bool) {
 
 /// 構造体のフィールドの要素
 fn xsd_field(set: &NodeSet, types: &[Exported<'_>], field: &DataTypeField) -> String {
+    let name = escape(&field.name);
     let (type_name, nillable) = match (field_type(set, types, &field.data_type), is_array(field)) {
+        // Types.xsd に XmlElement という型は無く、任意の XML を持つ要素として書く
+        (FieldType::BuiltIn("XmlElement"), false) => {
+            return format!(
+                "      <xs:element name=\"{name}\" minOccurs=\"0\" nillable=\"true\">\n\
+                 \x20       <xs:complexType>\n\
+                 \x20         <xs:sequence>\n\
+                 \x20           <xs:any minOccurs=\"0\" processContents=\"lax\" />\n\
+                 \x20         </xs:sequence>\n\
+                 \x20       </xs:complexType>\n\
+                 \x20     </xs:element>\n"
+            );
+        }
         (FieldType::BuiltIn(name), false) => xsd_built_in(name),
         (FieldType::BuiltIn(name), true) => (format!("ua:ListOf{name}"), true),
         (FieldType::Local(name, complex), false) => (format!("tns:{name}"), complex),
@@ -524,8 +538,7 @@ fn xsd_field(set: &NodeSet, types: &[Exported<'_>], field: &DataTypeField) -> St
         (FieldType::Unknown(_), true) => ("ua:ListOfVariant".into(), true),
     };
     format!(
-        "      <xs:element name=\"{}\" type=\"{}\" minOccurs=\"0\"{} />\n",
-        escape(&field.name),
+        "      <xs:element name=\"{name}\" type=\"{}\" minOccurs=\"0\"{} />\n",
         escape(&type_name),
         if nillable { " nillable=\"true\"" } else { "" }
     )
@@ -969,6 +982,45 @@ mod tests {
         assert!(xsd.contains("  <xs:import namespace=\"urn:other:Types.xsd\" />\n"));
         assert!(complex_type(&xsd, "Imported").contains("<xs:extension base=\"ns2:Shared\">"));
         assert!(!complex_type(&xsd, "Base").contains("xs:extension"));
+    }
+
+    #[test]
+    fn writes_xml_element_fields_as_any_xml() {
+        // Types.xsd に XmlElement という型は無い
+        let set = crate::xml::read_nodeset(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:xml</Uri></NamespaceUris>
+  <UADataType NodeId="ns=1;i=1" BrowseName="1:Holder">
+    <DisplayName>Holder</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Holder"><Field Name="One" DataType="i=16"/><Field Name="Many" DataType="i=16" ValueRank="1"/></Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=2" BrowseName="1:Either">
+    <DisplayName>Either</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=12756</Reference></References>
+    <Definition Name="1:Either" IsUnion="true"><Field Name="Xml" DataType="i=16"/></Definition>
+  </UADataType>
+</UANodeSet>"#,
+        )
+        .unwrap();
+        let xsd = xml_schema(&set, &ReferenceLibrary::default());
+        for part in [
+            "      <xs:element name=\"One\" minOccurs=\"0\" nillable=\"true\">\n\
+             \x20       <xs:complexType>\n\
+             \x20         <xs:sequence>\n\
+             \x20           <xs:any minOccurs=\"0\" processContents=\"lax\" />\n\
+             \x20         </xs:sequence>\n\
+             \x20       </xs:complexType>\n\
+             \x20     </xs:element>\n\
+             \x20     <xs:element name=\"Many\" type=\"ua:ListOfXmlElement\" minOccurs=\"0\" nillable=\"true\" />\n",
+            // Union の中でも字下げをそろえる
+            "        <xs:element name=\"Xml\" minOccurs=\"0\" nillable=\"true\">\n\
+             \x20         <xs:complexType>\n",
+            "\n        </xs:element>\n      </xs:choice>\n",
+        ] {
+            assert!(xsd.contains(part), "missing:\n{part}\nin:\n{xsd}");
+        }
+        assert!(!xsd.contains("ua:XmlElement"), "{xsd}");
     }
 
     #[test]
