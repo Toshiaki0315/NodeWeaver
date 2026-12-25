@@ -105,8 +105,8 @@ pub fn export_nodes_with_references(
         ExportFormat::Csv => csv(table(set, library, node_ids)),
         ExportFormat::Markdown => markdown(table(set, library, node_ids)),
         ExportFormat::NodeSet => crate::xml::write_nodeset(&chosen()),
-        ExportFormat::XmlSchema => xml_schema(&chosen()),
-        ExportFormat::JsonSchema => json_schema(&chosen()),
+        ExportFormat::XmlSchema => xml_schema(&chosen(), library),
+        ExportFormat::JsonSchema => json_schema(&chosen(), library),
         ExportFormat::ModelDesign => {
             crate::xml::model_design::write_model_design(&to_model_design(&chosen()))
         }
@@ -592,7 +592,10 @@ in degrees</Description>
 </UANodeSet>"#;
         let set = crate::xml::read_nodeset(xml).unwrap();
         let xsd = export_nodes(&set, &[], ExportFormat::XmlSchema, &[]).unwrap();
-        assert_eq!(xsd, crate::domain::schema::xml_schema(&set));
+        assert_eq!(
+            xsd,
+            crate::domain::schema::xml_schema(&set, &ReferenceLibrary::default())
+        );
         // 選んだ DataType と、そのフィールドの DataType だけ
         let json = export_nodes(&set, &ids(&["ns=1;i=2"]), ExportFormat::JsonSchema, &[]).unwrap();
         let schema: serde_json::Value = serde_json::from_str(&json).unwrap();

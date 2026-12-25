@@ -176,18 +176,25 @@ impl Scope<'_> {
         }
     }
 
-    /// 名前空間の型を書く XML 名前空間（モデル表の XmlSchemaUri、無ければ名前空間 URI）
+    /// 名前空間番号 `index` の型を書く XML 名前空間
     fn xml_namespace(&self, index: u16) -> String {
-        let Some(uri) = self.uri(index).filter(|uri| uri != OPC_UA_NAMESPACE_URI) else {
-            return TYPES_NAMESPACE.to_string();
-        };
-        self.set
-            .models
-            .iter()
-            .find(|model| model.model_uri == uri)
-            .and_then(|model| model.xml_schema_uri.clone())
-            .unwrap_or(uri)
+        self.uri(index).map_or_else(
+            || TYPES_NAMESPACE.to_string(),
+            |uri| xml_namespace(self.set, &uri),
+        )
     }
+}
+
+/// 名前空間 `uri` の型を書く XML 名前空間（`set` のモデル表の XmlSchemaUri、無ければ `uri`）
+pub(super) fn xml_namespace(set: &NodeSet, uri: &str) -> String {
+    if uri == OPC_UA_NAMESPACE_URI {
+        return TYPES_NAMESPACE.to_string();
+    }
+    set.models
+        .iter()
+        .find(|model| model.model_uri == uri)
+        .and_then(|model| model.xml_schema_uri.clone())
+        .unwrap_or_else(|| uri.to_string())
 }
 
 /// DataType の定義をたどって値の型を作る

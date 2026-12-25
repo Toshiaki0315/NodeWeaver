@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::editor::{normalize_array_dimensions, EditError, MIN_VALUE_RANK};
-use super::instantiate::supertype;
+use super::instantiate::{supertype, Types};
 use super::lookup::node_position;
 use super::method_arguments::data_type_id;
 use super::property::find_property;
@@ -57,6 +57,40 @@ pub fn definition_kind(set: &NodeSet, data_type: &NodeId) -> Option<DefinitionKi
         |id| supertype(set, id),
         |id| set.find_node(id).is_some(),
     )
+}
+
+/// `type_id` の上位の型のうち、定義を持つ DataType とそのフィールド（最も上位の型から）。
+/// NodeId は編集中の NodeSet のものに直す（直せない DataType は空文字）。継承が循環していれば空
+pub(super) fn parent_definitions(
+    types: &Types<'_>,
+    type_id: &NodeId,
+) -> Vec<(NodeId, Vec<DataTypeField>)> {
+    let mut parents = Vec::new();
+    let mut visited = HashSet::from([type_id.clone()]);
+    let mut current = type_id.clone();
+    while let Some(parent) = types.supertype(&current) {
+        if !visited.insert(parent.clone()) {
+            return Vec::new();
+        }
+        if let Some((source, UANode::DataType(node))) = types.find(&parent) {
+            if let Some(definition) = &node.definition {
+                let mut fields = definition.fields.clone();
+                if let Some((_, mapping)) = source.reference {
+                    for field in &mut fields {
+                        field.data_type = data_type_id(source.set, &field.data_type)
+                            .ok()
+                            .and_then(|id| mapping.node_id(&id))
+                            .map(|id| id.to_string())
+                            .unwrap_or_default();
+                    }
+                }
+                parents.push((parent.clone(), fields));
+            }
+        }
+        current = parent;
+    }
+    parents.reverse();
+    parents
 }
 
 /// NodeSet の全ノードの [`definition_kind`]（`nodes` と同じ並び）。上位の型の対応を一度だけ調べる

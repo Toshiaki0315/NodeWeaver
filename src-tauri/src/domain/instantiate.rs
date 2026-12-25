@@ -306,6 +306,16 @@ impl<'a> Types<'a> {
         };
         Some((source, node))
     }
+
+    /// `type_id` の直接の上位の型（編集中の NodeSet の NodeId）
+    pub(super) fn supertype(&self, type_id: &NodeId) -> Option<NodeId> {
+        let (source, node) = self.find(type_id)?;
+        let parent = supertype(source.set, node.node_id())?;
+        match source.reference {
+            None => Some(parent),
+            Some((_, mapping)) => mapping.node_id(&parent),
+        }
+    }
 }
 
 fn type_definition_reference(target: NodeId) -> Reference {
