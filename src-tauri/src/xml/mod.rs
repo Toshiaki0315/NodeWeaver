@@ -3,6 +3,7 @@ pub(crate) mod element;
 pub mod enum_values;
 pub mod eu;
 pub mod model_design;
+pub mod prefixes;
 pub mod reader;
 pub mod typed_value;
 pub mod value_ids;
