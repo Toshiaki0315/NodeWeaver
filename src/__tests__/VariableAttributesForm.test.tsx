@@ -154,6 +154,20 @@ describe('VariableAttributesForm', () => {
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ accessLevel: 0x23 }));
   });
 
+  it('keeps the highest access bit as an unsigned number', () => {
+    const onUpdate = renderForm({ ...temperature, accessLevel: 0x80000401 } as VariableNode);
+    fireEvent.click(accessCheckbox('AccessLevel', 'CurrentWrite'));
+    apply();
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accessLevel: 0x80000403 }),
+    );
+    fireEvent.click(accessCheckbox('AccessLevel', 'CurrentRead'));
+    apply();
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accessLevel: 0x80000402 }),
+    );
+  });
+
   it('shows values it cannot edit as read-only XML and keeps them', () => {
     const raw = '<ListOfInt32><Int32>1</Int32><Int32>2</Int32></ListOfInt32>';
     const onUpdate = renderForm({ ...temperature, value: raw, valueRank: 2 } as VariableNode, null);

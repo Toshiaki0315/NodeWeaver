@@ -3,7 +3,7 @@
 /// UAVariable / UAVariableType の DataType（BaseDataType）
 pub const DATA_TYPE: &str = "i=24";
 pub const VALUE_RANK: i32 = -1;
-pub const ACCESS_LEVEL: u8 = 1;
+pub const ACCESS_LEVEL: u32 = 1;
 pub const EVENT_NOTIFIER: u8 = 0;
 pub const EXECUTABLE: bool = true;
 pub const IS_ABSTRACT: bool = false;

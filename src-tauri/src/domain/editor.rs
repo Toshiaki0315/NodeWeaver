@@ -193,9 +193,9 @@ pub enum Edit {
         #[serde(default)]
         array_dimensions: Option<String>,
         #[serde(default)]
-        access_level: Option<u8>,
+        access_level: Option<u32>,
         #[serde(default)]
-        user_access_level: Option<u8>,
+        user_access_level: Option<u32>,
         #[serde(default)]
         historizing: Option<bool>,
         #[serde(default)]
@@ -837,8 +837,8 @@ struct VariableUpdate {
     data_type: String,
     value_rank: i32,
     array_dimensions: Option<String>,
-    access_level: Option<u8>,
-    user_access_level: Option<u8>,
+    access_level: Option<u32>,
+    user_access_level: Option<u32>,
     historizing: Option<bool>,
     value: ValueEdit,
 }

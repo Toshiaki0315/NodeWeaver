@@ -148,7 +148,7 @@ const VALUE_RANKS: [(&str, i32); 5] = [
 ];
 
 /// AccessLevel 属性の値（名前, AccessLevel）。Read（1）は既定値
-const ACCESS_LEVELS: [(&str, u8); 6] = [
+const ACCESS_LEVELS: [(&str, u32); 6] = [
     ("Read", 1),
     ("None", 0),
     ("Write", 2),
@@ -366,7 +366,9 @@ pub fn value_rank_of(name: Option<&str>, array_dimensions: Option<&str>) -> i32 
     }
 }
 
-pub fn access_level_name(access_level: u8) -> Option<String> {
+/// 名前があるのは下位 8 ビットの組み合わせだけなので、上位の拡張ビット（AccessLevelEx）は見ない
+pub fn access_level_name(access_level: u32) -> Option<String> {
+    let access_level = access_level & 0xFF;
     let name = ACCESS_LEVELS
         .iter()
         .find(|(_, level)| *level == access_level)
@@ -374,7 +376,7 @@ pub fn access_level_name(access_level: u8) -> Option<String> {
     (access_level != 1).then(|| name.to_string())
 }
 
-pub fn access_level_of(name: Option<&str>) -> u8 {
+pub fn access_level_of(name: Option<&str>) -> u32 {
     name.and_then(|name| ACCESS_LEVELS.iter().find(|(n, _)| *n == name))
         .map_or(1, |(_, level)| *level)
 }
@@ -709,10 +711,12 @@ pub fn nodeset_file_name(path: &str) -> String {
     let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let mut stem = file;
     for suffix in [".xml", ".modeldesign"] {
-        if stem.len() >= suffix.len()
-            && stem[stem.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
-        {
-            stem = &stem[..stem.len() - suffix.len()];
+        let split = stem
+            .len()
+            .checked_sub(suffix.len())
+            .and_then(|at| stem.split_at_checked(at));
+        if let Some((rest, _)) = split.filter(|(_, end)| end.eq_ignore_ascii_case(suffix)) {
+            stem = rest;
         }
     }
     let stem = if stem.is_empty() { "Model" } else { stem };
@@ -1258,6 +1262,14 @@ mod tests {
         );
         assert_eq!(nodeset_file_name("Design"), "Design.NodeSet2.xml");
         assert_eq!(nodeset_file_name("/a/.xml"), "Model.NodeSet2.xml");
+        assert_eq!(
+            nodeset_file_name("/a/ボイラーA設計.xml"),
+            "ボイラーA設計.NodeSet2.xml"
+        );
+        assert_eq!(
+            nodeset_file_name("設計図面一覧表"),
+            "設計図面一覧表.NodeSet2.xml"
+        );
     }
 
     #[test]
@@ -1616,5 +1628,8 @@ mod tests {
             assert_eq!(access_level_name(level), name.map(String::from));
             assert_eq!(access_level_of(name), level);
         }
+        // 名前があるのは下位 8 ビットだけ。拡張ビット（AccessLevelEx）は名前の判定に使わない
+        assert_eq!(access_level_name(1025), None);
+        assert_eq!(access_level_name(1026), Some("Write".into()));
     }
 }

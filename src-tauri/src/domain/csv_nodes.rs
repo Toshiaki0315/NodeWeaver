@@ -191,7 +191,7 @@ struct NewNode {
 #[derive(Default)]
 struct Design {
     value_rank: Option<i32>,
-    access_level: Option<u8>,
+    access_level: Option<u32>,
     /// Value の XML
     value: Option<String>,
     unit: Option<EuInformation>,
@@ -603,7 +603,7 @@ fn read_design(
 }
 
 /// AccessLevel の列の値（Read・Write・ReadWrite、R・W・RW、またはビットの数）
-fn access_level(text: &str) -> Option<u8> {
+fn access_level(text: &str) -> Option<u32> {
     match text.to_ascii_lowercase().as_str() {
         "read" | "r" => Some(1),
         "write" | "w" => Some(2),
@@ -1034,7 +1034,8 @@ mod tests {
         assert_eq!(access_level("w"), Some(2));
         assert_eq!(access_level("ReadWrite"), Some(3));
         assert_eq!(access_level("15"), Some(15));
-        assert_eq!(access_level("256"), None);
+        assert_eq!(access_level("1025"), Some(1025));
+        assert_eq!(access_level("4294967296"), None);
         assert_eq!(unit("cel").unwrap().display_name.text, "°C");
         assert_eq!(unit("%").unwrap().description.text, "percent");
         assert_eq!(unit("Metre").unwrap().display_name.text, "m");

@@ -660,4 +660,24 @@ mod tests {
         );
         assert_eq!(target, before);
     }
+
+    #[test]
+    fn imports_a_node_that_organizes_a_node_outside_the_source() {
+        let source = read(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:source</Uri></NamespaceUris>
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Plant">
+    <DisplayName>Plant</DisplayName>
+    <References><Reference ReferenceType="Organizes">i=2253</Reference></References>
+  </UAObject>
+</UANodeSet>"#,
+        );
+        let mut target = read(TARGET);
+        let before = target.nodes.len();
+        let imported = import_nodes(&mut target, &source, &ids(&["ns=1;i=1"]), None).unwrap();
+        assert_eq!(target.nodes.len(), before + 1);
+        assert!(
+            refs(&target, &imported[0].to_string()).contains(&"Organizes true i=2253".to_string())
+        );
+    }
 }
