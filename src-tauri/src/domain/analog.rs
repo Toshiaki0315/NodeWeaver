@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::editor::{delete_node, next_numeric_node_id, EditError};
 use super::instantiate::supertype;
@@ -29,6 +29,29 @@ const ENGINEERING_UNITS: &str = "EngineeringUnits";
 const EU_RANGE: &str = "EURange";
 const INSTRUMENT_RANGE: &str = "InstrumentRange";
 
+/// アナログ値のプロパティの種類
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AnalogProperty {
+    EngineeringUnits,
+    EuRange,
+    InstrumentRange,
+}
+
+impl AnalogProperty {
+    fn name(self) -> &'static str {
+        match self {
+            Self::EngineeringUnits => ENGINEERING_UNITS,
+            Self::EuRange => EU_RANGE,
+            Self::InstrumentRange => INSTRUMENT_RANGE,
+        }
+    }
+
+    fn browse_name(self) -> QualifiedName {
+        QualifiedName::new(0, self.name())
+    }
+}
+
 /// アナログ値のプロパティ（無いもの・読めないものは None）
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,22 +62,19 @@ pub struct AnalogView {
     pub eu_range: Option<Range>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instrument_range: Option<Range>,
+    /// ノードはあるが、値が無いか読めないプロパティ
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<AnalogProperty>,
 }
 
-/// アナログ値のプロパティの変更。None のプロパティは削除する
+/// アナログ値のプロパティの変更。None のプロパティは、`keep` に無ければ削除する
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct AnalogUpdate {
     pub engineering_units: Option<EuInformation>,
     pub eu_range: Option<Range>,
     pub instrument_range: Option<Range>,
-}
-
-fn property_name(name: &str) -> QualifiedName {
-    QualifiedName::new(0, name)
-}
-
-fn property_value<'a>(set: &'a NodeSet, owner: &NodeId, name: &str) -> Option<&'a str> {
-    find_property(set, owner, &property_name(name)).and_then(|(_, var)| var.value.as_deref())
+    /// None でも削除せず、今のまま残すプロパティ
+    pub keep: Vec<AnalogProperty>,
 }
 
 /// `type_id` か、その（NodeSet 内でたどれる）上位の型が標準のアナログ値の型か
@@ -74,32 +94,79 @@ fn is_analog_type(set: &NodeSet, type_id: &NodeId) -> bool {
 /// アナログ値の型（の派生型）か、そのインスタンスか、いずれかのプロパティを持つものをアナログ値とする
 pub fn analog_view(set: &NodeSet, node: &UANode) -> Option<AnalogView> {
     let owner = node.node_id();
-    let is_analog = match node {
-        UANode::Variable(_) => set
-            .type_definition(node)
-            .is_some_and(|type_id| is_analog_type(set, &type_id)),
-        UANode::VariableType(_) => is_analog_type(set, owner),
-        _ => return None,
-    } || [ENGINEERING_UNITS, EU_RANGE, INSTRUMENT_RANGE]
-        .iter()
-        .any(|name| find_property(set, owner, &property_name(name)).is_some());
-    is_analog.then(|| AnalogView {
-        engineering_units: property_value(set, owner, ENGINEERING_UNITS)
-            .and_then(eu_information_from_value),
-        eu_range: property_value(set, owner, EU_RANGE).and_then(range_from_value),
-        instrument_range: property_value(set, owner, INSTRUMENT_RANGE).and_then(range_from_value),
-    })
+    if !matches!(node, UANode::Variable(_) | UANode::VariableType(_)) {
+        return None;
+    }
+    let find = |property: AnalogProperty| {
+        find_property(set, owner, &property.browse_name()).map(|(_, var)| var)
+    };
+    let units = find(AnalogProperty::EngineeringUnits);
+    let eu_range = find(AnalogProperty::EuRange);
+    let instrument_range = find(AnalogProperty::InstrumentRange);
+    let has_property = units.or(eu_range).or(instrument_range).is_some();
+    if !has_property && !has_analog_type(set, node) {
+        return None;
+    }
+
+    let mut unreadable = Vec::new();
+    let view = AnalogView {
+        engineering_units: read(
+            units,
+            eu_information_from_value,
+            AnalogProperty::EngineeringUnits,
+            &mut unreadable,
+        ),
+        eu_range: read(
+            eu_range,
+            range_from_value,
+            AnalogProperty::EuRange,
+            &mut unreadable,
+        ),
+        instrument_range: read(
+            instrument_range,
+            range_from_value,
+            AnalogProperty::InstrumentRange,
+            &mut unreadable,
+        ),
+        unreadable: Vec::new(),
+    };
+    Some(AnalogView { unreadable, ..view })
 }
 
-/// プロパティの定義（BrowseName, DataType, インスタンス宣言での ModellingRule）
+/// アナログ値の型（の派生型）か、そのインスタンスか
+fn has_analog_type(set: &NodeSet, node: &UANode) -> bool {
+    match node {
+        UANode::VariableType(_) => is_analog_type(set, node.node_id()),
+        _ => set
+            .type_definition(node)
+            .is_some_and(|type_id| is_analog_type(set, &type_id)),
+    }
+}
+
+/// プロパティの値を読む。プロパティがあるのに値を読めなければ `unreadable` に加える
+fn read<T>(
+    variable: Option<&UAVariable>,
+    parse: fn(&str) -> Option<T>,
+    property: AnalogProperty,
+    unreadable: &mut Vec<AnalogProperty>,
+) -> Option<T> {
+    let value = variable?.value.as_deref().and_then(parse);
+    if value.is_none() {
+        unreadable.push(property);
+    }
+    value
+}
+
+/// プロパティの定義（種類, DataType, インスタンス宣言での ModellingRule）
 struct PropertyKind {
-    name: &'static str,
+    property: AnalogProperty,
     data_type: u32,
     rule: u32,
 }
 
 /// Variable・VariableType のアナログ値のプロパティを置き換える。
-/// 無いプロパティは作り（型やインスタンス宣言なら ModellingRule も付ける）、None にしたものは削除する
+/// 無いプロパティは作り（型やインスタンス宣言なら ModellingRule も付ける）、
+/// None にしたものは、`keep` に無ければ削除する
 pub(super) fn update_analog(
     set: &mut NodeSet,
     owner: &NodeId,
@@ -126,7 +193,7 @@ pub(super) fn update_analog(
     let properties = [
         (
             PropertyKind {
-                name: ENGINEERING_UNITS,
+                property: AnalogProperty::EngineeringUnits,
                 data_type: EU_INFORMATION_ID,
                 rule: OPTIONAL_ID,
             },
@@ -137,7 +204,7 @@ pub(super) fn update_analog(
         ),
         (
             PropertyKind {
-                name: EU_RANGE,
+                property: AnalogProperty::EuRange,
                 data_type: RANGE_ID,
                 rule: MANDATORY_ID,
             },
@@ -145,7 +212,7 @@ pub(super) fn update_analog(
         ),
         (
             PropertyKind {
-                name: INSTRUMENT_RANGE,
+                property: AnalogProperty::InstrumentRange,
                 data_type: RANGE_ID,
                 rule: OPTIONAL_ID,
             },
@@ -153,6 +220,9 @@ pub(super) fn update_analog(
         ),
     ];
     for (kind, value) in properties {
+        if value.is_none() && update.keep.contains(&kind.property) {
+            continue;
+        }
         set_property(set, owner, &kind, value, is_declaration)?;
     }
     Ok(())
@@ -165,7 +235,7 @@ fn set_property(
     value: Option<String>,
     is_declaration: bool,
 ) -> Result<(), EditError> {
-    let existing = find_property(set, owner, &property_name(kind.name))
+    let existing = find_property(set, owner, &kind.property.browse_name())
         .map(|(index, var)| (index, var.base.node_id.clone()));
     match (existing, value) {
         (Some((_, property_id)), None) => delete_node(set, &property_id),
@@ -192,7 +262,7 @@ fn new_property(
     is_declaration: bool,
 ) -> UAVariable {
     let node_id = next_numeric_node_id(set, owner.namespace_index);
-    let mut base = NodeBase::new(node_id, property_name(kind.name));
+    let mut base = NodeBase::new(node_id, kind.property.browse_name());
     base.references = vec![
         Reference {
             reference_type: alias_or_node_id(set, HAS_PROPERTY_ID),
@@ -297,11 +367,12 @@ mod tests {
             engineering_units: units,
             eu_range: eu,
             instrument_range: instrument,
+            keep: Vec::new(),
         }
     }
 
     fn property<'a>(editor: &'a NodeSetEditor, owner: &str, name: &str) -> Option<&'a UAVariable> {
-        find_property(editor.set(), &id(owner), &property_name(name)).map(|(_, var)| var)
+        find_property(editor.set(), &id(owner), &QualifiedName::new(0, name)).map(|(_, var)| var)
     }
 
     #[test]
@@ -339,6 +410,7 @@ mod tests {
                 engineering_units: Some(celsius()),
                 eu_range: Some(range(-20.0, 120.0)),
                 instrument_range: Some(range(-50.0, 200.0)),
+                unreadable: Vec::new(),
             })
         );
         // 今のプロパティは値だけ変え、新しいプロパティは Alias の DataType で作る
@@ -385,6 +457,71 @@ mod tests {
             view(&editor, "ns=1;i=1").unwrap().engineering_units,
             Some(celsius())
         );
+    }
+
+    /// Value の無い EURange と、有限の数でない InstrumentRange を持つ Variable
+    fn editor_with_unreadable_ranges() -> NodeSetEditor {
+        let xml = XML
+            .replace("<uax:Low>0</uax:Low>", "<uax:Low>-INF</uax:Low>")
+            .replace(r#"BrowseName="EURange""#, r#"BrowseName="InstrumentRange""#)
+            .replace(
+                r#"<Reference ReferenceType="HasProperty">ns=1;i=2</Reference>"#,
+                r#"<Reference ReferenceType="HasProperty">ns=1;i=2</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=4</Reference>"#,
+            )
+            .replace(
+                "</UANodeSet>",
+                r#"<UAVariable NodeId="ns=1;i=4" BrowseName="EURange" DataType="Range"><DisplayName>EURange</DisplayName></UAVariable></UANodeSet>"#,
+            );
+        NodeSetEditor::new(crate::xml::read_nodeset(&xml).unwrap())
+    }
+
+    #[test]
+    fn reports_properties_whose_value_is_missing_or_unreadable() {
+        let editor = editor_with_unreadable_ranges();
+        assert_eq!(
+            view(&editor, "ns=1;i=1"),
+            Some(AnalogView {
+                unreadable: vec![AnalogProperty::EuRange, AnalogProperty::InstrumentRange],
+                ..AnalogView::default()
+            })
+        );
+    }
+
+    #[test]
+    fn keeps_the_properties_it_is_told_to_keep() {
+        let mut editor = editor_with_unreadable_ranges();
+        let before = editor.set().clone();
+        let mut edit = update("ns=1;i=1", Some(celsius()), None, None);
+        if let Edit::UpdateAnalogProperties { keep, .. } = &mut edit {
+            *keep = vec![AnalogProperty::EuRange, AnalogProperty::InstrumentRange];
+        }
+        editor.apply(edit).unwrap();
+        for raw in ["ns=1;i=2", "ns=1;i=4"] {
+            assert_eq!(
+                editor.set().find_node(&id(raw)),
+                before.find_node(&id(raw)),
+                "{raw}"
+            );
+        }
+        assert_eq!(
+            view(&editor, "ns=1;i=1").unwrap().engineering_units,
+            Some(celsius())
+        );
+
+        // 残すと言われなければ、値の無いプロパティも削除し、値を渡せば設定する
+        editor
+            .apply(update("ns=1;i=1", None, Some(range(0.0, 1.0)), None))
+            .unwrap();
+        assert_eq!(
+            view(&editor, "ns=1;i=1"),
+            Some(AnalogView {
+                eu_range: Some(range(0.0, 1.0)),
+                ..AnalogView::default()
+            })
+        );
+        assert!(editor.set().find_node(&id("ns=1;i=2")).is_none());
+        assert!(editor.set().find_node(&id("ns=1;i=4")).is_some());
     }
 
     #[test]
@@ -454,6 +591,20 @@ mod tests {
             edit,
             update("ns=1;i=1", Some(units), Some(range(0.0, 100.0)), None)
         );
+        let edit: Edit = serde_json::from_str(
+            r#"{"type":"updateAnalogProperties","nodeId":"ns=1;i=1","keep":["engineeringUnits","euRange"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            edit,
+            Edit::UpdateAnalogProperties {
+                node_id: id("ns=1;i=1"),
+                engineering_units: None,
+                eu_range: None,
+                instrument_range: None,
+                keep: vec![AnalogProperty::EngineeringUnits, AnalogProperty::EuRange],
+            }
+        );
         let json = serde_json::to_value(AnalogView {
             eu_range: Some(range(0.0, 1.5)),
             ..AnalogView::default()
@@ -463,5 +614,11 @@ mod tests {
             json,
             serde_json::json!({"euRange": {"low": 0.0, "high": 1.5}})
         );
+        let json = serde_json::to_value(AnalogView {
+            unreadable: vec![AnalogProperty::InstrumentRange],
+            ..AnalogView::default()
+        })
+        .unwrap();
+        assert_eq!(json, serde_json::json!({"unreadable": ["instrumentRange"]}));
     }
 }

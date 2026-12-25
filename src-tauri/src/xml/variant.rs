@@ -4,6 +4,8 @@ use quick_xml::events::Event;
 use quick_xml::Reader;
 use thiserror::Error;
 
+use super::element::cdata_text;
+
 /// OPC UA の型の XML 名前空間（Variant の要素はこの名前空間に属する）
 pub(crate) const TYPES_NAMESPACE: &str = "http://opcfoundation.org/UA/2008/02/Types.xsd";
 
@@ -90,6 +92,7 @@ fn element_text(reader: &mut Reader<&[u8]>, name: &str) -> Option<String> {
     loop {
         match reader.read_event().ok()? {
             Event::Text(t) => text.push_str(&t.unescape().ok()?),
+            Event::CData(data) => text.push_str(&cdata_text(data)?),
             Event::End(end) if local_name(end.local_name().as_ref())? == name => return Some(text),
             _ => return None,
         }
@@ -438,6 +441,20 @@ mod tests {
         assert_eq!(
             VariantError::UnsupportedType("Guid".into()).to_string(),
             "Values of type Guid cannot be edited"
+        );
+    }
+
+    #[test]
+    fn reads_values_written_as_cdata() {
+        assert_eq!(
+            scalar_value_text("<String>a<![CDATA[ <b> &amp; ]]></String>").as_deref(),
+            Some("a <b> &amp; ")
+        );
+        assert_eq!(
+            array_value_items(
+                "<ListOfString><String><![CDATA[x]]></String><String>y</String></ListOfString>"
+            ),
+            Some(("String", vec!["x".to_string(), "y".to_string()]))
         );
     }
 }

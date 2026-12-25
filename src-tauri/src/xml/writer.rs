@@ -877,4 +877,25 @@ mod tests {
         // 2 回目以降の書き出しは安定している
         assert_eq!(write_nodeset(&read_nodeset(&rewritten).unwrap()), rewritten);
     }
+
+    #[test]
+    fn keeps_the_namespaces_declared_on_the_value_element() {
+        let xml = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <UAVariable NodeId="ns=1;i=1" BrowseName="1:A"><DisplayName>A</DisplayName>
+    <Value xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd"><uax:String>hi</uax:String></Value></UAVariable>
+  <UAVariableType NodeId="ns=1;i=2" BrowseName="1:B"><DisplayName>B</DisplayName>
+    <Value xmlns="urn:a&amp;b"><!-- <c> --><X><Y/></X></Value></UAVariableType>
+</UANodeSet>"#;
+        let set = read_nodeset(xml).unwrap();
+        let written = write_nodeset(&set);
+        assert!(
+            written.contains(r#"<uax:String xmlns:uax="http://opcfoundation.org/UA/2008/02/Types.xsd">hi</uax:String>"#),
+            "{written}"
+        );
+        assert!(
+            written.contains(r#"<!-- <c> --><X xmlns="urn:a&amp;b"><Y/></X>"#),
+            "{written}"
+        );
+        assert_eq!(read_nodeset(&written).unwrap(), set);
+    }
 }

@@ -7,7 +7,7 @@ use thiserror::Error;
 
 use super::access::{update_access, AccessAttributes};
 use super::addin::default_instance_browse_name;
-use super::analog::{update_analog, AnalogUpdate};
+use super::analog::{update_analog, AnalogProperty, AnalogUpdate};
 use super::csv_nodes::CsvError;
 use super::definition::update_definition;
 use super::design_notes::{set_design_notes, DesignNotes};
@@ -174,7 +174,8 @@ pub enum Edit {
         #[serde(default)]
         inverse_name: Option<LocalizedText>,
     },
-    /// アナログ値の EngineeringUnits・EURange・InstrumentRange プロパティを置き換える。省略したものは削除する
+    /// アナログ値の EngineeringUnits・EURange・InstrumentRange プロパティを置き換える。
+    /// 省略したものは、`keep` に無ければ削除する
     UpdateAnalogProperties {
         node_id: NodeId,
         #[serde(default)]
@@ -183,6 +184,8 @@ pub enum Edit {
         eu_range: Option<Range>,
         #[serde(default)]
         instrument_range: Option<Range>,
+        #[serde(default)]
+        keep: Vec<AnalogProperty>,
     },
     /// Variable / VariableType の DataType などの属性と Value を更新する。
     /// アクセス属性（`access_level` など）は Variable にだけ適用し、省略時は変えない
@@ -682,11 +685,13 @@ fn apply_edit(
             engineering_units,
             eu_range,
             instrument_range,
+            keep,
         } => {
             let update = AnalogUpdate {
                 engineering_units,
                 eu_range,
                 instrument_range,
+                keep,
             };
             update_analog(set, &node_id, update)?;
             Ok(Some(node_id))

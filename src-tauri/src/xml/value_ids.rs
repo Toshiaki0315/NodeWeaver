@@ -3,6 +3,7 @@
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
+use super::element::cdata_text;
 use super::variant::escape;
 use crate::domain::NodeId;
 
@@ -41,25 +42,28 @@ fn replacements(
     let mut replacements = Vec::new();
     loop {
         let start = usize::try_from(reader.buffer_position()).ok()?;
-        match reader.read_event().ok()? {
-            Event::Start(element) => open.push(element.local_name().as_ref().to_vec()),
+        let value = match reader.read_event().ok()? {
+            Event::Start(element) => {
+                open.push(element.local_name().as_ref().to_vec());
+                continue;
+            }
             Event::End(_) => {
                 open.pop();
+                continue;
             }
-            Event::Text(text) => {
-                let end = usize::try_from(reader.buffer_position()).ok()?;
-                let value = text.unescape().ok()?;
-                let mapped = match open.last().map(Vec::as_slice) {
-                    Some(b"Identifier") => mapped_node_id(value.trim(), mapper),
-                    Some(b"NamespaceIndex") => mapped_namespace(value.trim(), mapper),
-                    _ => None,
-                };
-                if let Some(mapped) = mapped {
-                    replacements.push((start..end, escape(&mapped)));
-                }
-            }
+            Event::Text(text) => text.unescape().ok()?.into_owned(),
+            Event::CData(data) => cdata_text(data)?,
             Event::Eof => break,
-            _ => {}
+            _ => continue,
+        };
+        let mapped = match open.last().map(Vec::as_slice) {
+            Some(b"Identifier") => mapped_node_id(value.trim(), mapper),
+            Some(b"NamespaceIndex") => mapped_namespace(value.trim(), mapper),
+            _ => None,
+        };
+        if let Some(mapped) = mapped {
+            let end = usize::try_from(reader.buffer_position()).ok()?;
+            replacements.push((start..end, escape(&mapped)));
         }
     }
     open.is_empty().then_some(replacements)
@@ -154,5 +158,16 @@ mod tests {
         ] {
             assert_eq!(map_value_ids(raw, &mut mapper), raw, "{raw}");
         }
+    }
+
+    #[test]
+    fn maps_ids_written_as_cdata() {
+        assert_eq!(
+            map_value_ids(
+                "<A><Identifier><![CDATA[ns=1;s=a&b]]></Identifier><NamespaceIndex><![CDATA[1]]></NamespaceIndex><Text><![CDATA[1]]></Text></A>",
+                &mut Shift
+            ),
+            "<A><Identifier>ns=3;s=a&amp;b</Identifier><NamespaceIndex>3</NamespaceIndex><Text><![CDATA[1]]></Text></A>"
+        );
     }
 }

@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import type { FieldLayout, TypeLayout, Value } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
 import {
@@ -194,14 +194,27 @@ interface MatrixEditorProps {
 function MatrixEditor({ legend, layout, dimensions, items, onChange }: MatrixEditorProps) {
   const id = useId();
   const { t } = useI18n();
-  const resize = (axis: number, text: string) =>
+  // 大きさを変え始める前の値。入力の途中（2 → 12 の「1」など）で一度小さくなっても、
+  // 消えた要素を戻せるように、要素を編集するまで覚えておく
+  const original = useRef<{ dimensions: number[]; items: Value[] } | null>(null);
+  const resize = (axis: number, text: string) => {
+    original.current ??= { dimensions, items };
     onChange(
       resizeMatrix(
         layout,
-        { dimensions, items },
+        original.current,
         dimensions.map((size, k) => (k === axis ? parseSize(text) : size)),
       ),
     );
+  };
+  const editItem = (index: number, value: Value) => {
+    original.current = null;
+    onChange({
+      kind: 'matrix',
+      dimensions,
+      items: items.map((old, i) => (i === index ? value : old)),
+    });
+  };
 
   return (
     <fieldset className="value-items">
@@ -228,13 +241,7 @@ function MatrixEditor({ legend, layout, dimensions, items, onChange }: MatrixEdi
               label={`[${matrixPosition(index, dimensions).join(', ')}]`}
               layout={layout}
               value={item}
-              onChange={(value) =>
-                onChange({
-                  kind: 'matrix',
-                  dimensions,
-                  items: items.map((old, i) => (i === index ? value : old)),
-                })
-              }
+              onChange={(value) => editItem(index, value)}
             />
           </div>
         ))}

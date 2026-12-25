@@ -439,6 +439,28 @@ describe('VariableAttributesForm', () => {
       );
     });
 
+    it('keeps the items while a size is being typed', () => {
+      renderForm({ ...grid, value: '<Matrix/>' } as VariableNode, view);
+      // 2 → 12 と入力する途中で、一度 1 や空になる
+      change('Dimension 1', '1');
+      expect(screen.queryByLabelText('[1, 0]')).toBeNull();
+      change('Dimension 1', '');
+      change('Dimension 2', '3');
+      change('Dimension 1', '12');
+      expect(screen.getByLabelText('[0, 1]')).toHaveValue('2');
+      expect(screen.getByLabelText('[1, 0]')).toHaveValue('3');
+      expect(screen.getByLabelText('[1, 1]')).toHaveValue('4');
+      expect(screen.getByLabelText('[11, 2]')).toHaveValue('');
+    });
+
+    it('keeps an item edited after the matrix was made smaller', () => {
+      renderForm({ ...grid, value: '<Matrix/>' } as VariableNode, view);
+      change('Dimension 1', '1');
+      change('[0, 1]', '20');
+      change('Dimension 1', '2');
+      expect(screen.getByLabelText('[0, 1]')).toHaveValue('20');
+    });
+
     it('treats an invalid size as zero', () => {
       const onUpdate = renderForm({ ...grid, value: '<Matrix/>' } as VariableNode, view);
       change('Dimension 1', '');

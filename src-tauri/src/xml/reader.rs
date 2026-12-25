@@ -13,6 +13,7 @@ use crate::domain::{
     UAVariableType,
 };
 
+use super::prefixes::declare_on_elements;
 use super::{validate_non_empty_xml, XmlError, ROOT_ATTRIBUTES};
 
 /// 読み込み時に NodeWeaver のモデルへ取り込めず捨てた内容の一覧。
@@ -336,6 +337,22 @@ impl Parser<'_> {
         Ok(inner.trim().to_string())
     }
 
+    /// `Value` 要素の内容。`Value` 自身にある名前空間の宣言は、内容だけで意味が決まるように中の要素へ移す
+    fn read_value(&mut self, element: &Element) -> Result<String, XmlError> {
+        let declarations: Vec<(String, String)> = element
+            .attributes
+            .iter()
+            .filter(|(name, _)| name == "xmlns" || name.starts_with("xmlns:"))
+            .cloned()
+            .collect();
+        let raw = self.read_inner_raw(element)?;
+        Ok(if declarations.is_empty() {
+            raw
+        } else {
+            declare_on_elements(&raw, &declarations)
+        })
+    }
+
     /// 要素直下のテキスト（CDATA 含む）を前後の空白を除いて返す。子要素は読み飛ばす。
     fn read_text(&mut self, element: &Element) -> Result<String, XmlError> {
         let mut text = String::new();
@@ -613,7 +630,7 @@ impl Parser<'_> {
                         p.read_role_permissions(&child, &mut base.role_permissions)?
                     }
                     ("Value", NodeClass::Variable | NodeClass::VariableType) if value.is_none() => {
-                        value = Some(p.read_inner_raw(&child)?)
+                        value = Some(p.read_value(&child)?)
                     }
                     ("Definition", NodeClass::DataType) if definition.is_none() => {
                         definition = Some(p.read_definition(&child)?)
