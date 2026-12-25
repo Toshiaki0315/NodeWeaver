@@ -52,11 +52,17 @@ pub struct MethodArguments {
 
 /// `method` の引数を読む
 pub fn method_arguments(set: &NodeSet, method: &NodeId) -> MethodArguments {
-    let read =
-        |direction: ArgumentDirection| match find_property(set, method, &direction.browse_name()) {
-            Some((_, var)) => arguments_from_value(var.value.as_deref().unwrap_or_default()),
-            None => Some(Vec::new()),
-        };
+    read_arguments(|name| find_property(set, method, name).map(|(_, var)| var))
+}
+
+/// `property`（名前から Method のプロパティを探す）で引数を読む
+pub(super) fn read_arguments<'a>(
+    property: impl Fn(&QualifiedName) -> Option<&'a UAVariable>,
+) -> MethodArguments {
+    let read = |direction: ArgumentDirection| match property(&direction.browse_name()) {
+        Some(var) => arguments_from_value(var.value.as_deref().unwrap_or_default()),
+        None => Some(Vec::new()),
+    };
     MethodArguments {
         input: read(ArgumentDirection::Input),
         output: read(ArgumentDirection::Output),

@@ -3,7 +3,7 @@
 use super::editor::{EditError, ParentLink};
 use super::import::import_nodes;
 use super::subtree::{child_reference_type, parent_reference_type, topmost};
-use super::{NodeId, NodeSet, UANode};
+use super::{NodeId, NodeSet, ReferenceLibrary, UANode};
 
 /// コピーしたノード。コピーした時点の NodeSet の写しを持つので、
 /// コピーの後で元の NodeSet を変えたり閉じたりしても貼り付けられる
@@ -15,7 +15,12 @@ pub struct CopiedNodes {
 }
 
 impl CopiedNodes {
-    pub fn new(set: &NodeSet, node_ids: &[NodeId]) -> Result<Self, EditError> {
+    /// `library`（参照用 NodeSet）の参照型も使って、選んだノードの祖先と子孫を見分ける
+    pub fn new(
+        set: &NodeSet,
+        library: &ReferenceLibrary,
+        node_ids: &[NodeId],
+    ) -> Result<Self, EditError> {
         if node_ids.is_empty() {
             return Err(EditError::EmptySelection);
         }
@@ -24,7 +29,7 @@ impl CopiedNodes {
         }
         Ok(Self {
             source: set.clone(),
-            roots: topmost(set, node_ids),
+            roots: topmost(set, library, node_ids),
         })
     }
 
@@ -43,6 +48,7 @@ impl CopiedNodes {
 pub(super) fn paste_nodes(
     target: &mut NodeSet,
     copied: &CopiedNodes,
+    library: &ReferenceLibrary,
     parent: Option<&NodeId>,
 ) -> Result<Vec<NodeId>, EditError> {
     if let Some(parent) = parent {
@@ -72,7 +78,7 @@ pub(super) fn paste_nodes(
         );
         let link = parent.filter(|_| is_instance).map(|parent| ParentLink {
             node_id: parent.clone(),
-            reference_type: parent_reference_type(&copied.source, root)
+            reference_type: parent_reference_type(&copied.source, library, root)
                 .unwrap_or_else(|| child_reference_type(target, parent, node)),
         });
         match groups
@@ -86,7 +92,13 @@ pub(super) fn paste_nodes(
 
     let mut pasted = Vec::with_capacity(copied.roots.len());
     for (link, members) in groups {
-        pasted.extend(import_nodes(target, &copied.source, &members, link)?);
+        pasted.extend(import_nodes(
+            target,
+            &copied.source,
+            library,
+            &members,
+            link,
+        )?);
     }
     Ok(pasted)
 }
@@ -187,14 +199,23 @@ mod tests {
     #[test]
     fn copies_the_topmost_of_the_selected_nodes() {
         let source = read(SOURCE);
-        let copied = CopiedNodes::new(&source, &ids(&["ns=1;i=3", "ns=1;i=2"])).unwrap();
+        let copied = CopiedNodes::new(
+            &source,
+            &ReferenceLibrary::default(),
+            &ids(&["ns=1;i=3", "ns=1;i=2"]),
+        )
+        .unwrap();
         assert_eq!(copied.count(), 1);
         assert_eq!(
-            CopiedNodes::new(&source, &[]),
+            CopiedNodes::new(&source, &ReferenceLibrary::default(), &[]),
             Err(EditError::EmptySelection)
         );
         assert_eq!(
-            CopiedNodes::new(&source, &ids(&["ns=1;i=2", "ns=1;i=99"])),
+            CopiedNodes::new(
+                &source,
+                &ReferenceLibrary::default(),
+                &ids(&["ns=1;i=2", "ns=1;i=99"])
+            ),
             Err(EditError::NodeNotFound(id("ns=1;i=99")))
         );
     }
@@ -202,12 +223,23 @@ mod tests {
     #[test]
     fn pastes_into_another_nodeset_keeping_how_the_nodes_were_attached() {
         let mut source = read(SOURCE);
-        let copied = CopiedNodes::new(&source, &ids(&["ns=1;i=2", "ns=1;i=4"])).unwrap();
+        let copied = CopiedNodes::new(
+            &source,
+            &ReferenceLibrary::default(),
+            &ids(&["ns=1;i=2", "ns=1;i=4"]),
+        )
+        .unwrap();
         // コピーの後で元を変えても、貼り付けるのはコピーした時点の内容
         source.nodes.clear();
 
         let mut target = read(TARGET);
-        let pasted = paste_nodes(&mut target, &copied, Some(&id("ns=1;i=1"))).unwrap();
+        let pasted = paste_nodes(
+            &mut target,
+            &copied,
+            &ReferenceLibrary::default(),
+            Some(&id("ns=1;i=1")),
+        )
+        .unwrap();
         assert_eq!(pasted.len(), 2);
         let (pump, valve) = (&pasted[0], &pasted[1]);
         assert_eq!(name(&target, pump), "Pump");
@@ -239,9 +271,16 @@ mod tests {
     #[test]
     fn chooses_the_reference_for_nodes_without_a_parent() {
         let source = read(SOURCE);
-        let copied = CopiedNodes::new(&source, &ids(&["ns=1;i=5"])).unwrap();
+        let copied =
+            CopiedNodes::new(&source, &ReferenceLibrary::default(), &ids(&["ns=1;i=5"])).unwrap();
         let mut target = read(TARGET);
-        let pasted = paste_nodes(&mut target, &copied, Some(&id("ns=1;i=1"))).unwrap();
+        let pasted = paste_nodes(
+            &mut target,
+            &copied,
+            &ReferenceLibrary::default(),
+            Some(&id("ns=1;i=1")),
+        )
+        .unwrap();
         assert_eq!(
             parent_links(&target, &pasted[0]),
             [("Organizes".to_string(), id("ns=1;i=1"))]
@@ -251,10 +290,15 @@ mod tests {
     #[test]
     fn pastes_at_the_top_level_and_keeps_types_as_subtypes() {
         let source = read(SOURCE);
-        let copied = CopiedNodes::new(&source, &ids(&["ns=1;i=5", "ns=1;i=6"])).unwrap();
+        let copied = CopiedNodes::new(
+            &source,
+            &ReferenceLibrary::default(),
+            &ids(&["ns=1;i=5", "ns=1;i=6"]),
+        )
+        .unwrap();
 
         let mut target = read(TARGET);
-        let pasted = paste_nodes(&mut target, &copied, None).unwrap();
+        let pasted = paste_nodes(&mut target, &copied, &ReferenceLibrary::default(), None).unwrap();
         assert_eq!(
             parent_links(&target, &pasted[0]),
             [("Organizes".to_string(), id("i=85"))]
@@ -266,7 +310,13 @@ mod tests {
 
         // 型は親を選んでもサブタイプのまま
         let mut target = read(TARGET);
-        let pasted = paste_nodes(&mut target, &copied, Some(&id("ns=1;i=1"))).unwrap();
+        let pasted = paste_nodes(
+            &mut target,
+            &copied,
+            &ReferenceLibrary::default(),
+            Some(&id("ns=1;i=1")),
+        )
+        .unwrap();
         assert_eq!(
             parent_links(&target, &pasted[1]),
             [("HasSubtype".to_string(), id("i=58"))]
@@ -276,9 +326,22 @@ mod tests {
     #[test]
     fn pastes_into_the_same_nodeset_as_new_nodes() {
         let mut set = read(SOURCE);
-        let copied = CopiedNodes::new(&set, &ids(&["ns=1;i=2"])).unwrap();
-        let first = paste_nodes(&mut set, &copied, Some(&id("ns=1;i=1"))).unwrap();
-        let second = paste_nodes(&mut set, &copied, Some(&id("ns=1;i=1"))).unwrap();
+        let copied =
+            CopiedNodes::new(&set, &ReferenceLibrary::default(), &ids(&["ns=1;i=2"])).unwrap();
+        let first = paste_nodes(
+            &mut set,
+            &copied,
+            &ReferenceLibrary::default(),
+            Some(&id("ns=1;i=1")),
+        )
+        .unwrap();
+        let second = paste_nodes(
+            &mut set,
+            &copied,
+            &ReferenceLibrary::default(),
+            Some(&id("ns=1;i=1")),
+        )
+        .unwrap();
         assert_ne!(first, second);
         assert_ne!(first[0], id("ns=1;i=2"));
         assert_eq!(set.nodes.len(), 6 + 2 * 2);
@@ -286,10 +349,15 @@ mod tests {
 
     #[test]
     fn the_editor_pastes_as_one_step() {
-        let copied = CopiedNodes::new(&read(SOURCE), &ids(&["ns=1;i=2", "ns=1;i=5"])).unwrap();
+        let copied = CopiedNodes::new(
+            &read(SOURCE),
+            &ReferenceLibrary::default(),
+            &ids(&["ns=1;i=2", "ns=1;i=5"]),
+        )
+        .unwrap();
         let mut editor = crate::domain::NodeSetEditor::new(read(TARGET));
         let focus = editor
-            .paste_nodes(&copied, Some(&id("ns=1;i=1")))
+            .paste_nodes(&copied, &ReferenceLibrary::default(), Some(&id("ns=1;i=1")))
             .unwrap()
             .unwrap();
         assert_eq!(name(editor.set(), &focus), "Pump");
@@ -297,7 +365,7 @@ mod tests {
         editor.undo().unwrap();
         assert_eq!(editor.set(), &read(TARGET));
         assert_eq!(
-            editor.paste_nodes(&copied, Some(&id("ns=1;i=2"))),
+            editor.paste_nodes(&copied, &ReferenceLibrary::default(), Some(&id("ns=1;i=2"))),
             Err(EditError::CannotPasteInto(id("ns=1;i=2")))
         );
         assert!(!editor.can_undo());
@@ -306,15 +374,26 @@ mod tests {
     #[test]
     fn refuses_parents_that_cannot_hold_the_nodes() {
         let source = read(SOURCE);
-        let copied = CopiedNodes::new(&source, &ids(&["ns=1;i=2"])).unwrap();
+        let copied =
+            CopiedNodes::new(&source, &ReferenceLibrary::default(), &ids(&["ns=1;i=2"])).unwrap();
         let mut target = read(TARGET);
         let before = target.clone();
         assert_eq!(
-            paste_nodes(&mut target, &copied, Some(&id("ns=1;i=2"))),
+            paste_nodes(
+                &mut target,
+                &copied,
+                &ReferenceLibrary::default(),
+                Some(&id("ns=1;i=2"))
+            ),
             Err(EditError::CannotPasteInto(id("ns=1;i=2")))
         );
         assert_eq!(
-            paste_nodes(&mut target, &copied, Some(&id("ns=1;i=99"))),
+            paste_nodes(
+                &mut target,
+                &copied,
+                &ReferenceLibrary::default(),
+                Some(&id("ns=1;i=99"))
+            ),
             Err(EditError::ParentNotFound(id("ns=1;i=99")))
         );
         assert_eq!(target, before);

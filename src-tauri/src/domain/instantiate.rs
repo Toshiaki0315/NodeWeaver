@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use super::editor::{next_numeric_node_id, parent_node_id_mut, EditError, ParentLink};
-use super::hierarchy::is_child_reference;
+use super::hierarchy::HierarchicalTypes;
 use super::reference_type::is_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
 use super::standard_ids::{
@@ -134,7 +134,7 @@ pub(super) fn add_mandatory_members(
     type_id: &NodeId,
     mandatory: bool,
 ) -> Result<(), EditError> {
-    let existing: HashSet<QualifiedName> = children(set, instance_id)
+    let existing: HashSet<QualifiedName> = children(set, library, instance_id)
         .into_iter()
         .map(|(_, node)| node.base().browse_name.clone())
         .collect();
@@ -327,17 +327,24 @@ fn is_mandatory(set: &NodeSet, node: &UANode) -> bool {
 /// `parent` の Mandatory な子（親から子への参照型, 子）。NodeSet 内の出現順
 pub(super) fn mandatory_children<'a>(
     set: &'a NodeSet,
+    library: &ReferenceLibrary,
     parent: &NodeId,
 ) -> Vec<(String, &'a UANode)> {
-    children(set, parent)
+    children(set, library, parent)
         .into_iter()
         .filter(|(_, node)| is_mandatory(set, node))
         .collect()
 }
 
 /// `parent` の子（親から子への参照型, 子）。NodeSet 内の出現順。
-/// 参照は子の逆方向参照・親の順方向参照のどちらに記録されていてもよい
-pub(super) fn children<'a>(set: &'a NodeSet, parent: &NodeId) -> Vec<(String, &'a UANode)> {
+/// 参照は子の逆方向参照・親の順方向参照のどちらに記録されていてもよい。
+/// 独自の参照型は、`library`（参照用 NodeSet）も使って上位の型をたどる
+pub(super) fn children<'a>(
+    set: &'a NodeSet,
+    library: &ReferenceLibrary,
+    parent: &NodeId,
+) -> Vec<(String, &'a UANode)> {
+    let reference_types = HierarchicalTypes::new(set, library);
     let parent_references = set
         .find_node(parent)
         .map(|node| node.base().references.as_slice())
@@ -348,11 +355,13 @@ pub(super) fn children<'a>(set: &'a NodeSet, parent: &NodeId) -> Vec<(String, &'
         .filter_map(|node| {
             let child = node.node_id();
             let recorded_by_child = node.base().references.iter().find(|r| {
-                !r.is_forward && &r.target == parent && is_child_reference(set, &r.reference_type)
+                !r.is_forward && &r.target == parent && reference_types.is_child(&r.reference_type)
             });
             let recorded_by_parent = || {
                 parent_references.iter().find(|r| {
-                    r.is_forward && &r.target == child && is_child_reference(set, &r.reference_type)
+                    r.is_forward
+                        && &r.target == child
+                        && reference_types.is_child(&r.reference_type)
                 })
             };
             recorded_by_child
@@ -435,7 +444,9 @@ impl<'a> Members<'a> {
             let Some((source, type_node)) = types.find(&type_id) else {
                 break;
             };
-            for (reference_type, node) in mandatory_children(source.set, type_node.node_id()) {
+            for (reference_type, node) in
+                mandatory_children(source.set, types.library, type_node.node_id())
+            {
                 if self
                     .names
                     .insert(source.qualified_name(&node.base().browse_name)?)
@@ -540,7 +551,7 @@ fn plan_expanding(
     };
     declare_prefixes(&mut node, declaration, source.set, target);
     let mut children = Vec::new();
-    for (child_reference, child) in mandatory_children(source.set, declaration_id) {
+    for (child_reference, child) in mandatory_children(source.set, types.library, declaration_id) {
         children.extend(plan_expanding(
             types,
             source,

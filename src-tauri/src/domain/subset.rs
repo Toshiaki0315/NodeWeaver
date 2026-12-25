@@ -2,24 +2,24 @@
 
 use std::collections::HashSet;
 
-use super::hierarchy::is_hierarchical_reference_type;
+use super::hierarchy::HierarchicalTypes;
 use super::instantiate::{children, supertype};
 use super::reference_type::is_reference_type;
 use super::standard_ids::{
     alias_or_node_id, ns0, HAS_ENCODING_ID, HAS_INTERFACE_ID, HAS_TYPE_DEFINITION_ID,
     OBJECTS_FOLDER_ID,
 };
-use super::{NodeId, NodeSet, Reference, UANode};
+use super::{NodeId, NodeSet, Reference, ReferenceLibrary, UANode};
 
 const ORGANIZES_ID: u32 = 35;
 
 /// `roots` のノードとその子孫、それらが依存するノード（TypeDefinition・上位の型・Interface・
 /// DataType・参照型・DataType の Encoding と、そのそれぞれの子孫）だけを残した NodeSet。
-/// 残さないノードへの参照は除き、親を失ったインスタンスは Objects フォルダの下に置く
-pub fn subset_nodeset(set: &NodeSet, roots: &[NodeId]) -> NodeSet {
-    let included = included_nodes(set, roots);
+/// 子孫は `library`（参照用 NodeSet）の参照型も使ってたどる。残さないノードへの参照は除き、親を失ったインスタンスは Objects フォルダの下に置く
+pub fn subset_nodeset(set: &NodeSet, library: &ReferenceLibrary, roots: &[NodeId]) -> NodeSet {
+    let included = included_nodes(set, library, roots);
     let mut subset = retain_nodes(set, |node_id| included.contains(node_id));
-    attach_orphans(set, &mut subset);
+    attach_orphans(set, library, &mut subset);
     subset
 }
 
@@ -68,7 +68,7 @@ pub(super) fn retain_nodes(set: &NodeSet, keep: impl Fn(&NodeId) -> bool) -> Nod
 }
 
 /// 残すノードの NodeId
-fn included_nodes(set: &NodeSet, roots: &[NodeId]) -> HashSet<NodeId> {
+fn included_nodes(set: &NodeSet, library: &ReferenceLibrary, roots: &[NodeId]) -> HashSet<NodeId> {
     let mut included = HashSet::new();
     let mut pending: Vec<NodeId> = roots.to_vec();
     while let Some(node_id) = pending.pop() {
@@ -79,7 +79,7 @@ fn included_nodes(set: &NodeSet, roots: &[NodeId]) -> HashSet<NodeId> {
             continue;
         }
         pending.extend(
-            children(set, &node_id)
+            children(set, library, &node_id)
                 .into_iter()
                 .map(|(_, child)| child.node_id().clone()),
         );
@@ -134,26 +134,29 @@ pub(super) fn dependencies(set: &NodeSet, node: &UANode, reference_types: &[u32]
 }
 
 /// 階層参照の親を持つか（親側からの順方向の参照も含む）
-fn has_parent(set: &NodeSet, node_id: &NodeId) -> bool {
+fn has_parent(set: &NodeSet, types: &HierarchicalTypes, node_id: &NodeId) -> bool {
     set.nodes.iter().any(|node| {
         node.base().references.iter().any(|r| {
             let points_up = !r.is_forward && node.node_id() == node_id;
             let points_down = r.is_forward && &r.target == node_id;
-            (points_up || points_down) && is_hierarchical_reference_type(set, &r.reference_type)
+            (points_up || points_down) && types.is_hierarchical(&r.reference_type)
         })
     })
 }
 
 /// 元の NodeSet では階層参照の親があったのに、それを失った Object・Variable を、
 /// Objects フォルダの下に置く
-pub(super) fn attach_orphans(original: &NodeSet, subset: &mut NodeSet) {
+pub(super) fn attach_orphans(original: &NodeSet, library: &ReferenceLibrary, subset: &mut NodeSet) {
+    let original_types = HierarchicalTypes::new(original, library);
+    let subset_types = HierarchicalTypes::new(subset, library);
     let orphans: Vec<usize> = subset
         .nodes
         .iter()
         .enumerate()
         .filter(|(_, node)| matches!(node, UANode::Object(_) | UANode::Variable(_)))
         .filter(|(_, node)| {
-            has_parent(original, node.node_id()) && !has_parent(subset, node.node_id())
+            has_parent(original, &original_types, node.node_id())
+                && !has_parent(subset, &subset_types, node.node_id())
         })
         .map(|(index, _)| index)
         .collect();
@@ -259,7 +262,7 @@ mod tests {
 
     #[test]
     fn keeps_the_chosen_nodes_with_their_children_and_dependencies() {
-        let subset = subset_nodeset(&set(), &[id("ns=1;i=401")]);
+        let subset = subset_nodeset(&set(), &ReferenceLibrary::default(), &[id("ns=1;i=401")]);
         // NodeSet の順に。型・上位の型とその子・DataType・参照型も残す
         assert_eq!(
             ids(&subset),
@@ -280,7 +283,7 @@ mod tests {
 
     #[test]
     fn drops_references_to_nodes_left_out_and_attaches_orphans_to_objects() {
-        let subset = subset_nodeset(&set(), &[id("ns=1;i=401")]);
+        let subset = subset_nodeset(&set(), &ReferenceLibrary::default(), &[id("ns=1;i=401")]);
         let boiler = subset.find_node(&id("ns=1;i=401")).unwrap();
         let UANode::Object(object) = boiler else {
             panic!("not an Object");
@@ -311,7 +314,7 @@ mod tests {
 
     #[test]
     fn keeps_the_encodings_and_field_types_of_data_types() {
-        let subset = subset_nodeset(&set(), &[id("ns=1;i=110")]);
+        let subset = subset_nodeset(&set(), &ReferenceLibrary::default(), &[id("ns=1;i=110")]);
         assert_eq!(ids(&subset), ["ns=1;i=100", "ns=1;i=110", "ns=1;i=111"]);
         // Encoding は Objects フォルダの下に置かない（HasEncoding の参照先として残る）
         let encoding = subset.find_node(&id("ns=1;i=111")).unwrap();
@@ -320,7 +323,11 @@ mod tests {
 
     #[test]
     fn ignores_node_ids_that_are_not_in_the_nodeset() {
-        let subset = subset_nodeset(&set(), &[id("ns=1;i=999"), id("ns=1;i=500")]);
+        let subset = subset_nodeset(
+            &set(),
+            &ReferenceLibrary::default(),
+            &[id("ns=1;i=999"), id("ns=1;i=500")],
+        );
         assert_eq!(ids(&subset), ["ns=1;i=500"]);
     }
 }

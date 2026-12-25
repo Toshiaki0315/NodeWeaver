@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::editor::{parent_node_id_mut, EditError};
 use super::subtree::{topmost, Hierarchy};
-use super::{Identifier, NodeId, NodeSet, UANode};
+use super::{Identifier, NodeId, NodeSet, ReferenceLibrary, UANode};
 use crate::xml::value_ids::{map_value_ids, IdMapper};
 
 /// `changes`（今の NodeId → 新しい NodeId）のとおりにノードの NodeId を変え、
@@ -135,6 +135,7 @@ impl IdMapper for Renamer<'_> {
 /// 振り直さないノードが使っている番号は飛ばす。最初のノードの新しい NodeId を返す
 pub(super) fn renumber_nodes(
     set: &mut NodeSet,
+    library: &ReferenceLibrary,
     node_ids: &[NodeId],
     first: &NodeId,
 ) -> Result<NodeId, EditError> {
@@ -151,7 +152,7 @@ pub(super) fn renumber_nodes(
         return Err(EditError::NodeIdOutsideModel(first.clone()));
     }
 
-    let order = renumbering_order(set, node_ids);
+    let order = renumbering_order(set, library, node_ids);
     let renumbered: HashSet<&NodeId> = order.iter().collect();
     let taken: HashSet<u32> = set
         .nodes
@@ -177,12 +178,16 @@ pub(super) fn renumber_nodes(
 }
 
 /// 振り直すノード: 選んだノード（ほかに選んだノードの子孫を除く）ごとに、そのノードと NodeSet 内の子孫を深さ優先で
-fn renumbering_order(set: &NodeSet, node_ids: &[NodeId]) -> Vec<NodeId> {
-    let hierarchy = Hierarchy::new(set);
+fn renumbering_order(
+    set: &NodeSet,
+    library: &ReferenceLibrary,
+    node_ids: &[NodeId],
+) -> Vec<NodeId> {
+    let hierarchy = Hierarchy::new(set, library);
     let in_set: HashSet<&NodeId> = set.nodes.iter().map(UANode::node_id).collect();
     let mut seen = HashSet::new();
     let mut order = Vec::new();
-    for root in topmost(set, node_ids) {
+    for root in topmost(set, library, node_ids) {
         for id in hierarchy.depth_first(&root) {
             if in_set.contains(&id) && seen.insert(id.clone()) {
                 order.push(id);
@@ -446,7 +451,13 @@ mod tests {
     #[test]
     fn renumbers_nodes_with_their_children_from_a_number() {
         let mut set = plant();
-        let first = renumber_nodes(&mut set, &[id("ns=1;i=1")], &id("ns=1;i=1000")).unwrap();
+        let first = renumber_nodes(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &[id("ns=1;i=1")],
+            &id("ns=1;i=1000"),
+        )
+        .unwrap();
 
         assert_eq!(first, id("ns=1;i=1000"));
         let names: Vec<(String, String)> = set
@@ -477,7 +488,13 @@ mod tests {
     #[test]
     fn skips_numbers_that_other_nodes_use() {
         let mut set = plant();
-        renumber_nodes(&mut set, &[id("ns=1;i=2"), id("ns=1;i=5")], &id("ns=1;i=9")).unwrap();
+        renumber_nodes(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &[id("ns=1;i=2"), id("ns=1;i=5")],
+            &id("ns=1;i=9"),
+        )
+        .unwrap();
 
         // 10・11 は BoilerType とその Start が使っている。振り直すノード同士は番号を譲り合える
         let names = |text: &str| node(&set, text).base().browse_name.name.clone();
@@ -488,7 +505,13 @@ mod tests {
         assert_eq!(names("ns=1;i=15"), "Pump");
 
         let mut set = plant();
-        renumber_nodes(&mut set, &[id("ns=1;i=1")], &id("ns=1;i=2")).unwrap();
+        renumber_nodes(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &[id("ns=1;i=1")],
+            &id("ns=1;i=2"),
+        )
+        .unwrap();
         let names = |text: &str| node(&set, text).base().browse_name.name.clone();
         assert_eq!(names("ns=1;i=2"), "Plant");
         assert_eq!(names("ns=1;i=3"), "Boiler");
@@ -523,7 +546,15 @@ mod tests {
         for (selected, first, error) in attempts {
             let mut set = plant();
             let selected: Vec<NodeId> = selected.into_iter().map(id).collect();
-            assert_eq!(renumber_nodes(&mut set, &selected, &id(first)), Err(error));
+            assert_eq!(
+                renumber_nodes(
+                    &mut set,
+                    &ReferenceLibrary::default(),
+                    &selected,
+                    &id(first)
+                ),
+                Err(error)
+            );
             assert_eq!(set, plant());
         }
     }

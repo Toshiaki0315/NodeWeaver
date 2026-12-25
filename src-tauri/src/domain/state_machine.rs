@@ -90,7 +90,7 @@ pub fn state_machine_view(
     if node.node_class() != NodeClass::ObjectType {
         return None;
     }
-    let view = read(set, node.node_id());
+    let view = read(set, library, node.node_id());
     let has_elements = !view.states.is_empty() || !view.transitions.is_empty();
     (has_elements || is_state_machine_type(set, library, node.node_id())).then_some(view)
 }
@@ -109,9 +109,9 @@ fn is_state_machine_type(set: &NodeSet, library: &ReferenceLibrary, type_id: &No
         .any(|id| is_one_of(id, &STATE_MACHINE_TYPE_IDS))
 }
 
-fn read(set: &NodeSet, owner: &NodeId) -> StateMachineView {
+fn read(set: &NodeSet, library: &ReferenceLibrary, owner: &NodeId) -> StateMachineView {
     let mut view = StateMachineView::default();
-    for (_, child) in children(set, owner) {
+    for (_, child) in children(set, library, owner) {
         let Some(kind) = set.type_definition(child) else {
             continue;
         };
@@ -150,6 +150,7 @@ fn read(set: &NodeSet, owner: &NodeId) -> StateMachineView {
 /// 新しい State・Transition を足せる型か確かめ、今の State と Transition を返す
 fn check_owner(
     set: &NodeSet,
+    library: &ReferenceLibrary,
     owner: &NodeId,
     browse_name: &QualifiedName,
 ) -> Result<StateMachineView, EditError> {
@@ -157,13 +158,13 @@ fn check_owner(
     if node.node_class() != NodeClass::ObjectType {
         return Err(EditError::NotAStateMachine(owner.clone()));
     }
-    if children(set, owner)
+    if children(set, library, owner)
         .iter()
         .any(|(_, child)| &child.base().browse_name == browse_name)
     {
         return Err(EditError::ChildNameInUse(browse_name.to_string()));
     }
-    Ok(read(set, owner))
+    Ok(read(set, library, owner))
 }
 
 /// 指定した番号（使われていればエラー）、または最大の番号の次（無ければ空いている最小の番号）
@@ -229,12 +230,13 @@ fn insert_element(
 /// `initial` なら最初の状態（InitialStateType）で、型に 1 つだけ置ける
 pub(super) fn add_state(
     set: &mut NodeSet,
+    library: &ReferenceLibrary,
     owner: &NodeId,
     browse_name: QualifiedName,
     number: Option<u32>,
     initial: bool,
 ) -> Result<NodeId, EditError> {
-    let view = check_owner(set, owner, &browse_name)?;
+    let view = check_owner(set, library, owner, &browse_name)?;
     if let Some(existing) = view.states.iter().find(|state| initial && state.initial) {
         return Err(EditError::InitialStateExists(existing.node_id.clone()));
     }
@@ -256,13 +258,14 @@ pub(super) fn add_state(
 /// ステートマシンの型 `owner` に、State `from` から `to` への Transition を足す
 pub(super) fn add_transition(
     set: &mut NodeSet,
+    library: &ReferenceLibrary,
     owner: &NodeId,
     browse_name: QualifiedName,
     number: Option<u32>,
     from: NodeId,
     to: NodeId,
 ) -> Result<NodeId, EditError> {
-    let view = check_owner(set, owner, &browse_name)?;
+    let view = check_owner(set, library, owner, &browse_name)?;
     for state in [&from, &to] {
         if !view.states.iter().any(|known| &known.node_id == state) {
             return Err(EditError::NotAState(state.clone()));
@@ -346,10 +349,27 @@ mod tests {
     /// Idle（最初の状態）→ Running の 2 状態と、その間の Transition を足した NodeSet
     fn machine() -> (NodeSet, NodeId, NodeId, NodeId) {
         let mut set = read_nodeset(MODEL).unwrap();
-        let idle = add_state(&mut set, &id(1), name("Idle"), None, true).unwrap();
-        let running = add_state(&mut set, &id(1), name("Running"), None, false).unwrap();
+        let idle = add_state(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &id(1),
+            name("Idle"),
+            None,
+            true,
+        )
+        .unwrap();
+        let running = add_state(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &id(1),
+            name("Running"),
+            None,
+            false,
+        )
+        .unwrap();
         let start = add_transition(
             &mut set,
+            &ReferenceLibrary::default(),
             &id(1),
             name("IdleToRunning"),
             None,
@@ -420,12 +440,20 @@ mod tests {
         let (mut set, idle, running, _) = machine();
         let before = set.clone();
         assert_eq!(
-            add_state(&mut set, &id(1), name("Error"), Some(2), false),
+            add_state(
+                &mut set,
+                &ReferenceLibrary::default(),
+                &id(1),
+                name("Error"),
+                Some(2),
+                false
+            ),
             Err(EditError::NumberInUse(2))
         );
         assert_eq!(
             add_transition(
                 &mut set,
+                &ReferenceLibrary::default(),
                 &id(1),
                 name("Stop"),
                 Some(1),
@@ -435,9 +463,18 @@ mod tests {
             Err(EditError::NumberInUse(1))
         );
         assert_eq!(set, before);
-        let error = add_state(&mut set, &id(1), name("Error"), Some(10), false).unwrap();
+        let error = add_state(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &id(1),
+            name("Error"),
+            Some(10),
+            false,
+        )
+        .unwrap();
         let stop = add_transition(
             &mut set,
+            &ReferenceLibrary::default(),
             &id(1),
             name("Stop"),
             Some(5),
@@ -450,7 +487,15 @@ mod tests {
         assert_eq!(view.transitions[1].node_id, stop);
         assert_eq!(view.transitions[1].number, Some(5));
         // 次の番号は最大の次
-        let next = add_state(&mut set, &id(1), name("Maintenance"), None, false).unwrap();
+        let next = add_state(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &id(1),
+            name("Maintenance"),
+            None,
+            false,
+        )
+        .unwrap();
         assert_eq!(number(&set, &next, STATE_NUMBER), Some(11));
     }
 
@@ -459,25 +504,54 @@ mod tests {
         let (mut set, idle, running, start) = machine();
         let before = set.clone();
         assert_eq!(
-            add_state(&mut set, &id(1), name("Ready"), None, true),
+            add_state(
+                &mut set,
+                &ReferenceLibrary::default(),
+                &id(1),
+                name("Ready"),
+                None,
+                true
+            ),
             Err(EditError::InitialStateExists(idle.clone()))
         );
         assert_eq!(
-            add_state(&mut set, &id(1), name("Idle"), None, false),
+            add_state(
+                &mut set,
+                &ReferenceLibrary::default(),
+                &id(1),
+                name("Idle"),
+                None,
+                false
+            ),
             Err(EditError::ChildNameInUse("1:Idle".into()))
         );
         assert_eq!(
-            add_state(&mut set, &id(4), name("Idle"), None, false),
+            add_state(
+                &mut set,
+                &ReferenceLibrary::default(),
+                &id(4),
+                name("Idle"),
+                None,
+                false
+            ),
             Err(EditError::NotAStateMachine(id(4)))
         );
         assert_eq!(
-            add_state(&mut set, &id(99), name("Idle"), None, false),
+            add_state(
+                &mut set,
+                &ReferenceLibrary::default(),
+                &id(99),
+                name("Idle"),
+                None,
+                false
+            ),
             Err(EditError::NodeNotFound(id(99)))
         );
         // Transition や、ほかの型の State は遷移の端にできない
         assert_eq!(
             add_transition(
                 &mut set,
+                &ReferenceLibrary::default(),
                 &id(1),
                 name("Stop"),
                 None,
@@ -487,7 +561,15 @@ mod tests {
             Err(EditError::NotAState(start))
         );
         assert_eq!(
-            add_transition(&mut set, &id(2), name("Stop"), None, running.clone(), idle),
+            add_transition(
+                &mut set,
+                &ReferenceLibrary::default(),
+                &id(2),
+                name("Stop"),
+                None,
+                running.clone(),
+                idle
+            ),
             Err(EditError::NotAState(running))
         );
         assert_eq!(set, before);

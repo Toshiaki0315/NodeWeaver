@@ -9,13 +9,13 @@ use tauri::{AppHandle, Manager, State};
 use crate::atomic_file::write_atomically;
 use crate::domain::model_design::{from_model_design, nodeset_file_name};
 use crate::domain::{
-    available_members, build_tree, diff_nodesets, export_node_id_csv, export_nodes_with_references,
-    inherited_members, network_graph, new_nodeset, plan_csv_nodes, plan_node_id_assignment,
-    reference_graph, type_details, type_hierarchy, unece_units, with_standard_aliases,
-    AvailableMember, CopiedNodes, CsvRow, Edit, EditError, EditorView, EuInformation, ExportFormat,
-    InheritedMember, NetworkGraph, NodeDiff, NodeId, NodeIdAssignment, NodeSet, NodeSetEditor,
-    ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet, ReleaseStatus, TreeItem,
-    TypeDetails, TypeTreeItem, UANode, ValidationOptions,
+    available_members, build_tree_with_references, diff_nodesets, export_node_id_csv,
+    export_nodes_with_references, inherited_members, network_graph, new_nodeset, plan_csv_nodes,
+    plan_node_id_assignment, reference_graph, type_details, type_hierarchy, unece_units,
+    with_standard_aliases, AvailableMember, CopiedNodes, CsvRow, Edit, EditError, EditorView,
+    EuInformation, ExportFormat, InheritedMember, NetworkGraph, NodeDiff, NodeId, NodeIdAssignment,
+    NodeSet, NodeSetEditor, ParentLink, ReferenceGraph, ReferenceLibrary, ReferenceNodeSet,
+    ReleaseStatus, TreeItem, TypeDetails, TypeTreeItem, UANode, ValidationOptions,
 };
 use crate::menu::{self, Language};
 use crate::reference_store;
@@ -333,7 +333,7 @@ impl AppState {
         let source = ImportSource {
             name,
             nodes: set.nodes.clone(),
-            tree: build_tree(&set),
+            tree: build_tree_with_references(&set, &self.lock_references()),
         };
         *self.lock_import_source() = Some(set);
         Ok(source)
@@ -348,14 +348,14 @@ impl AppState {
         self.edit(|editor| {
             let source = self.lock_import_source();
             let source = source.as_ref().ok_or(CommandError::NoImportSource)?;
-            Ok(editor.import_nodes(source, &node_ids, parent)?)
+            Ok(editor.import_nodes(source, &self.lock_references(), &node_ids, parent)?)
         })
     }
 
     /// 開いている NodeSet の `node_ids` のノードを子孫ごとコピーし、コピーした最上位のノードの数を返す
     pub fn copy_nodes(&self, node_ids: Vec<NodeId>) -> Result<usize, CommandError> {
         self.with_editor(|editor| {
-            let copied = CopiedNodes::new(editor.set(), &node_ids)?;
+            let copied = CopiedNodes::new(editor.set(), &self.lock_references(), &node_ids)?;
             let count = copied.count();
             *self.lock_clipboard() = Some(copied);
             Ok(count)
@@ -367,7 +367,7 @@ impl AppState {
         self.edit(|editor| {
             let clipboard = self.lock_clipboard();
             let copied = clipboard.as_ref().ok_or(CommandError::NothingCopied)?;
-            Ok(editor.paste_nodes(copied, parent.as_ref())?)
+            Ok(editor.paste_nodes(copied, &self.lock_references(), parent.as_ref())?)
         })
     }
 

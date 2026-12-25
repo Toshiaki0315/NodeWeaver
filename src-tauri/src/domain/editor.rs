@@ -517,16 +517,18 @@ impl NodeSetEditor {
         self.change(|set| apply_edit(set, edit, library))
     }
 
-    /// `source`（別の NodeSet）の `node_ids` のノードを子孫ごと取り込む。
+    /// `source`（別の NodeSet）の `node_ids` のノードを子孫ごと取り込む
+    /// （`library` の参照型も使って子孫をたどる）。
     /// 1 回の編集として元に戻せる。最初に取り込んだノードの NodeId を返す
     pub fn import_nodes(
         &mut self,
         source: &NodeSet,
+        library: &ReferenceLibrary,
         node_ids: &[NodeId],
         parent: Option<ParentLink>,
     ) -> Result<Option<NodeId>, EditError> {
         self.change(|set| {
-            super::import::import_nodes(set, source, node_ids, parent)
+            super::import::import_nodes(set, source, library, node_ids, parent)
                 .map(|roots| roots.into_iter().next())
         })
     }
@@ -536,10 +538,12 @@ impl NodeSetEditor {
     pub fn paste_nodes(
         &mut self,
         copied: &super::CopiedNodes,
+        library: &ReferenceLibrary,
         parent: Option<&NodeId>,
     ) -> Result<Option<NodeId>, EditError> {
         self.change(|set| {
-            super::clipboard::paste_nodes(set, copied, parent).map(|roots| roots.into_iter().next())
+            super::clipboard::paste_nodes(set, copied, library, parent)
+                .map(|roots| roots.into_iter().next())
         })
     }
 
@@ -656,14 +660,14 @@ fn apply_edit(
             browse_name,
             number,
             initial,
-        } => add_state(set, &node_id, browse_name, number, initial).map(Some),
+        } => add_state(set, library, &node_id, browse_name, number, initial).map(Some),
         Edit::AddTransition {
             node_id,
             browse_name,
             number,
             from,
             to,
-        } => add_transition(set, &node_id, browse_name, number, from, to).map(Some),
+        } => add_transition(set, library, &node_id, browse_name, number, from, to).map(Some),
         Edit::AddNamespaceMetadata => add_namespace_metadata(set).map(Some),
         Edit::ChangeSupertype { node_id, supertype } => {
             change_supertype(set, library, &node_id, supertype)?;
@@ -771,9 +775,9 @@ fn apply_edit(
             delete_node(set, &node_id)?;
             Ok(None)
         }
-        Edit::DuplicateNode { node_id } => duplicate_node(set, &node_id).map(Some),
+        Edit::DuplicateNode { node_id } => duplicate_node(set, library, &node_id).map(Some),
         Edit::MoveNode { node_id, parent } => {
-            move_node(set, &node_id, parent)?;
+            move_node(set, library, &node_id, parent)?;
             Ok(Some(node_id))
         }
         Edit::DeleteNodes { node_ids } => {
@@ -789,14 +793,14 @@ fn apply_edit(
             Ok(None)
         }
         Edit::DuplicateNodes { node_ids } => {
-            Ok(duplicate_nodes(set, &node_ids)?.into_iter().next())
+            Ok(duplicate_nodes(set, library, &node_ids)?.into_iter().next())
         }
         Edit::MoveNodes { node_ids, parent } => {
-            move_nodes(set, &node_ids, parent)?;
+            move_nodes(set, library, &node_ids, parent)?;
             Ok(node_ids.into_iter().next())
         }
         Edit::MoveNodesInto { node_ids, parent } => {
-            move_nodes_into(set, &node_ids, &parent)?;
+            move_nodes_into(set, library, &node_ids, &parent)?;
             Ok(node_ids.into_iter().next())
         }
         Edit::ChangeNodeId {
@@ -807,7 +811,9 @@ fn apply_edit(
             change_node_ids(set, &changes)?;
             Ok(Some(new_node_id))
         }
-        Edit::RenumberNodes { node_ids, first } => renumber_nodes(set, &node_ids, &first).map(Some),
+        Edit::RenumberNodes { node_ids, first } => {
+            renumber_nodes(set, library, &node_ids, &first).map(Some)
+        }
         Edit::AddReference {
             node_id,
             reference_type,
@@ -2658,13 +2664,15 @@ mod tests {
     fn imports_nodes_from_another_nodeset_and_can_undo_it() {
         let mut editor = editor();
         let source = crate::xml::read_nodeset(MINIMAL).unwrap();
-        let imported = editor.import_nodes(&source, &[device()], None).unwrap();
+        let imported = editor
+            .import_nodes(&source, &ReferenceLibrary::default(), &[device()], None)
+            .unwrap();
         assert_eq!(imported, Some(NodeId::numeric(1, 1003)));
         assert_eq!(editor.set().nodes.len(), 4);
         assert!(editor.is_dirty());
 
         assert_eq!(
-            editor.import_nodes(&source, &[], None),
+            editor.import_nodes(&source, &ReferenceLibrary::default(), &[], None),
             Err(EditError::EmptySelection)
         );
         editor.undo().unwrap();
@@ -3410,5 +3418,165 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// Plant ─(Holds: HasComponent の派生型。library の型)→ Pump、
+    /// Pump ─(Wires: HierarchicalReferences の派生型)→ Network
+    fn custom_references() -> (NodeSetEditor, ReferenceLibrary) {
+        let mut library = ReferenceLibrary::default();
+        library.add(super::super::ReferenceNodeSet {
+            name: "di.xml".into(),
+            path: "/di.xml".into(),
+            set: crate::xml::read_nodeset(
+                r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:di</Uri></NamespaceUris>
+  <UAReferenceType NodeId="ns=1;i=1" BrowseName="1:Holds">
+    <DisplayName>Holds</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=47</Reference></References>
+  </UAReferenceType>
+  <UAReferenceType NodeId="ns=1;i=2" BrowseName="1:Wires">
+    <DisplayName>Wires</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=33</Reference></References>
+  </UAReferenceType>
+</UANodeSet>"#,
+            )
+            .unwrap(),
+        });
+        let set = crate::xml::read_nodeset(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:plant</Uri><Uri>urn:di</Uri></NamespaceUris>
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Plant">
+    <DisplayName>Plant</DisplayName>
+    <References><Reference ReferenceType="ns=2;i=1">ns=1;i=2</Reference></References>
+  </UAObject>
+  <UAObject NodeId="ns=1;i=2" BrowseName="1:Pump">
+    <DisplayName>Pump</DisplayName>
+    <References><Reference ReferenceType="ns=2;i=2">ns=1;i=3</Reference></References>
+  </UAObject>
+  <UAObject NodeId="ns=1;i=3" BrowseName="1:Network"><DisplayName>Network</DisplayName></UAObject>
+</UANodeSet>"#,
+        )
+        .unwrap();
+        (NodeSetEditor::new(set), library)
+    }
+
+    fn names(editor: &NodeSetEditor) -> Vec<&str> {
+        let nodes = editor.set().nodes.iter();
+        nodes.map(|n| n.base().browse_name.name.as_str()).collect()
+    }
+
+    #[test]
+    fn duplicates_children_linked_by_reference_types_of_reference_nodesets() {
+        let (mut editor, library) = custom_references();
+        let edit = Edit::DuplicateNode {
+            node_id: NodeId::numeric(1, 1),
+        };
+        editor.apply_with_references(edit, &library).unwrap();
+        // つないだ相手（Network）は子ではないので複製しない
+        assert_eq!(
+            names(&editor),
+            ["Plant", "Pump", "Network", "Plant_Copy", "Pump"]
+        );
+    }
+
+    #[test]
+    fn moves_nodes_linked_by_reference_types_of_reference_nodesets() {
+        let (mut editor, library) = custom_references();
+        let edit = Edit::MoveNodesInto {
+            node_ids: vec![NodeId::numeric(1, 2)],
+            parent: NodeId::numeric(1, 3),
+        };
+        editor.apply_with_references(edit, &library).unwrap();
+        // 元の親とのつながりは外し、同じ参照型で新しい親につなぐ
+        assert_eq!(find(&editor, &NodeId::numeric(1, 1)).base().references, []);
+        assert_eq!(
+            find(&editor, &NodeId::numeric(1, 2)).base().references,
+            [
+                reference("ns=2;i=2", true, NodeId::numeric(1, 3)),
+                reference("ns=2;i=1", false, NodeId::numeric(1, 3)),
+            ]
+        );
+    }
+
+    #[test]
+    fn imports_and_pastes_children_linked_by_reference_types_of_reference_nodesets() {
+        let (source, library) = custom_references();
+        let plant = [NodeId::numeric(1, 1)];
+        let mut editor = NodeSetEditor::new(NodeSet::default());
+        editor
+            .import_nodes(source.set(), &library, &plant, None)
+            .unwrap();
+        assert_eq!(names(&editor), ["Plant", "Pump"]);
+
+        let copied = super::super::CopiedNodes::new(source.set(), &library, &plant).unwrap();
+        let mut editor = NodeSetEditor::new(NodeSet::default());
+        editor.paste_nodes(&copied, &library, None).unwrap();
+        assert_eq!(names(&editor), ["Plant", "Pump"]);
+    }
+
+    #[test]
+    fn exports_the_children_linked_by_reference_types_of_reference_nodesets() {
+        let (editor, library) = custom_references();
+        let exported = crate::domain::export_nodes_with_references(
+            editor.set(),
+            &library,
+            &[NodeId::numeric(1, 1)],
+            crate::domain::ExportFormat::NodeSet,
+            &[],
+        )
+        .unwrap();
+        let subset = NodeSetEditor::new(crate::xml::read_nodeset(&exported).unwrap());
+        assert_eq!(names(&subset), ["Plant", "Pump"]);
+    }
+
+    #[test]
+    fn does_not_offer_members_that_custom_reference_types_already_link() {
+        let mut library = ReferenceLibrary::default();
+        library.add(super::super::ReferenceNodeSet {
+            name: "di.xml".into(),
+            path: "/di.xml".into(),
+            set: crate::xml::read_nodeset(
+                r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:di</Uri></NamespaceUris>
+  <UAReferenceType NodeId="ns=1;i=1" BrowseName="1:Holds">
+    <DisplayName>Holds</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=47</Reference></References>
+  </UAReferenceType>
+  <UAObjectType NodeId="ns=1;i=2" BrowseName="1:DeviceType">
+    <DisplayName>DeviceType</DisplayName>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=58</Reference>
+      <Reference ReferenceType="ns=1;i=1">ns=1;i=3</Reference>
+    </References>
+  </UAObjectType>
+  <UAObject NodeId="ns=1;i=3" BrowseName="1:Lock">
+    <DisplayName>Lock</DisplayName>
+    <References>
+      <Reference ReferenceType="HasTypeDefinition">i=58</Reference>
+      <Reference ReferenceType="HasModellingRule">i=78</Reference>
+    </References>
+  </UAObject>
+</UANodeSet>"#,
+            )
+            .unwrap(),
+        });
+        let mut editor = NodeSetEditor::new(NodeSet {
+            namespace_uris: vec!["urn:plant".into(), "urn:di".into()],
+            ..NodeSet::default()
+        });
+        let edit = Edit::Instantiate {
+            type_id: NodeId::numeric(2, 2),
+            browse_name: Some(QualifiedName::new(1, "Door")),
+            parent: None,
+        };
+        let door = editor
+            .apply_with_references(edit, &library)
+            .unwrap()
+            .unwrap();
+        assert_eq!(names(&editor), ["Door", "Lock"]);
+        assert_eq!(
+            crate::domain::available_members(editor.set(), &library, &door),
+            Some(vec![])
+        );
     }
 }

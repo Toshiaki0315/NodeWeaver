@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::editor::EditError;
 use super::graph::node_label;
-use super::hierarchy::is_child_reference;
+use super::hierarchy::HierarchicalTypes;
 use super::instantiate::{
     children, insert, interfaces, mark_mandatory, plan, supertype, Declaration, Source, Types,
 };
@@ -86,18 +86,20 @@ pub(super) fn type_chain<'a>(
 }
 
 /// 編集中の NodeSet での `node` の親（ParentNodeId、無ければ階層参照の相手）
-fn parent_of<'a>(set: &'a NodeSet, node: &UANode) -> Option<&'a UANode> {
+fn parent_of<'a>(types: &Types<'a>, node: &UANode) -> Option<&'a UANode> {
+    let set = types.local;
+    let reference_types = HierarchicalTypes::new(set, types.library);
     let node_id = node.node_id();
     let recorded_by_child = node
         .base()
         .references
         .iter()
-        .find(|r| !r.is_forward && is_child_reference(set, &r.reference_type))
+        .find(|r| !r.is_forward && reference_types.is_child(&r.reference_type))
         .and_then(|r| set.find_node(&r.target));
     recorded_by_child.or_else(|| {
         set.nodes.iter().find(|parent| {
             parent.base().references.iter().any(|r| {
-                r.is_forward && &r.target == node_id && is_child_reference(set, &r.reference_type)
+                r.is_forward && &r.target == node_id && reference_types.is_child(&r.reference_type)
             })
         })
     })
@@ -115,7 +117,7 @@ fn counterparts<'a>(
     depth: usize,
 ) -> Vec<(Source<'a>, &'a UANode)> {
     let local = types.local;
-    let Some(parent) = parent_of(local, node).filter(|_| depth < MAX_DEPTH) else {
+    let Some(parent) = parent_of(types, node).filter(|_| depth < MAX_DEPTH) else {
         return Vec::new();
     };
     let mut containers = Vec::new();
@@ -131,7 +133,7 @@ fn counterparts<'a>(
     containers
         .into_iter()
         .filter_map(|(source, container)| {
-            children(source.set, container.node_id())
+            children(source.set, types.library, container.node_id())
                 .into_iter()
                 .map(|(_, child)| child)
                 .find(|child| {
@@ -153,14 +155,14 @@ fn candidates<'a>(types: &Types<'a>, node: &'a UANode) -> Vec<Candidate<'a>> {
     }
     containers.extend(counterparts(types, node, 0));
 
-    let existing: HashSet<QualifiedName> = children(local, node.node_id())
+    let existing: HashSet<QualifiedName> = children(local, types.library, node.node_id())
         .into_iter()
         .map(|(_, child)| child.base().browse_name.clone())
         .collect();
     let mut names = HashSet::new();
     let mut result = Vec::new();
     for (source, container) in containers {
-        for (reference_type, child) in children(source.set, container.node_id()) {
+        for (reference_type, child) in children(source.set, types.library, container.node_id()) {
             let Some(rule) = modelling_rule(source.set, child) else {
                 continue;
             };
@@ -239,7 +241,7 @@ pub(super) fn add_members(
             library,
         };
         let candidates = candidates(&types, node);
-        let mut taken: HashSet<QualifiedName> = children(set, node_id)
+        let mut taken: HashSet<QualifiedName> = children(set, library, node_id)
             .into_iter()
             .map(|(_, child)| child.base().browse_name.clone())
             .collect();
@@ -479,14 +481,14 @@ mod tests {
     }
 
     fn child_names(set: &NodeSet, parent: &NodeId) -> Vec<String> {
-        children(set, parent)
+        children(set, &ReferenceLibrary::default(), parent)
             .into_iter()
             .map(|(_, child)| child.base().browse_name.to_string())
             .collect()
     }
 
     fn child<'a>(set: &'a NodeSet, parent: &NodeId, browse_name: &str) -> &'a UANode {
-        children(set, parent)
+        children(set, &ReferenceLibrary::default(), parent)
             .into_iter()
             .map(|(_, child)| child)
             .find(|child| child.base().browse_name.to_string() == browse_name)
