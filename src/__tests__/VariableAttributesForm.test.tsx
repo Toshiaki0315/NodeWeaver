@@ -492,6 +492,49 @@ describe('VariableAttributesForm', () => {
       );
     });
 
+    it('refuses a size with too many items in total', () => {
+      const onUpdate = renderForm({ ...grid, value: '<Matrix/>' } as VariableNode, view);
+      const inputs = () => document.querySelectorAll('.value-items input').length;
+      const message = () => document.querySelector('.value-items [role="alert"]')?.textContent;
+      expect(inputs()).toBe(2 + 4);
+      expect(message()).toBeUndefined();
+      change('Dimension 2', '501');
+      expect(inputs()).toBe(2 + 4);
+      expect(message()).toContain('up to 1000 items');
+      expect(screen.getByLabelText('Dimension 2')).toHaveValue(2);
+      // 収まる大きさにすると、元の要素を残したまま変わる
+      change('Dimension 2', '3');
+      expect(message()).toBeUndefined();
+      change('Dimension 2', '2');
+      apply();
+      expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ value: { kind: 'keep' } }));
+    });
+
+    it('does not offer to edit a matrix with too many items', () => {
+      const items = Array.from({ length: 1001 }, (_, i) => text(String(i)));
+      const onUpdate = renderForm({ ...grid, value: '<Matrix/>' } as VariableNode, {
+        ...view,
+        value: { kind: 'matrix', dimensions: [7, 143], items },
+      });
+      const group = document.querySelector('.value-items');
+      expect(group?.querySelectorAll('input')).toHaveLength(0);
+      expect(group?.textContent).toContain('7 × 143');
+      apply();
+      expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ value: { kind: 'keep' } }));
+    });
+
+    it('starts from an empty matrix when the ArrayDimensions make too many items', () => {
+      renderForm({ ...grid, valueRank: 3, arrayDimensions: '1000,1000,1000' } as VariableNode, {
+        kind: 'typed',
+        layout: int32,
+        rank: 'matrix',
+      });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Set a value' }));
+      for (const axis of [1, 2, 3]) {
+        expect(screen.getByLabelText(`Dimension ${axis}`)).toHaveValue(0);
+      }
+    });
+
     it('starts from an empty matrix without usable ArrayDimensions', () => {
       const onUpdate = renderForm({ ...grid, valueRank: 0, arrayDimensions: '2' } as VariableNode, {
         kind: 'typed',
@@ -600,5 +643,8 @@ describe('VariableAttributesForm', () => {
     );
     fireEvent.click(screen.getByRole('checkbox', { name: '値を設定する' }));
     expect(screen.getByLabelText('次元 2')).toHaveValue(0);
+    fireEvent.change(screen.getByLabelText('次元 1'), { target: { value: '1001' } });
+    fireEvent.change(screen.getByLabelText('次元 2'), { target: { value: '1' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('1000 個まで');
   });
 });
