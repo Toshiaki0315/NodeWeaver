@@ -50,6 +50,7 @@ pub mod units;
 pub mod validation;
 pub mod validation_options;
 pub mod value;
+mod xml_prefixes;
 
 use thiserror::Error;
 

@@ -13,10 +13,12 @@ use super::standard_ids::{
     OBJECTS_FOLDER_ID, ORGANIZES,
 };
 use super::type_attributes::{is_modelling_rule_reference, modelling_rule};
+use super::xml_prefixes::declare_prefixes;
 use super::{
     defaults, NodeBase, NodeId, NodeSet, QualifiedName, Reference, UAMethod, UANode, UAObject,
     UAVariable,
 };
+use crate::xml::value_ids::{map_value_ids, IdMapper};
 
 /// `type_id` の型のインスタンスを作り、その NodeId を返す。`parent` が無ければ Objects フォルダの下に置く。
 /// 型は編集中の NodeSet になければ `library`（参照用 NodeSet）から探す。
@@ -98,7 +100,7 @@ pub(super) fn instantiate(
             user_access_level: defaults::ACCESS_LEVEL,
             historizing: false,
             minimum_sampling_interval: None,
-            value: variable_type.value.clone(),
+            value: source.value(variable_type.value.as_deref())?,
         }),
         _ => UANode::Object(UAObject {
             base,
@@ -107,6 +109,7 @@ pub(super) fn instantiate(
         }),
     };
 
+    declare_prefixes(&mut instance, type_node, source.set, set);
     let instance_id = next_numeric_node_id(set, instance.base().browse_name.namespace_index);
     instance.base_mut().node_id = instance_id.clone();
     set.nodes.push(instance);
@@ -239,9 +242,44 @@ impl Source<'_> {
         }
     }
 
+    /// Value の XML（中の NodeId と QualifiedName の名前空間番号を直す）
+    fn value(&self, raw: Option<&str>) -> Result<Option<String>, EditError> {
+        let Some(raw) = raw.filter(|_| !self.is_local()) else {
+            return Ok(raw.map(String::from));
+        };
+        let mut mapper = ValueMapper {
+            source: *self,
+            error: None,
+        };
+        let value = map_value_ids(raw, &mut mapper);
+        mapper.error.map_or(Ok(Some(value)), Err)
+    }
+
     /// 複製済みかを記録するときの、宣言の識別子（NodeSet と NodeId）
     fn key(&self, node_id: &NodeId) -> (Option<usize>, NodeId) {
         (self.reference.map(|(index, _)| index), node_id.clone())
+    }
+}
+
+/// 参照用 NodeSet の Value の中の番号を、編集中の NodeSet の番号に直す。直せなければ最初の理由を残す
+struct ValueMapper<'a> {
+    source: Source<'a>,
+    error: Option<EditError>,
+}
+
+impl IdMapper for ValueMapper<'_> {
+    fn node_id(&mut self, id: &NodeId) -> NodeId {
+        NodeId {
+            namespace_index: self.namespace(id.namespace_index),
+            identifier: id.identifier.clone(),
+        }
+    }
+
+    fn namespace(&mut self, index: u16) -> u16 {
+        self.source.index(index).unwrap_or_else(|error| {
+            self.error.get_or_insert(error);
+            index
+        })
     }
 }
 
@@ -482,7 +520,7 @@ fn plan_expanding(
         base.references
             .push(type_definition_reference(type_id.clone()));
     }
-    let node = match declaration {
+    let mut node = match declaration {
         UANode::Object(object) => UANode::Object(UAObject {
             base,
             ..object.clone()
@@ -490,6 +528,7 @@ fn plan_expanding(
         UANode::Variable(variable) => UANode::Variable(UAVariable {
             base,
             data_type: source.type_name(&variable.data_type, target)?,
+            value: source.value(variable.value.as_deref())?,
             ..variable.clone()
         }),
         UANode::Method(method) => UANode::Method(UAMethod {
@@ -499,6 +538,7 @@ fn plan_expanding(
         }),
         _ => return Ok(None),
     };
+    declare_prefixes(&mut node, declaration, source.set, target);
     let mut children = Vec::new();
     for (child_reference, child) in mandatory_children(source.set, declaration_id) {
         children.extend(plan_expanding(
@@ -1594,5 +1634,101 @@ mod tests {
         let boiler =
             instantiate(&mut set, &library, &id("ns=1;i=3000"), name("1:B1"), None).unwrap();
         assert_eq!(child_names(&set, &boiler), ["1:Pressure", "2:ProductCode"]);
+    }
+
+    /// `urn:lib` を ns=2 に持つ参照用 NodeSet。Value の中で名前空間の番号と接頭辞を使う
+    fn library_with_values() -> ReferenceLibrary {
+        let mut library = ReferenceLibrary::default();
+        library.add(ReferenceNodeSet {
+            path: "/models/Lib.NodeSet2.xml".into(),
+            name: "Lib.NodeSet2.xml".into(),
+            set: crate::xml::read_nodeset(&format!(
+                r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" xmlns:uax="urn:types">
+  <NamespaceUris><Uri>urn:base</Uri><Uri>urn:lib</Uri></NamespaceUris>
+  <UAObjectType NodeId="ns=2;i=1" BrowseName="2:PumpType">
+    <DisplayName>PumpType</DisplayName>
+    <References><Reference ReferenceType="HasComponent">ns=2;i=2</Reference></References>
+  </UAObjectType>
+  <UAVariable NodeId="ns=2;i=2" BrowseName="2:Kind" DataType="NodeId">
+    <DisplayName>Kind</DisplayName>
+    <References>{MANDATORY}</References>
+    <Value><uax:NodeId><uax:Identifier>ns=2;i=7</uax:Identifier></uax:NodeId></Value>
+  </UAVariable>
+  <UAVariableType NodeId="ns=2;i=3" BrowseName="2:KindType" DataType="QualifiedName">
+    <DisplayName>KindType</DisplayName>
+    <Value><uax:QualifiedName><uax:NamespaceIndex>2</uax:NamespaceIndex><uax:Name>A</uax:Name></uax:QualifiedName></Value>
+  </UAVariableType>
+  <UAVariableType NodeId="ns=2;i=4" BrowseName="2:OtherType" DataType="NodeId">
+    <DisplayName>OtherType</DisplayName>
+    <Value><NodeId><Identifier>ns=1;i=7</Identifier></NodeId></Value>
+  </UAVariableType>
+</UANodeSet>"#
+            ))
+            .unwrap(),
+        });
+        library
+    }
+
+    fn set_using_the_library() -> NodeSet {
+        crate::xml::read_nodeset(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:own</Uri><Uri>urn:x</Uri><Uri>urn:lib</Uri></NamespaceUris>
+</UANodeSet>"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn maps_the_namespaces_inside_values_of_a_reference_nodeset() {
+        let library = library_with_values();
+        let mut set = set_using_the_library();
+        instantiate(&mut set, &library, &id("ns=3;i=1"), name("1:P"), None).unwrap();
+        instantiate(&mut set, &library, &id("ns=3;i=3"), name("1:K"), None).unwrap();
+        let values: Vec<&UAVariable> = set
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                UANode::Variable(variable) => Some(variable),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            values[0].value.as_deref(),
+            Some("<uax:NodeId><uax:Identifier>ns=3;i=7</uax:Identifier></uax:NodeId>")
+        );
+        assert_eq!(
+            values[1].value.as_deref(),
+            Some("<uax:QualifiedName><uax:NamespaceIndex>3</uax:NamespaceIndex><uax:Name>A</uax:Name></uax:QualifiedName>")
+        );
+        // 参照用 NodeSet のルートで宣言された接頭辞は、作ったノードで宣言する
+        for variable in values {
+            assert_eq!(
+                variable.base.extras.attributes,
+                [("xmlns:uax".to_string(), "urn:types".to_string())]
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_values_that_use_a_namespace_missing_from_the_model() {
+        let library = library_with_values();
+        let mut set = set_using_the_library();
+        let before = set.clone();
+        assert_eq!(
+            instantiate(&mut set, &library, &id("ns=3;i=4"), name("1:O"), None),
+            Err(EditError::NamespaceNotInModel("urn:base".into()))
+        );
+        assert_eq!(set, before);
+    }
+
+    #[test]
+    fn does_not_declare_prefixes_again_for_types_of_the_same_nodeset() {
+        let mut set = types();
+        let before = set.nodes.len();
+        let library = ReferenceLibrary::default();
+        instantiate(&mut set, &library, &id("ns=1;i=1001"), name("1:B"), None).unwrap();
+        assert!(set.nodes[before..]
+            .iter()
+            .all(|node| node.base().extras.is_empty()));
     }
 }

@@ -7,6 +7,7 @@ use super::hierarchy::is_child_reference;
 use super::references::defining_namespace;
 use super::standard_ids::{ns0, HAS_SUBTYPE, ORGANIZES};
 use super::subtree::{topmost, Hierarchy, NodeIdAllocator};
+use super::xml_prefixes::declare_prefixes;
 use super::{Alias, NodeId, NodeSet, QualifiedName, Reference, UANode};
 use crate::xml::value_ids::{map_value_ids, IdMapper};
 
@@ -21,6 +22,8 @@ const OBJECTS_FOLDER: u32 = 85;
 ///   インスタンスは Objects フォルダの下に置き、型は上位の型のサブタイプのままにする
 /// - 取り込まないサブタイプへの参照は外す
 /// - Value の XML の中の NodeId（`Identifier`）と QualifiedName の名前空間の番号も同じように読み替える
+/// - RolePermissions のロールも同じように読み替える
+/// - XML のまま持つ内容が使う接頭辞が取り込み先で宣言されていなければ、取り込んだノードで宣言する
 pub(super) fn import_nodes(
     target: &mut NodeSet,
     source: &NodeSet,
@@ -239,6 +242,9 @@ impl<'a> Importer<'a> {
         base.node_id = new_id;
         base.browse_name = browse_name;
         base.references = references;
+        for role in &mut base.role_permissions {
+            role.role_id = self.text(&role.role_id);
+        }
 
         if let Some(slot) = parent_node_id_mut(&mut node) {
             *slot = slot
@@ -270,6 +276,7 @@ impl<'a> Importer<'a> {
             }
             _ => {}
         }
+        declare_prefixes(&mut node, original, self.source, self.target);
         node
     }
 
@@ -678,6 +685,121 @@ mod tests {
         assert_eq!(target.nodes.len(), before + 1);
         assert!(
             refs(&target, &imported[0].to_string()).contains(&"Organizes true i=2253".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_the_roles_of_role_permissions() {
+        let source = read(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:source</Uri><Uri>urn:roles</Uri></NamespaceUris>
+  <Aliases><Alias Alias="Operator">ns=2;i=8</Alias></Aliases>
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Plant">
+    <DisplayName>Plant</DisplayName>
+    <RolePermissions>
+      <RolePermission Permissions="1">ns=2;i=9</RolePermission>
+      <RolePermission Permissions="3">Operator</RolePermission>
+      <RolePermission Permissions="5">i=15644</RolePermission>
+      <RolePermission Permissions="7">ns=1;i=1</RolePermission>
+    </RolePermissions>
+  </UAObject>
+</UANodeSet>"#,
+        );
+        let mut target = read(TARGET);
+        target.namespace_uris.push("urn:other".into());
+        let imported = import_nodes(&mut target, &source, &ids(&["ns=1;i=1"]), None).unwrap();
+        assert_eq!(
+            target.namespace_uris,
+            ["urn:target", "urn:other", "urn:roles"]
+        );
+        let roles: Vec<(&str, u32)> = target
+            .find_node(&imported[0])
+            .unwrap()
+            .base()
+            .role_permissions
+            .iter()
+            .map(|role| (role.role_id.as_str(), role.permissions))
+            .collect();
+        assert_eq!(
+            roles,
+            [
+                ("ns=3;i=9", 1),
+                ("Operator", 3),
+                ("i=15644", 5),
+                ("ns=1;i=8", 7)
+            ]
+        );
+        assert_eq!(target.aliases.last().unwrap().node_id, id("ns=3;i=8"));
+    }
+
+    const TYPES_XSD: &str = "http://opcfoundation.org/UA/2008/02/Types.xsd";
+
+    fn with_prefixes(root_attributes: &str) -> NodeSet {
+        read(&format!(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" {root_attributes}>
+  <NamespaceUris><Uri>urn:source</Uri></NamespaceUris>
+  <UAVariable NodeId="ns=1;i=1" BrowseName="1:V" v:note="x" xmlns:own="urn:own">
+    <DisplayName>V</DisplayName>
+    <Extensions><Extension><own:E/><e:E/></Extension></Extensions>
+    <Value><uax:String>hi</uax:String></Value>
+  </UAVariable>
+  <UADataType NodeId="ns=1;i=2" BrowseName="1:D">
+    <DisplayName>D</DisplayName>
+    <Definition Name="1:D" d:a="1"><Field Name="F" f:a="1"/></Definition>
+  </UADataType>
+</UANodeSet>"#
+        ))
+    }
+
+    fn declarations<'a>(set: &'a NodeSet, node_id: &NodeId) -> Vec<(&'a str, &'a str)> {
+        set.find_node(node_id)
+            .unwrap()
+            .base()
+            .extras
+            .attributes
+            .iter()
+            .filter(|(name, _)| name.starts_with("xmlns:"))
+            .map(|(name, uri)| (name.as_str(), uri.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn declares_the_xml_prefixes_that_imported_nodes_use() {
+        let source = with_prefixes(&format!(
+            r#"xmlns:uax="{TYPES_XSD}" xmlns:v="urn:v" xmlns:e="urn:e" xmlns:d="urn:d" xmlns:f="urn:f" xmlns:unused="urn:u""#
+        ));
+        // 取り込み先に同じ宣言があれば加えず、別の URI の宣言なら加える
+        let mut target = read(&TARGET.replacen(
+            "<UANodeSet ",
+            r#"<UANodeSet xmlns:e="urn:e" xmlns:v="urn:different" "#,
+            1,
+        ));
+        let imported =
+            import_nodes(&mut target, &source, &ids(&["ns=1;i=1", "ns=1;i=2"]), None).unwrap();
+        assert_eq!(
+            declarations(&target, &imported[0]),
+            [
+                ("xmlns:own", "urn:own"),
+                ("xmlns:uax", TYPES_XSD),
+                ("xmlns:v", "urn:v")
+            ]
+        );
+        assert_eq!(
+            declarations(&target, &imported[1]),
+            [("xmlns:d", "urn:d"), ("xmlns:f", "urn:f")]
+        );
+        let written = crate::xml::write_nodeset(&target);
+        assert_eq!(read(&written), target);
+    }
+
+    #[test]
+    fn leaves_xml_prefixes_that_the_source_does_not_declare() {
+        let source = with_prefixes("");
+        let mut target = read(TARGET);
+        let imported = import_nodes(&mut target, &source, &ids(&["ns=1;i=1"]), None).unwrap();
+        assert_eq!(
+            declarations(&target, &imported[0]),
+            [("xmlns:own", "urn:own")]
         );
     }
 }
