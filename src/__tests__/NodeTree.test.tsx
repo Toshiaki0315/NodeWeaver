@@ -343,6 +343,45 @@ describe('NodeTree', () => {
     );
   });
 
+  describe('when the nodes change', () => {
+    const object = (nodeId: string): UANode => ({
+      nodeClass: 'Object',
+      nodeId,
+      browseName: nodeId,
+      displayName: { text: nodeId },
+      references: [],
+      eventNotifier: 0,
+    });
+    /** 子を 1 つずつ持つ A・B・C を並べたツリー */
+    const props = (ids: string[]) => ({
+      nodes: ids.flatMap((id) => [object(id), object(`${id}-child`)]),
+      tree: ids.map((_, i) => ({ index: 2 * i, children: [{ index: 2 * i + 1, children: [] }] })),
+      selectedIndex: null,
+      onSelect: vi.fn(),
+    });
+    const expandedItems = () =>
+      screen
+        .getAllByRole('treeitem', { expanded: true })
+        .map((item) => item.getAttribute('aria-label'));
+
+    it('keeps the same nodes expanded after a node before them is deleted', () => {
+      const { rerender } = renderInEnglish(<NodeTree {...props(['A', 'B', 'C'])} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse C' }));
+      expect(expandedItems()).toEqual(['A', 'B']);
+      rerender(<NodeTree {...props(['B', 'C'])} />);
+      expect(expandedItems()).toEqual(['B']);
+      rerender(<NodeTree {...props(['A', 'B', 'C'])} />);
+      expect(expandedItems()).toEqual(['A', 'B']);
+    });
+
+    it('keeps a node expanded when its NodeId changes', () => {
+      const { rerender } = renderInEnglish(<NodeTree {...props(['A', 'B'])} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse A' }));
+      rerender(<NodeTree {...props(['A2', 'B2'])} />);
+      expect(expandedItems()).toEqual(['B2']);
+    });
+  });
+
   it('scrolls the selected node into view once it is shown', () => {
     const scrolled: Element[] = [];
     const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
@@ -445,6 +484,17 @@ describe('NodeTree', () => {
       search('pump');
       fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' });
       expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores Enter and Escape that end an IME conversion', () => {
+      const onSelect = renderTree();
+      search('e');
+      const box = screen.getByRole('searchbox');
+      fireEvent.keyDown(box, { key: 'Enter', isComposing: true });
+      fireEvent.keyDown(box, { key: 'Enter', keyCode: 229 });
+      fireEvent.keyDown(box, { key: 'Escape', keyCode: 229 });
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(box).toHaveValue('e');
     });
 
     it('clears the search with Escape and goes back to the normal tree', () => {

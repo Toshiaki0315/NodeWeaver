@@ -1,4 +1,5 @@
 import type { KeyboardEvent, ReactNode } from 'react';
+import { isImeKey } from '../shortcuts';
 
 interface DialogProps {
   /** ダイアログの名前になる見出しの id */
@@ -13,7 +14,7 @@ interface DialogProps {
 /** 背景を覆うモーダルダイアログ。Escape キーで閉じる */
 export function Dialog({ titleId, className, onClose, children }: DialogProps) {
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !isImeKey(event.nativeEvent)) {
       onClose();
     }
   };

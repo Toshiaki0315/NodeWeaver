@@ -26,6 +26,8 @@ interface RequiredRow {
 
 /** 編集中の Model 1 つ分 */
 interface ModelRow extends RequiredRow {
+  /** ModelUri に選んでいる名前空間の位置（名前空間に無い URI なら null）。URI を書き換えると追従する */
+  namespace: number | null;
   required: RequiredRow[];
 }
 
@@ -39,9 +41,16 @@ function toRequiredRow(entry: ModelTableEntry, key: number): RequiredRow {
   };
 }
 
-function toModelRow(entry: ModelTableEntry, key: number): ModelRow {
+/** `uri` の名前空間の位置（無ければ null） */
+function namespaceOf(namespaces: string[], uri: string): number | null {
+  const index = namespaces.indexOf(uri);
+  return index >= 0 ? index : null;
+}
+
+function toModelRow(entry: ModelTableEntry, key: number, namespaces: string[]): ModelRow {
   return {
     ...toRequiredRow(entry, key),
+    namespace: namespaceOf(namespaces, entry.modelUri),
     required: (entry.requiredModels ?? []).map((required, i) => toRequiredRow(required, i)),
   };
 }
@@ -72,13 +81,15 @@ export function ModelInfoDialog({
   const id = useId();
   const { t } = useI18n();
   const [namespaces, setNamespaces] = useState(initialUris);
-  const [models, setModels] = useState<ModelRow[]>(() => initialModels.map(toModelRow));
+  const [models, setModels] = useState<ModelRow[]>(() =>
+    initialModels.map((model, i) => toModelRow(model, i, initialUris)),
+  );
   const nextKey = useRef(1000);
 
   const editedModels = models.map(toModel);
   const changed =
     JSON.stringify([namespaces.map((uri) => uri.trim()), editedModels]) !==
-    JSON.stringify([initialUris, initialModels.map((m, i) => toModel(toModelRow(m, i)))]);
+    JSON.stringify([initialUris, initialModels.map((m, i) => toModel(toModelRow(m, i, initialUris)))]);
   const complete =
     namespaces.every((uri) => uri.trim() !== '') &&
     editedModels.every(
@@ -91,12 +102,23 @@ export function ModelInfoDialog({
     (uri) => uri.trim() !== '' && !models.some((model) => model.modelUri === uri),
   );
 
-  /** 名前空間 URI を書き換え、その URI のモデルも追従させる */
+  /**
+   * 名前空間 URI を書き換え、その名前空間のモデルも追従させる。
+   * 入力の途中でほかの名前空間と同じ URI になることがあるので、URI ではなく位置で見分ける
+   */
   const renameNamespace = (index: number, uri: string) => {
-    const previous = namespaces[index];
     setNamespaces((current) => current.map((value, i) => (i === index ? uri : value)));
     setModels((current) =>
-      current.map((model) => (model.modelUri === previous ? { ...model, modelUri: uri } : model)),
+      current.map((model) => (model.namespace === index ? { ...model, modelUri: uri } : model)),
+    );
+  };
+
+  /** 末尾の名前空間を消す。その名前空間のモデルは、名前空間に無い URI のモデルとして残す */
+  const removeLastNamespace = () => {
+    const last = namespaces.length - 1;
+    setNamespaces((current) => current.slice(0, last));
+    setModels((current) =>
+      current.map((model) => (model.namespace === last ? { ...model, namespace: null } : model)),
     );
   };
 
@@ -110,7 +132,7 @@ export function ModelInfoDialog({
     }));
 
   const addModel = (modelUri: string) =>
-    setModels((current) => [...current, toModelRow({ modelUri }, nextKey.current++)]);
+    setModels((current) => [...current, toModelRow({ modelUri }, nextKey.current++, namespaces)]);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -149,7 +171,7 @@ export function ModelInfoDialog({
                       type="button"
                       aria-label={t.removeNamespace(index)}
                       title={t.removeNamespace(index)}
-                      onClick={() => setNamespaces((current) => current.slice(0, -1))}
+                      onClick={removeLastNamespace}
                     >
                       ×
                     </button>
@@ -170,7 +192,7 @@ export function ModelInfoDialog({
         {models.map((model, i) => {
           const label = t.modelLabel(model.modelUri);
           // ModelUri は名前空間から選ぶ。名前空間に無い URI のモデルもそのまま選べるようにしておく
-          const choices = namespaces.filter((uri) => uri.trim() !== '');
+          const choices = [...new Set(namespaces.filter((uri) => uri.trim() !== ''))];
           if (!choices.includes(model.modelUri)) {
             choices.push(model.modelUri);
           }
@@ -182,7 +204,11 @@ export function ModelInfoDialog({
                   <select
                     value={model.modelUri}
                     onChange={(e) =>
-                      updateModel(i, (row) => ({ ...row, modelUri: e.target.value }))
+                      updateModel(i, (row) => ({
+                        ...row,
+                        modelUri: e.target.value,
+                        namespace: namespaceOf(namespaces, e.target.value),
+                      }))
                     }
                   >
                     {choices.map((uri) => (

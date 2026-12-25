@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import type { NetworkGraph, NetworkNode } from '../types/network';
+import { isImeKey } from '../shortcuts';
 import { translationOf } from './translate';
 
 const MIN_QUERY = 2;
@@ -55,6 +56,7 @@ export function NetworkSearchBox({ graph, onChoose }: NetworkSearchBoxProps) {
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={(event) => {
+          if (isImeKey(event.nativeEvent)) return;
           if (event.key === 'Enter' && matches.length > 0) choose(matches[0]);
           if (event.key === 'Escape') setOpen(false);
         }}

@@ -10,6 +10,14 @@ export function isTextInput(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * かな漢字変換の途中のキー入力か（変換を確定する Enter や取り消す Escape など）。
+ * WKWebView は変換を終えるキーを `isComposing` なしの keyCode 229 で送るので、両方を見る
+ */
+export function isImeKey(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229;
+}
+
 /** キー入力に割り当てた操作（メニューの操作の一部） */
 export type ShortcutAction = Extract<
   MenuAction,

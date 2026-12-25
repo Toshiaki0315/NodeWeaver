@@ -3280,6 +3280,35 @@ describe('App', () => {
     expect(undoMock).toHaveBeenCalledTimes(2);
   });
 
+  it('does not edit the NodeSet behind an open dialog', async () => {
+    renderInEnglish(<App />);
+    await openFile('/models/model.xml', { ...sampleView, canUndo: true, dirty: true });
+    select('Temperature');
+    fireEvent.click(menuItem('Model info…'));
+    const dialog = await screen.findByRole('dialog', { name: 'Model info' });
+    const button = within(dialog).getByRole('button', { name: 'Cancel' });
+    // macOS のメニューの「最近使ったファイル」も、ダイアログの背後では開かない
+    openMock.mockClear();
+    act(() => openRecentMock.mock.calls[0][0]('/models/other.xml'));
+    expect(openMock).not.toHaveBeenCalled();
+    expect(menuStateMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ duplicate: false, open: false }),
+    );
+    for (const key of ['d', 'z', 's']) {
+      fireEvent.keyDown(button, { key, metaKey: true });
+    }
+    fireEvent.keyDown(button, { key: 'Delete' });
+    expect(applyMock).not.toHaveBeenCalled();
+    expect(undoMock).not.toHaveBeenCalled();
+    expect(saveMock).not.toHaveBeenCalled();
+    expect(confirmMock).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    undoMock.mockResolvedValueOnce(sampleView);
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await waitFor(() => expect(undoMock).toHaveBeenCalledTimes(1));
+  });
+
   it('ignores shortcuts when there is nothing to undo or redo', async () => {
     renderInEnglish(<App />);
     fireEvent.keyDown(window, { key: 'z', metaKey: true });

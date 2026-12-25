@@ -40,4 +40,19 @@ describe('Dialog', () => {
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('stays open when Escape cancels an IME conversion', () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog titleId="t" onClose={onClose}>
+        <h2 id="t">Help</h2>
+        <input aria-label="Name" />
+      </Dialog>,
+    );
+    const input = screen.getByRole('textbox', { name: 'Name' });
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    // WKWebView は変換を終えるキーを isComposing なしの keyCode 229 で送る
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 });
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

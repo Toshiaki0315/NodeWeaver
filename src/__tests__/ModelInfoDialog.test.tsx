@@ -135,6 +135,39 @@ describe('ModelInfoDialog', () => {
     );
   });
 
+  it('renames only the models of the namespace being edited', () => {
+    const { onApply } = renderDialog([BASE, ''], [{ modelUri: BASE }]);
+    // 入力の途中で、1 番の名前空間と同じ URI になる
+    for (const uri of [BASE, `${BASE}M`, `${BASE}My/`]) {
+      change('Namespace 2', uri);
+    }
+    click('Add model');
+    change('Namespace 2', DI);
+    click('Apply');
+    expect(onApply).toHaveBeenCalledWith(
+      [BASE, DI],
+      [expect.objectContaining({ modelUri: BASE }), expect.objectContaining({ modelUri: DI })],
+    );
+  });
+
+  it('follows the namespace chosen for a model, until that namespace is removed', () => {
+    const { onApply } = renderDialog([BOILER, DI], [{ modelUri: BOILER }]);
+    fireEvent.change(within(modelGroup(BOILER)).getByLabelText('ModelUri'), {
+      target: { value: DI },
+    });
+    change('Namespace 1', 'urn:first');
+    change('Namespace 2', 'urn:second');
+    expect(modelGroup('urn:second')).toBeInTheDocument();
+    click('Remove namespace 2');
+    click('Add namespace');
+    change('Namespace 2', 'urn:third');
+    click('Apply');
+    expect(onApply).toHaveBeenCalledWith(
+      ['urn:first', 'urn:third'],
+      [expect.objectContaining({ modelUri: 'urn:second' })],
+    );
+  });
+
   it('keeps a model whose URI is not a namespace selectable', () => {
     renderDialog([BOILER], [{ modelUri: 'urn:other' }]);
     expect(within(modelGroup('urn:other')).getByLabelText('ModelUri')).toHaveValue('urn:other');
