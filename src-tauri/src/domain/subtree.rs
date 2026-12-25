@@ -62,6 +62,8 @@ pub(super) fn duplicate_node(set: &mut NodeSet, node_id: &NodeId) -> Result<Node
             .expect("members are in the set");
         let base = copy.base_mut();
         base.node_id = mapping[member].clone();
+        // コメントは元のノードについての説明なので、複製には付けない
+        base.comments.clear();
         base.references.retain(|r| {
             !(r.is_forward
                 && !mapping.contains_key(&r.target)
@@ -542,8 +544,12 @@ mod tests {
     #[test]
     fn duplicates_a_node_with_its_children_under_the_same_parent() {
         let mut set = plant();
+        for node in &mut set.nodes {
+            node.base_mut().comments = vec!["<!-- c -->".into()];
+        }
         let original = set.clone();
         let copy = duplicate_node(&mut set, &id(2)).unwrap();
+        assert!(node(&set, &copy).base().comments.is_empty());
 
         assert_eq!(copy, id(13), "the next free number in the namespace");
         let copy_node = node(&set, &copy).base();

@@ -46,6 +46,19 @@ pub(crate) const ROOT_ATTRIBUTES: [(&str, &str); 3] = [
     ("xmlns", "http://opcfoundation.org/UA/2011/03/UANodeSet.xsd"),
 ];
 
+/// XML 1.0 の文書に（文字参照としても）書けない制御文字などを除く。
+/// 1 文字でも残すと、ファイル全体がほかのツールで読めなくなる
+pub(crate) fn without_forbidden_chars(text: String) -> String {
+    let forbidden = |c: char| {
+        (c < ' ' && !matches!(c, '\t' | '\n' | '\r')) || matches!(c, '\u{fffe}' | '\u{ffff}')
+    };
+    if text.contains(forbidden) {
+        text.replace(forbidden, "")
+    } else {
+        text
+    }
+}
+
 pub fn validate_non_empty_xml(xml: &str) -> Result<(), XmlError> {
     if xml.trim().is_empty() {
         return Err(XmlError::EmptyContent);

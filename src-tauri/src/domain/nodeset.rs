@@ -66,6 +66,9 @@ pub struct NodeSet {
     /// 未対応の要素（`Extensions`, `ServerUris`, `UAView` など）
     #[serde(default, skip_serializing_if = "XmlExtras::is_empty")]
     pub extras: XmlExtras,
+    /// ルート要素より前にあったコメント（ライセンスの表記など）と処理命令。XML の表記のまま、出現順
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<String>,
 }
 
 impl NodeSet {

@@ -10,7 +10,7 @@ use crate::domain::{
     Reference, RolePermission, UANode, XmlExtras,
 };
 
-use super::ROOT_ATTRIBUTES;
+use super::{without_forbidden_chars, ROOT_ATTRIBUTES};
 
 type XmlWriter = Writer<Vec<u8>>;
 
@@ -21,12 +21,13 @@ type Attributes = Vec<(String, String)>;
 ///
 /// 仕様上の既定値と等しい属性（`ValueRank="-1"`, `IsAbstract="false"` など）は省略する。
 /// [`XmlExtras`] に保持した未対応の属性・要素は読み込んだときの表記のまま書き戻す。
+/// XML に書けない制御文字（貼り付けた文字列に混ざるものなど）は除く。
 pub fn write_nodeset(set: &NodeSet) -> String {
     let mut writer = Writer::new_with_indent(Vec::new(), b' ', 2);
     write_document(&mut writer, set).expect("writing to an in-memory buffer cannot fail");
     let mut xml = String::from_utf8(writer.into_inner()).expect("quick-xml emits UTF-8");
     xml.push('\n');
-    xml
+    without_forbidden_chars(xml)
 }
 
 /// 既定の名前空間宣言（同名の属性を `extras` が持つ場合はそちらを優先）と、ルートの未対応属性
@@ -73,15 +74,34 @@ fn write_raw(w: &mut XmlWriter, raw: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn write_raw_elements(w: &mut XmlWriter, extras: &XmlExtras) -> io::Result<()> {
-    for raw in &extras.elements {
-        write_raw(w, raw)?;
-    }
-    Ok(())
+fn write_all_raw<'a>(
+    w: &mut XmlWriter,
+    raws: impl IntoIterator<Item = &'a String>,
+) -> io::Result<()> {
+    raws.into_iter().try_for_each(|raw| write_raw(w, raw))
 }
 
+fn write_raw_elements(w: &mut XmlWriter, extras: &XmlExtras) -> io::Result<()> {
+    write_all_raw(w, &extras.elements)
+}
+
+/// 保持していた要素を、要素名（接頭辞を除く）が `name` のものとそれ以外に分ける。
+/// スキーマでの位置がほかの未対応の要素と違うものを、別に書き出すため
+fn split_elements<'a>(extras: &'a XmlExtras, name: &str) -> (Vec<&'a String>, Vec<&'a String>) {
+    extras.elements.iter().partition(|raw| {
+        let tag = raw.trim_start_matches('<');
+        let end = tag.find(|c: char| c.is_whitespace() || matches!(c, '/' | '>'));
+        let tag = &tag[..end.unwrap_or(tag.len())];
+        tag.rsplit(':').next() == Some(name)
+    })
+}
+
+/// 子要素は UANodeSet.xsd の順序（NamespaceUris, ServerUris, Models, Aliases, Extensions,
+/// ノード）で書き出す
 fn write_document(w: &mut XmlWriter, set: &NodeSet) -> io::Result<()> {
     w.write_event(Event::Decl(BytesDecl::new("1.0", Some("utf-8"), None)))?;
+    write_all_raw(w, &set.comments)?;
+    let (server_uris, others) = split_elements(&set.extras, "ServerUris");
     let has_content = !set.namespace_uris.is_empty()
         || !set.models.is_empty()
         || !set.aliases.is_empty()
@@ -102,6 +122,7 @@ fn write_document(w: &mut XmlWriter, set: &NodeSet) -> io::Result<()> {
                     Ok(())
                 })?;
             }
+            write_all_raw(w, server_uris)?;
             if !set.models.is_empty() {
                 w.create_element("Models").write_inner_content(|w| {
                     for model in &set.models {
@@ -120,9 +141,10 @@ fn write_document(w: &mut XmlWriter, set: &NodeSet) -> io::Result<()> {
                     Ok(())
                 })?;
             }
-            // Extensions / ServerUris / UAView など
-            write_raw_elements(w, &set.extras)?;
+            // Extensions / UAView など
+            write_all_raw(w, others)?;
             for node in &set.nodes {
+                write_all_raw(w, &node.base().comments)?;
                 write_node(w, node)?;
             }
             Ok(())
@@ -242,10 +264,12 @@ fn node_attributes(node: &UANode) -> Attributes {
 }
 
 /// 子要素は UANodeSet.xsd の順序（DisplayName, Description, Category, Documentation,
-/// References, RolePermissions, Extensions, ノードクラス固有の要素）で書き出す
+/// References, RolePermissions, Extensions, ノードクラス固有の要素（Variable の Translation は
+/// Value の後））で書き出す
 fn write_node(w: &mut XmlWriter, node: &UANode) -> io::Result<()> {
     let base = node.base();
     let attributes = node_attributes(node);
+    let (translations, others) = split_elements(&base.extras, "Translation");
     write_element(
         w,
         node.node_class().element_name(),
@@ -268,7 +292,7 @@ fn write_node(w: &mut XmlWriter, node: &UANode) -> io::Result<()> {
                 write_references(w, &base.references)?;
             }
             write_role_permissions(w, &base.role_permissions)?;
-            write_raw_elements(w, &base.extras)?;
+            write_all_raw(w, others)?;
             match node {
                 UANode::Variable(n) => write_value(w, n.value.as_deref())?,
                 UANode::VariableType(n) => write_value(w, n.value.as_deref())?,
@@ -283,7 +307,7 @@ fn write_node(w: &mut XmlWriter, node: &UANode) -> io::Result<()> {
                 }
                 _ => {}
             }
-            Ok(())
+            write_all_raw(w, translations)
         },
     )
 }
@@ -605,6 +629,7 @@ mod tests {
                     "<UAView NodeId=\"ns=1;i=6\" BrowseName=\"1:V\"/>".into(),
                 ],
             },
+            comments: Vec::new(),
         }
     }
 
@@ -897,5 +922,89 @@ mod tests {
             "{written}"
         );
         assert_eq!(read_nodeset(&written).unwrap(), set);
+    }
+
+    #[test]
+    fn keeps_comments_before_the_root_and_before_nodes() {
+        let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<?xml-stylesheet href="a.xsl"?>
+<!--
+ * License <text> & more
+-->
+<!-- 2 -->
+<UANodeSet xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <!-- Pumps -->
+  <!-- the first one -->
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:A">
+    <DisplayName>A</DisplayName>
+  </UAObject>
+  <UAObject NodeId="ns=1;i=2" BrowseName="1:B">
+    <DisplayName>B</DisplayName>
+  </UAObject>
+</UANodeSet>
+"#;
+        let (set, report) = read_nodeset_with_report(xml).unwrap();
+        assert_eq!(write_nodeset(&set), xml);
+        assert!(report.dropped.is_empty());
+    }
+
+    #[test]
+    fn writes_kept_elements_where_the_schema_puts_them() {
+        let xml = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" xmlns:u="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:a</Uri></NamespaceUris>
+  <u:ServerUris><Uri>urn:s</Uri></u:ServerUris>
+  <Models><Model ModelUri="urn:a"/></Models>
+  <Aliases><Alias Alias="Double">i=11</Alias></Aliases>
+  <Extensions><Extension/></Extensions>
+  <UAVariable NodeId="ns=1;i=1" BrowseName="1:A"><DisplayName>A</DisplayName>
+    <Extensions><Extension/></Extensions><Value><Double>1</Double></Value><Translation><Text>t</Text></Translation></UAVariable>
+</UANodeSet>"#;
+        let set = read_nodeset(xml).unwrap();
+        let written = write_nodeset(&set);
+        let positions: Vec<usize> = [
+            "<NamespaceUris>",
+            "<u:ServerUris>",
+            "<Models>",
+            "<Aliases>",
+            "\n  <Extensions>",
+            "<UAVariable ",
+            "\n    <Extensions>",
+            "<Value>",
+            "<Translation>",
+        ]
+        .iter()
+        .map(|part| written.find(part).expect(part))
+        .collect();
+        assert!(positions.is_sorted(), "{positions:?}\n{written}");
+        assert_eq!(read_nodeset(&written).unwrap(), set);
+    }
+
+    #[test]
+    fn leaves_out_characters_xml_does_not_allow() {
+        let mut variable = base(1, "A");
+        variable.display_name = LocalizedText::new("a\u{b}b\u{0}\tc\nd\u{ffff}😀");
+        variable.symbolic_name = Some("S\u{1f}".into());
+        let set = NodeSet {
+            nodes: vec![UANode::Variable(UAVariable {
+                base: variable,
+                parent_node_id: None,
+                data_type: "String".into(),
+                value_rank: -1,
+                array_dimensions: None,
+                access_level: 1,
+                user_access_level: 1,
+                historizing: false,
+                minimum_sampling_interval: None,
+                value: Some(crate::xml::variant::scalar_value_xml("String", "x\u{b}y").unwrap()),
+            })],
+            ..NodeSet::default()
+        };
+        let xml = write_nodeset(&set);
+        assert!(
+            xml.contains("<DisplayName>ab\tc\nd😀</DisplayName>"),
+            "{xml}"
+        );
+        assert!(xml.contains(r#"SymbolicName="S""#), "{xml}");
+        assert!(xml.contains(">xy</String>"), "{xml}");
     }
 }

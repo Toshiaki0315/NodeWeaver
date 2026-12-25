@@ -618,4 +618,30 @@ in degrees</Description>
         let xml = export_nodes(&plant(), &[], ExportFormat::NodeSet, &[]).unwrap();
         assert_eq!(xml, crate::xml::write_nodeset(&plant()));
     }
+
+    #[test]
+    fn leaves_control_characters_out_of_every_xml_format() {
+        let source = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:plant</Uri></NamespaceUris>
+  <UADataType NodeId="ns=1;i=1" BrowseName="1:Mode"><DisplayName>Mode</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=29</Reference></References>
+    <Definition Name="1:Mode"><Field Name="Off" Value="0"/></Definition></UADataType>
+</UANodeSet>"#;
+        let mut set = crate::xml::read_nodeset(source).unwrap();
+        let UANode::DataType(data_type) = &mut set.nodes[0] else {
+            unreachable!()
+        };
+        data_type.base.browse_name.name = "Mo\u{b}de".into();
+        data_type.definition.as_mut().unwrap().fields[0].name = "O\u{0}ff".into();
+        for format in [
+            ExportFormat::NodeSet,
+            ExportFormat::XmlSchema,
+            ExportFormat::BinarySchema,
+            ExportFormat::ModelDesign,
+        ] {
+            let written = export_nodes(&set, &[], format, &[]).unwrap();
+            assert!(written.contains("Mode"), "{format:?}: {written}");
+            assert!(!written.contains(['\u{b}', '\u{0}']), "{format:?}");
+        }
+    }
 }
