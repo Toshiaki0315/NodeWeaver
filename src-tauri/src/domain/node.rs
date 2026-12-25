@@ -248,9 +248,10 @@ pub struct UAVariable {
     pub value_rank: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub array_dimensions: Option<String>,
-    pub access_level: u8,
+    /// 上位のビットは AccessLevelEx（NonatomicRead・WriteFullArrayOnly など）
+    pub access_level: u32,
     #[serde(default = "default_access_level")]
-    pub user_access_level: u8,
+    pub user_access_level: u32,
     #[serde(default)]
     pub historizing: bool,
     /// サーバーが値を取り込める最短の間隔（ミリ秒。`MinimumSamplingInterval` 属性の表記のまま）
@@ -261,7 +262,7 @@ pub struct UAVariable {
     pub value: Option<String>,
 }
 
-fn default_access_level() -> u8 {
+fn default_access_level() -> u32 {
     super::defaults::ACCESS_LEVEL
 }
 

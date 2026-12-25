@@ -117,10 +117,7 @@ pub(super) fn move_node(
     if !parent_in_set && parent.node_id.namespace_index != 0 {
         return Err(EditError::ParentNotFound(parent.node_id));
     }
-    if Hierarchy::new(set)
-        .subtree(node_id)
-        .contains(&parent.node_id)
-    {
+    if Hierarchy::new(set).is_in_subtree(node_id, &parent.node_id) {
         return Err(EditError::MoveIntoOwnSubtree(node_id.clone()));
     }
 
@@ -280,6 +277,8 @@ pub(super) struct Hierarchy {
     children: HashMap<NodeId, Vec<NodeId>>,
     /// 子 → 親（HasSubtype を含む。兄弟の判定用）
     parents: HashMap<NodeId, HashSet<NodeId>>,
+    /// NodeSet にあるノード（参照先には標準ノードなど NodeSet に無いものもある）
+    nodes: HashSet<NodeId>,
 }
 
 impl Hierarchy {
@@ -308,18 +307,34 @@ impl Hierarchy {
                 }
             }
         }
-        Self { children, parents }
+        let nodes = set.nodes.iter().map(|n| n.node_id().clone()).collect();
+        Self {
+            children,
+            parents,
+            nodes,
+        }
     }
 
-    /// `root` とその子孫（NodeSet 内のもの）。`root` が先頭で、親は子より前に来る
+    /// `root` とその子孫（NodeSet 内のもの）。`root` が先頭で、親は子より前に来る。
+    /// NodeSet に無いノードは含めず、その先もたどらない
     pub(super) fn subtree(&self, root: &NodeId) -> Vec<NodeId> {
+        self.descend(root, |id| self.nodes.contains(id))
+    }
+
+    /// `node_id` が `root` 自身かその子孫か（NodeSet に無いノードも子孫に数える）
+    fn is_in_subtree(&self, root: &NodeId, node_id: &NodeId) -> bool {
+        self.descend(root, |_| true).contains(node_id)
+    }
+
+    /// `root` から `follow` が真になる子だけをたどる
+    fn descend(&self, root: &NodeId, follow: impl Fn(&NodeId) -> bool) -> Vec<NodeId> {
         let mut result = vec![root.clone()];
         let mut seen: HashSet<NodeId> = result.iter().cloned().collect();
         let mut next = 0;
         while let Some(current) = result.get(next).cloned() {
             next += 1;
             for child in self.children.get(&current).into_iter().flatten() {
-                if seen.insert(child.clone()) {
+                if follow(child) && seen.insert(child.clone()) {
                     result.push(child.clone());
                 }
             }
@@ -885,5 +900,51 @@ mod tests {
             .iter()
             .any(|(_, _, target)| target == "ns=1;i=4"));
         assert_eq!(children_names(&set, &id(3)), ["1:Pump"]);
+    }
+
+    /// Plant ─┬ Server（標準ノード。NodeSet には無い）
+    ///        └ Pump。Pump2 は Server の下にあると記録している
+    const WITH_EXTERNAL_CHILD: &str = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:plant</Uri></NamespaceUris>
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Plant">
+    <DisplayName>Plant</DisplayName>
+    <References>
+      <Reference ReferenceType="Organizes">i=2253</Reference>
+      <Reference ReferenceType="HasComponent">ns=1;i=2</Reference>
+    </References>
+  </UAObject>
+  <UAObject NodeId="ns=1;i=2" BrowseName="1:Pump"><DisplayName>Pump</DisplayName></UAObject>
+  <UAObject NodeId="ns=1;i=3" BrowseName="1:Pump2">
+    <DisplayName>Pump2</DisplayName>
+    <References><Reference ReferenceType="Organizes" IsForward="false">i=2253</Reference></References>
+  </UAObject>
+</UANodeSet>"#;
+
+    #[test]
+    fn duplicates_a_node_that_organizes_a_node_outside_the_nodeset() {
+        let mut set = crate::xml::read_nodeset(WITH_EXTERNAL_CHILD).unwrap();
+        let copy = duplicate_node(&mut set, &id(1)).unwrap();
+        // 外のノードは複製せず、参照だけを残す。外のノードを通した先の Pump2 も複製しない
+        assert_eq!(set.nodes.len(), 5);
+        assert_eq!(
+            refs(&set, &copy),
+            [
+                r("Organizes", true, "i=2253"),
+                r("HasComponent", true, "ns=1;i=5"),
+            ]
+        );
+    }
+
+    #[test]
+    fn does_not_move_a_node_under_a_descendant_outside_the_nodeset() {
+        let mut set = crate::xml::read_nodeset(WITH_EXTERNAL_CHILD).unwrap();
+        let parent = ParentLink {
+            node_id: NodeId::numeric(0, 2253),
+            reference_type: "Organizes".into(),
+        };
+        assert_eq!(
+            move_node(&mut set, &id(1), parent),
+            Err(EditError::MoveIntoOwnSubtree(id(1)))
+        );
     }
 }

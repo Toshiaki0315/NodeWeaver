@@ -221,7 +221,7 @@ fn row(set: &NodeSet, node: &UANode, parent: Option<&UANode>) -> [String; 14] {
 }
 
 /// AccessLevel の表記（読み・書きだけなら名前、ほかのビットがあれば数）
-pub(super) fn access_level_name(level: u8) -> String {
+pub(super) fn access_level_name(level: u32) -> String {
     match level {
         1 => "Read".into(),
         2 => "Write".into(),
@@ -455,8 +455,11 @@ in degrees</Description>
 
     #[test]
     fn names_the_access_levels() {
-        let names: Vec<String> = [0, 1, 2, 3, 5].into_iter().map(access_level_name).collect();
-        assert_eq!(names, ["0", "Read", "Write", "ReadWrite", "5"]);
+        let names: Vec<String> = [0, 1, 2, 3, 5, 1025]
+            .into_iter()
+            .map(access_level_name)
+            .collect();
+        assert_eq!(names, ["0", "Read", "Write", "ReadWrite", "5", "1025"]);
     }
 
     #[test]

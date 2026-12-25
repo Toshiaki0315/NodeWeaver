@@ -115,7 +115,10 @@ fn non_blank(value: Option<String>) -> Option<String> {
 
 /// xs:dateTime（`2026-07-30T00:00:00Z` など）か。時刻・タイムゾーンを省いた日付だけも認める
 fn is_date_time(text: &str) -> bool {
-    let (date, rest) = text.split_at(text.len().min(10));
+    // 10 バイト目が文字の途中なら、ASCII の日付ではない
+    let Some((date, rest)) = text.split_at_checked(text.len().min(10)) else {
+        return false;
+    };
     if !is_date(date) {
         return false;
     }
@@ -420,6 +423,13 @@ mod tests {
                 Err(EditError::InvalidPublicationDate(date.into())),
                 "{date}"
             );
+        }
+    }
+
+    #[test]
+    fn refuses_dates_with_multi_byte_characters() {
+        for text in ["2026年7月30日", "二〇二六年七月", "2026-07-3０"] {
+            assert!(!is_date_time(text), "{text}");
         }
     }
 }

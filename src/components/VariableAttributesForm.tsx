@@ -188,7 +188,8 @@ function AccessLevelField({
           <input
             type="checkbox"
             checked={(value & bit) !== 0}
-            onChange={(e) => onChange(e.target.checked ? value | bit : value & ~bit)}
+            // ビット演算の結果は符号付きなので、符号なしに戻す
+            onChange={(e) => onChange((e.target.checked ? value | bit : value & ~bit) >>> 0)}
           />
           {label}
         </label>

@@ -28,6 +28,8 @@ pub struct ReadReport {
 
 /// NodeSet2.xml を読み込み、取り込めなかった内容のレポートも返す
 pub fn read_nodeset_with_report(xml: &str) -> Result<(NodeSet, ReadReport), XmlError> {
+    // quick-xml は BOM を位置に数えずに読み飛ばすので、残すと生の XML を切り出す位置がずれる
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
     validate_non_empty_xml(xml)?;
     let mut parser = Parser {
         xml,
@@ -1461,5 +1463,34 @@ mod tests {
                 read_nodeset(xml)
             );
         }
+    }
+
+    #[test]
+    fn keeps_raw_values_of_a_file_with_a_byte_order_mark() {
+        let xml = wrap(
+            r#"<UAVariable NodeId="i=1" BrowseName="A"><Value><String>hello</String></Value></UAVariable><Extensions/>"#,
+        );
+        let set = read_nodeset(&format!("\u{feff}{xml}")).unwrap();
+        assert_eq!(set, read_nodeset(&xml).unwrap());
+        let UANode::Variable(var) = &set.nodes[0] else {
+            panic!("not a variable");
+        };
+        assert_eq!(var.value.as_deref(), Some("<String>hello</String>"));
+    }
+
+    #[test]
+    fn reads_access_levels_with_extended_bits() {
+        // AccessLevel は xs:unsignedInt（1025 = CurrentRead + WriteFullArrayOnly）
+        let xml = wrap(
+            r#"<UAVariable NodeId="i=1" BrowseName="A" AccessLevel="1025" UserAccessLevel="4294967295"/>"#,
+        );
+        let set = read_nodeset(&xml).unwrap();
+        let UANode::Variable(var) = &set.nodes[0] else {
+            panic!("not a variable");
+        };
+        assert_eq!(var.access_level, 1025);
+        assert_eq!(var.user_access_level, u32::MAX);
+        let written = crate::xml::write_nodeset(&set);
+        assert_eq!(read_nodeset(&written).unwrap(), set);
     }
 }
