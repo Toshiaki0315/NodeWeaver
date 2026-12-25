@@ -2,9 +2,10 @@
 
 use serde::Serialize;
 
+use super::instantiate::supertype;
 use super::reference_type::same_reference_type;
 use super::references::{NamespaceMapping, ReferenceLibrary};
-use super::standard_ids::HAS_SUBTYPE;
+use super::standard_ids::{ns0, HAS_SUBTYPE};
 use super::{Identifier, NodeId, NodeSet, QualifiedName, UADataType, UANode, OPC_UA_NAMESPACE_URI};
 use crate::xml::typed_value::{
     read_value, EnumChoice, EnumLayout, FieldLayout, Rank, StructureLayout, TypeLayout, Value,
@@ -13,6 +14,8 @@ use crate::xml::variant::{array_value_items, scalar_value_text, SCALAR_TYPES, TY
 
 const HAS_ENCODING: &str = "HasEncoding";
 const DEFAULT_XML: &str = "Default XML";
+/// 標準の Structure（フィールドを持たない）
+const STRUCTURE_ID: u32 = 22;
 
 /// 基本モデルにある、組み込みスカラー型の派生型（基本モデルを参照用に読み込んでいなくても扱う）
 pub(super) const SCALAR_SUBTYPES: [(u32, &str); 15] = [
@@ -196,8 +199,14 @@ struct Resolver<'a> {
 }
 
 impl<'a> Resolver<'a> {
-    /// 編集中の NodeSet の NodeId `id` の DataType の値の型
+    /// 編集中の NodeSet の NodeId `id` の DataType の値の型。フィールドの無い Structure は扱わない
     fn layout(&mut self, id: &NodeId) -> Option<TypeLayout> {
+        self.any_layout(id)
+            .filter(|layout| !matches!(layout, TypeLayout::Structure(s) if s.fields.is_empty()))
+    }
+
+    /// [`Self::layout`] と同じ。フィールドの無い Structure（派生型の上位になる）も返す
+    fn any_layout(&mut self, id: &NodeId) -> Option<TypeLayout> {
         if let Some(type_name) = built_in(id) {
             return Some(TypeLayout::Scalar { type_name });
         }
@@ -244,21 +253,15 @@ impl<'a> Resolver<'a> {
         data_type: &'a UADataType,
         id: &NodeId,
     ) -> Option<TypeLayout> {
-        let Some(definition) = data_type
-            .definition
-            .as_ref()
-            .filter(|definition| !definition.fields.is_empty())
-        else {
+        let parent = parent_type(scope.set, data_type);
+        let Some(definition) = data_type.definition.as_ref() else {
             // 定義の無い DataType は、上位の型（組み込み型・列挙型）の派生型として扱う
-            let parent = data_type.base.references.iter().find(|r| {
-                !r.is_forward && same_reference_type(scope.set, &r.reference_type, HAS_SUBTYPE)
-            })?;
-            return match self.layout(&scope.target_id(&parent.target)?)? {
-                TypeLayout::Structure(_) => None,
-                layout => Some(layout),
-            };
+            return self
+                .any_layout(&scope.target_id(&parent?)?)
+                .filter(|layout| !matches!(layout, TypeLayout::Structure(_)));
         };
-        if definition.is_union || definition.is_option_set {
+        let adds_fields = !definition.fields.is_empty();
+        if definition.is_union || (definition.is_option_set && adds_fields) {
             return None;
         }
         let name = QualifiedName::parse(&definition.name).map_or_else(
@@ -283,7 +286,18 @@ impl<'a> Resolver<'a> {
                 choices,
             }));
         }
-        let fields = definition
+        // 上位の Structure のフィールドが先に来る。上位の型の形が分からなければ、
+        // フィールドの足りない値を書かないように扱わない
+        let mut fields = match parent.filter(|parent| *parent != ns0(STRUCTURE_ID)) {
+            None => Vec::new(),
+            Some(parent) => match self.any_layout(&scope.target_id(&parent)?)? {
+                TypeLayout::Structure(parent) => inherited_fields(parent, &namespace),
+                _ if adds_fields => return None,
+                // フィールドを加えない、組み込み型・列挙型の派生型
+                layout => return Some(layout),
+            },
+        };
+        let own = definition
             .fields
             .iter()
             .map(|field| {
@@ -296,10 +310,12 @@ impl<'a> Resolver<'a> {
                     name: field.name.clone(),
                     optional: field.is_optional,
                     is_array,
+                    namespace: None,
                     layout: self.layout(&scope.resolve(&field.data_type)?)?,
                 })
             })
             .collect::<Option<Vec<_>>>()?;
+        fields.extend(own);
         let type_id = xml_encoding(scope.set, data_type)
             .and_then(|encoding| scope.target_id(&encoding))
             .unwrap_or_else(|| id.clone());
@@ -310,6 +326,36 @@ impl<'a> Resolver<'a> {
             fields,
         }))
     }
+}
+
+/// 上位の Structure から、XML 名前空間が `namespace` の派生型に継承するフィールド。
+/// 名前空間が違えば、フィールドの要素は上位の Structure の名前空間に書く
+fn inherited_fields(parent: StructureLayout, namespace: &str) -> Vec<FieldLayout> {
+    let parent_namespace = parent.namespace;
+    parent
+        .fields
+        .into_iter()
+        .map(|field| {
+            let written = field.namespace.unwrap_or_else(|| parent_namespace.clone());
+            FieldLayout {
+                namespace: Some(written).filter(|written| written != namespace),
+                ..field
+            }
+        })
+        .collect()
+}
+
+/// DataType の直接の上位の型（`set` の NodeId）
+fn parent_type(set: &NodeSet, data_type: &UADataType) -> Option<NodeId> {
+    let recorded = data_type
+        .base
+        .references
+        .iter()
+        .find(|r| !r.is_forward && same_reference_type(set, &r.reference_type, HAS_SUBTYPE));
+    // 上位の型の側に記録された参照は NodeSet 全体から探すので、後にする
+    recorded
+        .map(|r| r.target.clone())
+        .or_else(|| supertype(set, &data_type.base.node_id))
 }
 
 /// DataType の XML エンコーディング（HasEncoding で結ばれた `Default XML`）
@@ -476,6 +522,7 @@ mod tests {
             name: name.into(),
             optional: false,
             is_array: false,
+            namespace: None,
             layout,
         }
     }
@@ -796,5 +843,111 @@ mod tests {
             serde_json::to_value(ValueView::Scalar { text: "1".into() }).unwrap(),
             serde_json::json!({ "kind": "scalar", "text": "1" })
         );
+    }
+
+    /// Base（NodeSet 内）─ Middle（フィールドを加えない）─ Derived、DI の Address ─ Home、
+    /// 上位の型が見つからない Orphan、上位の型が循環する LoopA・LoopB、フィールドの無い Empty ─ Filled
+    const DERIVED: &str = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:boiler</Uri><Uri>urn:di</Uri></NamespaceUris>
+  <UADataType NodeId="ns=1;i=1" BrowseName="1:Base">
+    <DisplayName>Base</DisplayName>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference>
+      <Reference ReferenceType="HasSubtype">ns=1;i=2</Reference>
+    </References>
+    <Definition Name="1:Base"><Field Name="Id" DataType="i=7"/><Field Name="Note" DataType="i=12" IsOptional="true"/></Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=2" BrowseName="1:Middle">
+    <DisplayName>Middle</DisplayName>
+    <Definition Name="1:Middle"/>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=3" BrowseName="1:Derived">
+    <DisplayName>Derived</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=2</Reference></References>
+    <Definition Name="1:Derived"><Field Name="Speed" DataType="i=11"/></Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=4" BrowseName="1:Home">
+    <DisplayName>Home</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=2;i=6001</Reference></References>
+    <Definition Name="1:Home"><Field Name="Room" DataType="i=12"/></Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=5" BrowseName="1:Orphan">
+    <DisplayName>Orphan</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=99</Reference></References>
+    <Definition Name="1:Orphan"><Field Name="A" DataType="i=1"/></Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=6" BrowseName="1:LoopA">
+    <DisplayName>LoopA</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=7</Reference></References>
+    <Definition Name="1:LoopA"><Field Name="A" DataType="i=1"/></Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=7" BrowseName="1:LoopB">
+    <DisplayName>LoopB</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=6</Reference></References>
+    <Definition Name="1:LoopB"><Field Name="B" DataType="i=1"/></Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=8" BrowseName="1:Empty">
+    <DisplayName>Empty</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Empty"/>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=9" BrowseName="1:Filled">
+    <DisplayName>Filled</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=8</Reference></References>
+    <Definition Name="1:Filled"><Field Name="A" DataType="i=1"/></Definition>
+  </UADataType>
+</UANodeSet>"#;
+
+    fn field_names(layout: Option<TypeLayout>) -> Vec<String> {
+        match layout {
+            Some(TypeLayout::Structure(structure)) => {
+                structure.fields.into_iter().map(|f| f.name).collect()
+            }
+            other => panic!("expected a structure, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn puts_the_fields_of_the_parent_structures_first() {
+        let set = read_nodeset(DERIVED).unwrap();
+        assert_eq!(field_names(layout(&set, "ns=1;i=2")), ["Id", "Note"]);
+        assert_eq!(
+            field_names(layout(&set, "ns=1;i=3")),
+            ["Id", "Note", "Speed"]
+        );
+        assert_eq!(field_names(layout(&set, "ns=1;i=9")), ["A"]);
+        assert_eq!(
+            field_names(type_layout(&set, &di(), "ns=2;i=6001")),
+            ["Street", "Level"]
+        );
+        assert_eq!(
+            field_names(type_layout(&set, &di(), "ns=1;i=4")),
+            ["Street", "Level", "Room"]
+        );
+    }
+
+    #[test]
+    fn does_not_lay_out_structures_with_unknown_inherited_fields() {
+        let set = read_nodeset(DERIVED).unwrap();
+        for data_type in ["ns=1;i=4", "ns=1;i=5", "ns=1;i=6", "ns=1;i=7", "ns=1;i=8"] {
+            assert_eq!(layout(&set, data_type), None, "{data_type}");
+        }
+    }
+
+    #[test]
+    fn writes_inherited_fields_in_the_namespace_of_the_parent_structure() {
+        let set = read_nodeset(DERIVED).unwrap();
+        let layout = type_layout(&set, &di(), "ns=1;i=4").unwrap();
+        let value = Value::Structure {
+            fields: vec![Some(text("Main")), Some(text("1")), Some(text("Kitchen"))],
+        };
+        let written = crate::xml::typed_value::write_value(&layout, &value).unwrap();
+        assert!(
+            written.contains(
+                r#"<Home xmlns="urn:boiler"><Street xmlns="urn:di:types">Main</Street><Level xmlns="urn:di:types">Low_1</Level><Room>Kitchen</Room></Home>"#
+            ),
+            "{written}"
+        );
+        assert_eq!(read_value(&written, &layout), Some((Rank::Scalar, value)));
     }
 }

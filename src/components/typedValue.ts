@@ -1,7 +1,10 @@
 import type { FieldLayout, Rank, TypeLayout, Value } from '../types/nodeset';
 
-/** 多次元配列の 1 つの次元に入力できる最大の要素数 */
-const MAX_DIMENSION = 1000;
+/** 編集できる多次元配列の要素数の上限（要素ごとに入力欄を作るので、多すぎると画面が固まる） */
+export const MAX_MATRIX_ITEMS = 1000;
+
+/** 1 つの次元の大きさの上限（Int32 の最大） */
+const MAX_DIMENSION = 2 ** 31 - 1;
 
 /** 型の表示名（組み込み型は型名、列挙型・Structure は DataType の名前） */
 export function typeName(layout: TypeLayout): string {
@@ -30,7 +33,7 @@ export function defaultFieldValue(field: FieldLayout): Value {
 
 /**
  * 値を設定し始めるときの値。多次元配列の大きさは、ValueRank と次元の数が合う
- * ArrayDimensions があればそれを使い、無ければすべて 0 から始める
+ * ArrayDimensions があればそれを使い、無ければ（要素が多すぎるときも）すべて 0 から始める
  */
 export function startingValue(
   layout: TypeLayout,
@@ -46,7 +49,8 @@ export function startingValue(
     case 'matrix': {
       const count = Math.max(valueRank, 2);
       const sizes = (arrayDimensions ?? '').split(',').map(parseSize);
-      const dimensions = sizes.length === count ? sizes : new Array<number>(count).fill(0);
+      const usable = sizes.length === count && !hasTooManyItems(sizes);
+      const dimensions = usable ? sizes : new Array<number>(count).fill(0);
       return resizeMatrix(layout, { dimensions: [], items: [] }, dimensions);
     }
   }
@@ -56,6 +60,11 @@ export function startingValue(
 export function parseSize(text: string): number {
   const size = Math.floor(Number(text));
   return size > 0 ? Math.min(size, MAX_DIMENSION) : 0;
+}
+
+/** 多次元配列の要素が、編集できる数より多いか */
+export function hasTooManyItems(dimensions: number[]): boolean {
+  return product(dimensions) > MAX_MATRIX_ITEMS;
 }
 
 /** 多次元配列の大きさを変える。残る位置の要素はそのまま、新しい位置は新しい値にする */

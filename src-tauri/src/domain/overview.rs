@@ -2,14 +2,16 @@
 
 use serde::Serialize;
 
-use super::analog::{analog_view, AnalogView};
+use super::analog::{AnalogItems, AnalogView};
 use super::design_notes::{design_notes, DesignNotes};
+use super::method_arguments::read_arguments;
+use super::property::Properties;
 use super::state_machine::{state_machine_view, StateMachineView};
 use super::type_attributes::{instance_declarations, InstanceDeclaration};
 use super::validation_options::Severity;
 use super::value::{value_view, ValueView};
 use super::{
-    build_tree, definition_kinds, method_arguments, validate_with, DefinitionKind, MethodArguments,
+    build_tree_with_references, definition_kinds, validate_with, DefinitionKind, MethodArguments,
     ModelTableEntry, NodeSet, ReferenceLibrary, TreeItem, UANode, ValidationIssue,
 };
 
@@ -54,7 +56,7 @@ impl NodeSetOverview {
 
     /// 参照用 NodeSet の型も使って検証した概要
     pub fn with_references(set: NodeSet, library: &ReferenceLibrary) -> Self {
-        let tree = build_tree(&set);
+        let tree = build_tree_with_references(&set, library);
         let issues = validate_with(&set, library)
             .into_iter()
             .map(|issue| ReportedIssue {
@@ -68,21 +70,21 @@ impl NodeSetOverview {
             .iter()
             .map(|node| value_view(&set, library, node))
             .collect();
+        let properties = Properties::new(&set);
         let method_arguments = set
             .nodes
             .iter()
             .map(|node| match node {
-                UANode::Method(method) => Some(method_arguments(&set, &method.base.node_id)),
+                UANode::Method(method) => Some(read_arguments(|name| {
+                    properties.find(&method.base.node_id, name)
+                })),
                 _ => None,
             })
             .collect();
         let definition_kinds = definition_kinds(&set);
         let instance_declarations = instance_declarations(&set, &tree);
-        let analog_items = set
-            .nodes
-            .iter()
-            .map(|node| analog_view(&set, node))
-            .collect();
+        let analog = AnalogItems::new(&set);
+        let analog_items = set.nodes.iter().map(|node| analog.view(node)).collect();
         let design_notes = set.nodes.iter().map(design_notes).collect();
         let state_machines = set
             .nodes
@@ -109,6 +111,7 @@ impl NodeSetOverview {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::build_tree;
     use crate::domain::type_attributes::{InstanceDeclaration, ModellingRule};
     use crate::domain::NodeId;
 
@@ -274,5 +277,59 @@ mod tests {
             json["values"],
             serde_json::json!([null, { "kind": "scalar", "text": "21.5" }])
         );
+    }
+
+    #[test]
+    fn uses_the_reference_types_of_reference_nodesets_for_the_tree_and_the_issues() {
+        let read = |xml: &str| crate::xml::read_nodeset(xml).unwrap();
+        let mut library = ReferenceLibrary::default();
+        library.add(crate::domain::ReferenceNodeSet {
+            name: "base.xml".into(),
+            path: String::new(),
+            set: read(
+                r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <UAReferenceType NodeId="i=15112" BrowseName="HasGuard">
+    <DisplayName>HasGuard</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=47</Reference></References>
+  </UAReferenceType>
+</UANodeSet>"#,
+            ),
+        });
+        library.add(crate::domain::ReferenceNodeSet {
+            name: "di.xml".into(),
+            path: "/di.xml".into(),
+            set: read(
+                r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:di</Uri></NamespaceUris>
+  <UAReferenceType NodeId="ns=1;i=6030" BrowseName="1:Protects">
+    <DisplayName>Protects</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=15112</Reference></References>
+  </UAReferenceType>
+</UANodeSet>"#,
+            ),
+        });
+        let set = read(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:plant</Uri><Uri>urn:di</Uri></NamespaceUris>
+  <UAObject NodeId="ns=1;i=1" BrowseName="1:Pump">
+    <DisplayName>Pump</DisplayName>
+    <References>
+      <Reference ReferenceType="ns=2;i=6030">ns=1;i=2</Reference>
+      <Reference ReferenceType="ns=2;i=6030">ns=1;i=3</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=58</Reference>
+    </References>
+  </UAObject>
+  <UAObject NodeId="ns=1;i=2" BrowseName="1:Cover"><DisplayName>Cover</DisplayName></UAObject>
+  <UAObject NodeId="ns=1;i=3" BrowseName="1:Cover"><DisplayName>Cover</DisplayName></UAObject>
+</UANodeSet>"#,
+        );
+
+        let overview = NodeSetOverview::with_references(set, &library);
+        let children: Vec<usize> = overview.tree[0].children.iter().map(|c| c.index).collect();
+        assert_eq!((overview.tree.len(), children), (1, vec![1, 2]));
+        assert!(overview.issues.iter().any(|reported| matches!(
+            &reported.issue,
+            ValidationIssue::DuplicateBrowseName { count: 2, .. }
+        )));
     }
 }

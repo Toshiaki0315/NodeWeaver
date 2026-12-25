@@ -1,13 +1,14 @@
 //! アナログ値（AnalogItemType など）の EngineeringUnits・EURange・InstrumentRange プロパティの表示と編集
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use super::editor::{delete_node, next_numeric_node_id, EditError};
 use super::instantiate::supertype;
 use super::lookup::existing_node;
-use super::property::find_property;
+use super::property::{find_property, Properties};
 use super::standard_ids::{
     alias_or_node_id, ns0, HAS_MODELLING_RULE_ID, HAS_PROPERTY_ID, HAS_TYPE_DEFINITION_ID,
     MANDATORY_ID, OPTIONAL_ID, PROPERTY_TYPE_ID,
@@ -90,56 +91,78 @@ fn is_analog_type(set: &NodeSet, type_id: &NodeId) -> bool {
     false
 }
 
-/// Variable・VariableType がアナログ値なら、そのプロパティ。
-/// アナログ値の型（の派生型）か、そのインスタンスか、いずれかのプロパティを持つものをアナログ値とする
-pub fn analog_view(set: &NodeSet, node: &UANode) -> Option<AnalogView> {
-    let owner = node.node_id();
-    if !matches!(node, UANode::Variable(_) | UANode::VariableType(_)) {
-        return None;
-    }
-    let find = |property: AnalogProperty| {
-        find_property(set, owner, &property.browse_name()).map(|(_, var)| var)
-    };
-    let units = find(AnalogProperty::EngineeringUnits);
-    let eu_range = find(AnalogProperty::EuRange);
-    let instrument_range = find(AnalogProperty::InstrumentRange);
-    let has_property = units.or(eu_range).or(instrument_range).is_some();
-    if !has_property && !has_analog_type(set, node) {
-        return None;
-    }
-
-    let mut unreadable = Vec::new();
-    let view = AnalogView {
-        engineering_units: read(
-            units,
-            eu_information_from_value,
-            AnalogProperty::EngineeringUnits,
-            &mut unreadable,
-        ),
-        eu_range: read(
-            eu_range,
-            range_from_value,
-            AnalogProperty::EuRange,
-            &mut unreadable,
-        ),
-        instrument_range: read(
-            instrument_range,
-            range_from_value,
-            AnalogProperty::InstrumentRange,
-            &mut unreadable,
-        ),
-        unreadable: Vec::new(),
-    };
-    Some(AnalogView { unreadable, ..view })
+/// アナログ値のプロパティの読み取り。多くのノードを調べるので、プロパティの索引と、型の判定の結果を持つ
+pub(super) struct AnalogItems<'a> {
+    set: &'a NodeSet,
+    properties: Properties<'a>,
+    /// 型 → アナログ値の型か
+    types: RefCell<HashMap<NodeId, bool>>,
 }
 
-/// アナログ値の型（の派生型）か、そのインスタンスか
-fn has_analog_type(set: &NodeSet, node: &UANode) -> bool {
-    match node {
-        UANode::VariableType(_) => is_analog_type(set, node.node_id()),
-        _ => set
-            .type_definition(node)
-            .is_some_and(|type_id| is_analog_type(set, &type_id)),
+impl<'a> AnalogItems<'a> {
+    pub(super) fn new(set: &'a NodeSet) -> Self {
+        Self {
+            set,
+            properties: Properties::new(set),
+            types: RefCell::default(),
+        }
+    }
+
+    /// Variable・VariableType がアナログ値なら、そのプロパティ。
+    /// アナログ値の型（の派生型）か、そのインスタンスか、いずれかのプロパティを持つものをアナログ値とする
+    pub(super) fn view(&self, node: &UANode) -> Option<AnalogView> {
+        let owner = node.node_id();
+        if !matches!(node, UANode::Variable(_) | UANode::VariableType(_)) {
+            return None;
+        }
+        let find = |property: AnalogProperty| self.properties.find(owner, &property.browse_name());
+        let units = find(AnalogProperty::EngineeringUnits);
+        let eu_range = find(AnalogProperty::EuRange);
+        let instrument_range = find(AnalogProperty::InstrumentRange);
+        let has_property = units.or(eu_range).or(instrument_range).is_some();
+        if !has_property && !self.has_analog_type(node) {
+            return None;
+        }
+
+        let mut unreadable = Vec::new();
+        let view = AnalogView {
+            engineering_units: read(
+                units,
+                eu_information_from_value,
+                AnalogProperty::EngineeringUnits,
+                &mut unreadable,
+            ),
+            eu_range: read(
+                eu_range,
+                range_from_value,
+                AnalogProperty::EuRange,
+                &mut unreadable,
+            ),
+            instrument_range: read(
+                instrument_range,
+                range_from_value,
+                AnalogProperty::InstrumentRange,
+                &mut unreadable,
+            ),
+            unreadable: Vec::new(),
+        };
+        Some(AnalogView { unreadable, ..view })
+    }
+
+    /// アナログ値の型（の派生型）か、そのインスタンスか
+    fn has_analog_type(&self, node: &UANode) -> bool {
+        let type_id = match node {
+            UANode::VariableType(_) => Some(node.node_id().clone()),
+            _ => self.set.type_definition(node),
+        };
+        type_id.is_some_and(|type_id| {
+            let known = self.types.borrow().get(&type_id).copied();
+            known.unwrap_or_else(|| {
+                let is_analog = is_analog_type(self.set, &type_id);
+                self.types.borrow_mut().insert(type_id, is_analog);
+                is_analog
+            })
+        })
     }
 }
 
@@ -342,7 +365,7 @@ mod tests {
 
     fn view(editor: &NodeSetEditor, raw: &str) -> Option<AnalogView> {
         let set = editor.set();
-        analog_view(set, set.find_node(&id(raw)).unwrap())
+        AnalogItems::new(set).view(set.find_node(&id(raw)).unwrap())
     }
 
     fn celsius() -> EuInformation {

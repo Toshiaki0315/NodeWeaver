@@ -1,10 +1,13 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { FieldLayout, TypeLayout, Value } from '../types/nodeset';
 import { useI18n } from '../i18n/I18nProvider';
+import { ErrorText } from './ErrorText';
 import {
   defaultFieldValue,
   defaultValue,
+  hasTooManyItems,
   matrixPosition,
+  MAX_MATRIX_ITEMS,
   parseSize,
   resizeMatrix,
   typeName,
@@ -190,22 +193,24 @@ interface MatrixEditorProps {
   onChange: (value: Value) => void;
 }
 
-/** 多次元配列の大きさと要素の編集欄。要素は各次元の添字（例: `[0, 1]`）で示す */
+/**
+ * 多次元配列の大きさと要素の編集欄。要素は各次元の添字（例: `[0, 1]`）で示す。
+ * 要素が多すぎる値は、大きさだけを示して編集させない
+ */
 function MatrixEditor({ legend, layout, dimensions, items, onChange }: MatrixEditorProps) {
   const id = useId();
   const { t } = useI18n();
   // 大きさを変え始める前の値。入力の途中（2 → 12 の「1」など）で一度小さくなっても、
   // 消えた要素を戻せるように、要素を編集するまで覚えておく
   const original = useRef<{ dimensions: number[]; items: Value[] } | null>(null);
+  const [refused, setRefused] = useState(false);
   const resize = (axis: number, text: string) => {
+    const resized = dimensions.map((size, k) => (k === axis ? parseSize(text) : size));
+    const tooMany = hasTooManyItems(resized);
+    setRefused(tooMany);
+    if (tooMany) return;
     original.current ??= { dimensions, items };
-    onChange(
-      resizeMatrix(
-        layout,
-        original.current,
-        dimensions.map((size, k) => (k === axis ? parseSize(text) : size)),
-      ),
-    );
+    onChange(resizeMatrix(layout, original.current, resized));
   };
   const editItem = (index: number, value: Value) => {
     original.current = null;
@@ -215,6 +220,15 @@ function MatrixEditor({ legend, layout, dimensions, items, onChange }: MatrixEdi
       items: items.map((old, i) => (i === index ? value : old)),
     });
   };
+
+  if (hasTooManyItems(dimensions)) {
+    return (
+      <fieldset className="value-items">
+        <legend>{legend}</legend>
+        <p className="hint">{t.matrixTooLarge(dimensions.join(' × '), MAX_MATRIX_ITEMS)}</p>
+      </fieldset>
+    );
+  }
 
   return (
     <fieldset className="value-items">
@@ -233,6 +247,7 @@ function MatrixEditor({ legend, layout, dimensions, items, onChange }: MatrixEdi
           </div>
         ))}
       </div>
+      <ErrorText message={refused ? t.tooManyMatrixItems(MAX_MATRIX_ITEMS) : undefined} />
       {items.length === 0 && <p className="hint">{t.noItems}</p>}
       <div className="structure-fields">
         {items.map((item, index) => (

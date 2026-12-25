@@ -47,7 +47,9 @@ pub fn export_binary_schema(set: &NodeSet, library: &ReferenceLibrary) -> String
                 let bits = writer.option_set_bits(&data_type.base.node_id);
                 writer.enumeration(&name, definition, Some(bits));
             }
-            Some(DefinitionKind::Structure) => writer.structure(&name, definition),
+            Some(DefinitionKind::Structure) => {
+                writer.structure(&name, &data_type.base.node_id, definition)
+            }
             Some(DefinitionKind::Union) => writer.union(&name, definition),
             None => {}
         }
@@ -213,13 +215,67 @@ impl Writer<'_> {
         self.body.push_str("  </opc:EnumeratedType>\n");
     }
 
-    /// 構造体。省略できるフィールドは、先頭のビットで有無を示す
-    fn structure(&mut self, name: &str, definition: &DataTypeDefinition) {
+    /// 上位の構造体から継承するフィールド（最も上位の型のものから）。DataType は編集中の NodeSet の
+    /// NodeId に直し、フィールドを定義する型の名前を添える
+    fn inherited_fields(&mut self, type_id: &NodeId) -> Vec<(DataTypeField, String)> {
+        let mut levels = Vec::new();
+        let mut current = type_id.clone();
+        for _ in 0..MAX_DEPTH {
+            let Some(parent) = self.supertype(&current) else {
+                break;
+            };
+            if let Some((source, UANode::DataType(node))) = self.types.find(&parent) {
+                let fields: Vec<DataTypeField> = node
+                    .definition
+                    .iter()
+                    .flat_map(|definition| &definition.fields)
+                    .map(|field| {
+                        let mut field = field.clone();
+                        if let Some((_, mapping)) = source.reference {
+                            // 直せない DataType は、型の決められないフィールドになる
+                            field.data_type = data_type_id(source.set, &field.data_type)
+                                .ok()
+                                .and_then(|id| mapping.node_id(&id))
+                                .map(|id| id.to_string())
+                                .unwrap_or_default();
+                        }
+                        field
+                    })
+                    .collect();
+                if !fields.is_empty() {
+                    levels.push((fields, self.type_name(&parent.to_string())));
+                }
+            }
+            current = parent;
+        }
+        levels
+            .into_iter()
+            .rev()
+            .flat_map(|(fields, name)| fields.into_iter().map(move |field| (field, name.clone())))
+            .collect()
+    }
+
+    /// 構造体。上位の構造体のフィールドを先に書き、省略できるフィールドは、先頭のビットで有無を示す
+    fn structure(&mut self, name: &str, type_id: &NodeId, definition: &DataTypeDefinition) {
+        let base_type = self
+            .supertype(type_id)
+            .map(|parent| self.type_name(&parent.to_string()))
+            .filter(|base_type| base_type != VARIANT)
+            .unwrap_or_else(|| "ua:ExtensionObject".into());
         self.body.push_str(&format!(
-            "  <opc:StructuredType Name=\"{name}\" BaseType=\"ua:ExtensionObject\">\n"
+            "  <opc:StructuredType Name=\"{name}\" BaseType=\"{base_type}\">\n"
         ));
-        let optional: Vec<&DataTypeField> =
-            definition.fields.iter().filter(|f| f.is_optional).collect();
+        let inherited = self.inherited_fields(type_id);
+        let fields: Vec<(&DataTypeField, String)> = inherited
+            .iter()
+            .map(|(field, source)| (field, format!(" SourceType=\"{source}\"")))
+            .chain(definition.fields.iter().map(|field| (field, String::new())))
+            .collect();
+        let optional: Vec<&DataTypeField> = fields
+            .iter()
+            .map(|(field, _)| *field)
+            .filter(|field| field.is_optional)
+            .collect();
         for field in &optional {
             self.body.push_str(&format!(
                 "    <opc:Field Name=\"{}Specified\" TypeName=\"opc:Bit\"/>\n",
@@ -232,12 +288,12 @@ impl Writer<'_> {
                 "    <opc:Field Name=\"Reserved1\" TypeName=\"opc:Bit\" Length=\"{reserved}\"/>\n"
             ));
         }
-        for field in &definition.fields {
+        for (field, source) in fields {
             let switch = match field.is_optional {
                 true => format!(" SwitchField=\"{}Specified\"", escape(&field.name)),
                 false => String::new(),
             };
-            self.field(field, &switch);
+            self.field(field, &source, &switch);
         }
         self.body.push_str("  </opc:StructuredType>\n");
     }
@@ -253,25 +309,25 @@ impl Writer<'_> {
                 " SwitchField=\"SwitchField\" SwitchValue=\"{}\"",
                 position + 1
             );
-            self.field(field, &switch);
+            self.field(field, "", &switch);
         }
         self.body.push_str("  </opc:StructuredType>\n");
     }
 
-    /// フィールド。配列は、要素数のフィールドを前に置く
-    fn field(&mut self, field: &DataTypeField, switch: &str) {
+    /// フィールド。配列は、要素数のフィールドを前に置く。`source` は継承元の型の属性
+    fn field(&mut self, field: &DataTypeField, source: &str, switch: &str) {
         let name = escape(&field.name);
         let type_name = self.type_name(&field.data_type);
         let length = if field.value_rank >= 1 {
             self.body.push_str(&format!(
-                "    <opc:Field Name=\"NoOf{name}\" TypeName=\"opc:Int32\"{switch}/>\n"
+                "    <opc:Field Name=\"NoOf{name}\" TypeName=\"opc:Int32\"{source}{switch}/>\n"
             ));
             format!(" LengthField=\"NoOf{name}\"")
         } else {
             String::new()
         };
         self.body.push_str(&format!(
-            "    <opc:Field Name=\"{name}\" TypeName=\"{type_name}\"{length}{switch}/>\n"
+            "    <opc:Field Name=\"{name}\" TypeName=\"{type_name}\"{source}{length}{switch}/>\n"
         ));
     }
 }
@@ -445,5 +501,41 @@ mod tests {
 </opc:TypeDictionary>
 "#
         );
+    }
+
+    #[test]
+    fn writes_the_fields_of_the_parent_structures_first() {
+        let set = read_nodeset(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:pump</Uri><Uri>urn:other</Uri></NamespaceUris>
+  <UADataType NodeId="ns=1;i=1" BrowseName="1:Base">
+    <DisplayName>Base</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=2;i=5</Reference></References>
+    <Definition Name="1:Base"><Field Name="Note" DataType="i=12" IsOptional="true"/></Definition>
+  </UADataType>
+  <UADataType NodeId="ns=1;i=2" BrowseName="1:Derived">
+    <DisplayName>Derived</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=1</Reference></References>
+    <Definition Name="1:Derived"><Field Name="Steps" DataType="i=6" ValueRank="1"/></Definition>
+  </UADataType>
+</UANodeSet>"#,
+        )
+        .unwrap();
+        let written = export_binary_schema(&set, &library());
+        assert!(
+            written.contains(
+                r#"  <opc:StructuredType Name="Derived" BaseType="tns:Base">
+    <opc:Field Name="NoteSpecified" TypeName="opc:Bit"/>
+    <opc:Field Name="Reserved1" TypeName="opc:Bit" Length="31"/>
+    <opc:Field Name="A" TypeName="opc:Int32" SourceType="ns2:Shared"/>
+    <opc:Field Name="Note" TypeName="opc:String" SourceType="tns:Base" SwitchField="NoteSpecified"/>
+    <opc:Field Name="NoOfSteps" TypeName="opc:Int32"/>
+    <opc:Field Name="Steps" TypeName="opc:Int32" LengthField="NoOfSteps"/>
+  </opc:StructuredType>
+"#
+            ),
+            "{written}"
+        );
+        assert!(written.contains(r#"<opc:StructuredType Name="Base" BaseType="ns2:Shared">"#));
     }
 }

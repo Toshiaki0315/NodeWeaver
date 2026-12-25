@@ -67,7 +67,9 @@ pub use diff::{diff_nodesets, AttributeChange, DiffKind, NodeDiff};
 pub use editor::{Edit, EditError, EditorView, NodeSetEditor, ParentLink, ValueEdit};
 pub use export::{export_nodes, export_nodes_with_references, ExportFormat};
 pub use graph::{reference_graph, reference_type_name, GraphEdge, GraphNode, ReferenceGraph};
-pub use hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
+pub use hierarchy::{
+    build_tree, build_tree_with_references, is_hierarchical_reference_type, TreeItem,
+};
 pub use members::{available_members, AvailableMember, MemberChoice};
 pub use metadata::NodeMetadata;
 pub use method_arguments::{method_arguments, ArgumentDirection, MethodArguments};

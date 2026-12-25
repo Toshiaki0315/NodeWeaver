@@ -66,6 +66,9 @@ pub struct FieldLayout {
     pub optional: bool,
     /// 1 次元配列か
     pub is_array: bool,
+    /// 要素を書く XML 名前空間（別の名前空間の上位の型から継承したフィールド。無ければ Structure の名前空間）
+    #[serde(skip)]
+    pub namespace: Option<String>,
     pub layout: TypeLayout,
 }
 
@@ -483,6 +486,7 @@ fn write_fields(
             None if field.optional => {}
             None => return Err(unsupported()),
             Some(value) => {
+                let ns = field.namespace.as_deref().unwrap_or(ns);
                 element(out, &field.name, ns, context, |out, ns| {
                     write_field(out, field, value, ns)
                 })?;
@@ -618,6 +622,7 @@ mod tests {
             name: name.into(),
             optional: false,
             is_array: false,
+            namespace: None,
             layout,
         }
     }

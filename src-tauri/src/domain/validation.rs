@@ -7,6 +7,7 @@ use std::hash::Hash;
 use serde::Serialize;
 use thiserror::Error;
 
+use super::hierarchy::HierarchicalTypes;
 use super::instantiate::{interfaces, mandatory_children, supertype};
 use super::method_arguments::data_type_id;
 use super::reference_type::is_reference_type;
@@ -15,7 +16,7 @@ use super::standard_ids::{
     ns0, HAS_INTERFACE_ID, HAS_MODELLING_RULE_ID, HAS_SUBTYPE_ID, HAS_TYPE_DEFINITION_ID,
     MANDATORY_ID,
 };
-use super::{is_hierarchical_reference_type, NodeClass, NodeId, NodeSet, QualifiedName, UANode};
+use super::{NodeClass, NodeId, NodeSet, QualifiedName, UANode};
 
 #[path = "validation_extra.rs"]
 mod extra;
@@ -319,6 +320,7 @@ impl<'a> Model<'a> {
             index.entry(node.node_id()).or_insert(position);
         }
         let local_namespaces = index.keys().map(|id| id.namespace_index).collect();
+        let types = HierarchicalTypes::new(set, library);
         let mut references = ReferenceKinds::default();
         let mut children: HashMap<&NodeId, Vec<&NodeId>> = HashMap::new();
         let mut parents = Vec::new();
@@ -332,7 +334,7 @@ impl<'a> Model<'a> {
                 } else {
                     (&reference.target, node.node_id())
                 };
-                let kind = references.kind(set, &reference.reference_type);
+                let kind = references.kind(set, &types, &reference.reference_type);
                 if kind.is_child && edges.insert((from, to)) {
                     let list = children.entry(from).or_default();
                     if list.is_empty() {
@@ -470,7 +472,7 @@ impl<'a> Model<'a> {
             return Some(found.clone());
         }
         let (mapping, type_node) = self.find_external(type_id)?;
-        let mandatory_names = mandatory_children(mapping.from, type_node.node_id())
+        let mandatory_names = mandatory_children(mapping.from, self.library, type_node.node_id())
             .into_iter()
             .filter_map(|(_, child)| {
                 let name = &child.base().browse_name;
@@ -534,17 +536,22 @@ struct ReferenceKind {
 }
 
 impl ReferenceKinds {
-    fn kind(&mut self, set: &NodeSet, reference_type: &str) -> ReferenceKind {
-        *self.0.entry(reference_type.to_string()).or_insert_with(|| {
-            let is_subtype = is_reference_type(set, reference_type, HAS_SUBTYPE_ID);
-            ReferenceKind {
-                is_child: !is_subtype && is_hierarchical_reference_type(set, reference_type),
-                is_subtype,
+    fn kind(
+        &mut self,
+        set: &NodeSet,
+        types: &HierarchicalTypes,
+        reference_type: &str,
+    ) -> ReferenceKind {
+        *self
+            .0
+            .entry(reference_type.to_string())
+            .or_insert_with(|| ReferenceKind {
+                is_child: types.is_child(reference_type),
+                is_subtype: is_reference_type(set, reference_type, HAS_SUBTYPE_ID),
                 is_type_definition: is_reference_type(set, reference_type, HAS_TYPE_DEFINITION_ID),
                 is_modelling_rule: is_reference_type(set, reference_type, HAS_MODELLING_RULE_ID),
                 is_interface: is_reference_type(set, reference_type, HAS_INTERFACE_ID),
-            }
-        })
+            })
     }
 
     /// `Model::new` で分類済みの参照型（NodeSet 内のすべての参照型を分類してある）

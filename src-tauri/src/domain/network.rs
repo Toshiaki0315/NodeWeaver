@@ -5,16 +5,13 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use super::graph::{reference_type_name, OTHER_REFERENCE_TYPES};
-use super::hierarchy::{is_hierarchical_reference_type, HIERARCHICAL_REFERENCE_TYPES};
-use super::instantiate::supertype;
+use super::graph::reference_type_name;
+use super::hierarchy::HierarchicalTypes;
 use super::references::ReferenceLibrary;
-use super::{Identifier, NodeClass, NodeId, NodeSet, OPC_UA_NAMESPACE_URI};
+use super::{NodeClass, NodeId, NodeSet, OPC_UA_NAMESPACE_URI};
 
 /// Root フォルダ
 const ROOT_FOLDER_ID: u32 = 84;
-/// 参照型の上位の型をたどる回数の上限（循環した継承で止まらなくならないように）
-const MAX_DEPTH: usize = 32;
 
 /// ネットワーク図のノード
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -104,6 +101,7 @@ pub fn network_graph(set: &NodeSet, library: &ReferenceLibrary) -> NetworkGraph 
     let mut seen: HashSet<NetworkEdge> = HashSet::new();
     let mut unresolved: HashSet<NetworkEdge> = HashSet::new();
     for source in &sources {
+        let types = HierarchicalTypes::new(source, library);
         let mut reference_types: HashMap<&str, (String, bool)> = HashMap::new();
         for node in &source.nodes {
             let base = node.base();
@@ -111,7 +109,7 @@ pub fn network_graph(set: &NodeSet, library: &ReferenceLibrary) -> NetworkGraph 
             for reference in &base.references {
                 let (name, hierarchical) = reference_types
                     .entry(reference.reference_type.as_str())
-                    .or_insert_with(|| reference_type(source, &reference.reference_type))
+                    .or_insert_with(|| reference_type(source, &types, &reference.reference_type))
                     .clone();
                 let other = qualified(source, &reference.target);
                 let (from, to) = if reference.is_forward {
@@ -186,38 +184,20 @@ fn local_node_id(set: &NodeSet, source: &NodeSet, node_id: &NodeId) -> Option<No
     })
 }
 
-fn standard(table: &[(&str, u32)], node_id: &NodeId) -> bool {
-    matches!(node_id, NodeId { namespace_index: 0, identifier: Identifier::Numeric(id) }
-        if table.iter().any(|(_, known)| known == id))
-}
-
-/// 参照型（Alias 名・NodeId 文字列）の名前と、階層参照かどうか。
-/// 標準の参照型でなければ、`set` にある参照型のノードの BrowseName と上位の型から決める
-fn reference_type(set: &NodeSet, reference_type: &str) -> (String, bool) {
-    let Ok(node_id) = set.resolve_node_id(reference_type) else {
-        return (
-            reference_type.trim().to_string(),
-            is_hierarchical_reference_type(set, reference_type),
-        );
+/// 参照型（Alias 名・NodeId 文字列）の名前（参照型のノードがあればその BrowseName）と、階層参照かどうか
+fn reference_type(
+    set: &NodeSet,
+    types: &HierarchicalTypes,
+    reference_type: &str,
+) -> (String, bool) {
+    let name = match set.resolve_node_id(reference_type) {
+        Err(_) => reference_type.trim().to_string(),
+        Ok(node_id) => match set.find_node(&node_id) {
+            Some(node) => node.base().browse_name.name.clone(),
+            None => reference_type_name(&node_id.to_string()),
+        },
     };
-    let name = match set.find_node(&node_id) {
-        Some(node) => node.base().browse_name.name.clone(),
-        None => reference_type_name(&node_id.to_string()),
-    };
-    let mut current = node_id;
-    for _ in 0..MAX_DEPTH {
-        if standard(&HIERARCHICAL_REFERENCE_TYPES, &current) {
-            return (name, true);
-        }
-        if standard(&OTHER_REFERENCE_TYPES, &current) {
-            break;
-        }
-        let Some(parent) = supertype(set, &current) else {
-            break;
-        };
-        current = parent;
-    }
-    (name, false)
+    (name, types.is_hierarchical(reference_type))
 }
 
 #[cfg(test)]

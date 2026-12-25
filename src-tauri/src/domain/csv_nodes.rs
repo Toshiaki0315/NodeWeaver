@@ -1038,8 +1038,9 @@ mod tests {
             level.value.as_deref(),
             Some(r#"<Double xmlns="http://opcfoundation.org/UA/2008/02/Types.xsd">12.5</Double>"#)
         );
-        let analog =
-            crate::domain::analog::analog_view(&set, set.find_node(&added[0]).unwrap()).unwrap();
+        let analog = crate::domain::analog::AnalogItems::new(&set)
+            .view(set.find_node(&added[0]).unwrap())
+            .unwrap();
         assert_eq!(analog.engineering_units.unwrap().display_name.text, "°C");
         let range = analog.eu_range.unwrap();
         assert_eq!((range.low, range.high), (-10.0, 100.0));

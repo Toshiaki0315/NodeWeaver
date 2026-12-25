@@ -3,12 +3,12 @@
 use std::collections::{HashMap, HashSet};
 
 use super::editor::{parent_node_id_mut, EditError, ParentLink};
-use super::hierarchy::is_child_reference;
+use super::hierarchy::HierarchicalTypes;
 use super::references::defining_namespace;
 use super::standard_ids::{ns0, HAS_SUBTYPE, ORGANIZES};
 use super::subtree::{topmost, Hierarchy, NodeIdAllocator};
 use super::xml_prefixes::declare_prefixes;
-use super::{Alias, NodeId, NodeSet, QualifiedName, Reference, UANode};
+use super::{Alias, NodeId, NodeSet, QualifiedName, Reference, ReferenceLibrary, UANode};
 use crate::xml::value_ids::{map_value_ids, IdMapper};
 
 const OBJECTS_FOLDER: u32 = 85;
@@ -21,12 +21,14 @@ const OBJECTS_FOLDER: u32 = 85;
 /// - 最上位のノードは元の親との関係を外して `parent` の下に置く。`parent` が無ければ、
 ///   インスタンスは Objects フォルダの下に置き、型は上位の型のサブタイプのままにする
 /// - 取り込まないサブタイプへの参照は外す
+/// - 子孫は `library`（参照用 NodeSet）の参照型も使ってたどる
 /// - Value の XML の中の NodeId（`Identifier`）と QualifiedName の名前空間の番号も同じように読み替える
 /// - RolePermissions のロールも同じように読み替える
 /// - XML のまま持つ内容が使う接頭辞が取り込み先で宣言されていなければ、取り込んだノードで宣言する
 pub(super) fn import_nodes(
     target: &mut NodeSet,
     source: &NodeSet,
+    library: &ReferenceLibrary,
     node_ids: &[NodeId],
     parent: Option<ParentLink>,
 ) -> Result<Vec<NodeId>, EditError> {
@@ -50,8 +52,8 @@ pub(super) fn import_nodes(
         None => false,
     };
 
-    let roots = topmost(source, node_ids);
-    let hierarchy = Hierarchy::new(source);
+    let roots = topmost(source, library, node_ids);
+    let hierarchy = Hierarchy::new(source, library);
     let mut members: Vec<NodeId> = Vec::new();
     let mut seen = HashSet::new();
     for root in &roots {
@@ -63,7 +65,7 @@ pub(super) fn import_nodes(
     }
 
     let mut allocator = NodeIdAllocator::new(target);
-    let mut importer = Importer::new(target, source);
+    let mut importer = Importer::new(target, source, library);
     for id in &members {
         let namespace_index = importer.member_namespace(id.namespace_index);
         let new_id = allocator.next(namespace_index);
@@ -127,6 +129,8 @@ fn attach(node: &mut UANode, parent: Option<&ParentLink>, parent_in_target: bool
 struct Importer<'a> {
     target: &'a mut NodeSet,
     source: &'a NodeSet,
+    /// 取り込み元の参照型の判定
+    types: HierarchicalTypes<'a>,
     /// 取り込み元の自分の名前空間 URI と、取り込み先の自分の名前空間の番号
     own: Option<(String, u16)>,
     /// 取り込むノードの NodeId → 取り込み先の NodeId
@@ -135,7 +139,7 @@ struct Importer<'a> {
 }
 
 impl<'a> Importer<'a> {
-    fn new(target: &'a mut NodeSet, source: &'a NodeSet) -> Self {
+    fn new(target: &'a mut NodeSet, source: &'a NodeSet, library: &'a ReferenceLibrary) -> Self {
         let own = if target.namespace_uris.is_empty() {
             None
         } else {
@@ -146,6 +150,7 @@ impl<'a> Importer<'a> {
         Self {
             target,
             source,
+            types: HierarchicalTypes::new(source, library),
             own,
             mapping: HashMap::new(),
             added_aliases: Vec::new(),
@@ -292,7 +297,7 @@ impl<'a> Importer<'a> {
                 HAS_SUBTYPE,
             )
         } else {
-            !(is_root && is_child_reference(self.source, &reference.reference_type))
+            !(is_root && self.types.is_child(&reference.reference_type))
         }
     }
 }
@@ -421,6 +426,7 @@ mod tests {
         let imported = import_nodes(
             &mut target,
             &source,
+            &ReferenceLibrary::default(),
             &ids(&["ns=1;i=3", "ns=1;i=2"]),
             under("ns=1;i=7", "Organizes"),
         )
@@ -503,7 +509,14 @@ mod tests {
 </UANodeSet>"#,
         );
         let mut target = read(TARGET);
-        import_nodes(&mut target, &source, &ids(&["ns=1;i=1", "ns=1;i=3"]), None).unwrap();
+        import_nodes(
+            &mut target,
+            &source,
+            &ReferenceLibrary::default(),
+            &ids(&["ns=1;i=1", "ns=1;i=3"]),
+            None,
+        )
+        .unwrap();
         let value = |text: &str| match node(&target, text) {
             UANode::Variable(v) => v.value.clone().unwrap(),
             UANode::VariableType(v) => v.value.clone().unwrap(),
@@ -522,8 +535,14 @@ mod tests {
     fn imports_instances_under_objects_and_types_under_their_supertype() {
         let source = read(SOURCE);
         let mut target = read(TARGET);
-        let imported =
-            import_nodes(&mut target, &source, &ids(&["ns=1;i=5", "ns=1;i=10"]), None).unwrap();
+        let imported = import_nodes(
+            &mut target,
+            &source,
+            &ReferenceLibrary::default(),
+            &ids(&["ns=1;i=5", "ns=1;i=10"]),
+            None,
+        )
+        .unwrap();
         assert_eq!(imported, ids(&["ns=1;i=8", "ns=1;i=9"]));
         // インスタンスは Objects フォルダの下に置く
         assert_eq!(refs(&target, "ns=1;i=8"), ["Organizes false i=85"]);
@@ -556,6 +575,7 @@ mod tests {
         import_nodes(
             &mut target,
             &source,
+            &ReferenceLibrary::default(),
             &ids(&["ns=1;i=4", "ns=1;i=20"]),
             under("ns=1;i=7", "HasComponent"),
         )
@@ -596,6 +616,7 @@ mod tests {
         let imported = import_nodes(
             &mut target,
             &source,
+            &ReferenceLibrary::default(),
             &ids(&["ns=1;i=1", "ns=1;i=2", "ns=1;i=3", "ns=5;i=6"]),
             None,
         )
@@ -640,17 +661,30 @@ mod tests {
         let mut target = read(TARGET);
         let before = target.clone();
         assert_eq!(
-            import_nodes(&mut target, &source, &[], None),
+            import_nodes(
+                &mut target,
+                &source,
+                &ReferenceLibrary::default(),
+                &[],
+                None
+            ),
             Err(EditError::EmptySelection)
         );
         assert_eq!(
-            import_nodes(&mut target, &source, &ids(&["ns=1;i=99"]), None),
+            import_nodes(
+                &mut target,
+                &source,
+                &ReferenceLibrary::default(),
+                &ids(&["ns=1;i=99"]),
+                None
+            ),
             Err(EditError::NodeNotFound(id("ns=1;i=99")))
         );
         assert_eq!(
             import_nodes(
                 &mut target,
                 &source,
+                &ReferenceLibrary::default(),
                 &ids(&["ns=1;i=5"]),
                 under("ns=1;i=99", "Organizes")
             ),
@@ -660,6 +694,7 @@ mod tests {
             import_nodes(
                 &mut target,
                 &source,
+                &ReferenceLibrary::default(),
                 &ids(&["ns=1;i=5"]),
                 under("i=85", " ")
             ),
@@ -681,7 +716,14 @@ mod tests {
         );
         let mut target = read(TARGET);
         let before = target.nodes.len();
-        let imported = import_nodes(&mut target, &source, &ids(&["ns=1;i=1"]), None).unwrap();
+        let imported = import_nodes(
+            &mut target,
+            &source,
+            &ReferenceLibrary::default(),
+            &ids(&["ns=1;i=1"]),
+            None,
+        )
+        .unwrap();
         assert_eq!(target.nodes.len(), before + 1);
         assert!(
             refs(&target, &imported[0].to_string()).contains(&"Organizes true i=2253".to_string())
@@ -707,7 +749,14 @@ mod tests {
         );
         let mut target = read(TARGET);
         target.namespace_uris.push("urn:other".into());
-        let imported = import_nodes(&mut target, &source, &ids(&["ns=1;i=1"]), None).unwrap();
+        let imported = import_nodes(
+            &mut target,
+            &source,
+            &ReferenceLibrary::default(),
+            &ids(&["ns=1;i=1"]),
+            None,
+        )
+        .unwrap();
         assert_eq!(
             target.namespace_uris,
             ["urn:target", "urn:other", "urn:roles"]
@@ -774,8 +823,14 @@ mod tests {
             r#"<UANodeSet xmlns:e="urn:e" xmlns:v="urn:different" "#,
             1,
         ));
-        let imported =
-            import_nodes(&mut target, &source, &ids(&["ns=1;i=1", "ns=1;i=2"]), None).unwrap();
+        let imported = import_nodes(
+            &mut target,
+            &source,
+            &ReferenceLibrary::default(),
+            &ids(&["ns=1;i=1", "ns=1;i=2"]),
+            None,
+        )
+        .unwrap();
         assert_eq!(
             declarations(&target, &imported[0]),
             [
@@ -796,7 +851,14 @@ mod tests {
     fn leaves_xml_prefixes_that_the_source_does_not_declare() {
         let source = with_prefixes("");
         let mut target = read(TARGET);
-        let imported = import_nodes(&mut target, &source, &ids(&["ns=1;i=1"]), None).unwrap();
+        let imported = import_nodes(
+            &mut target,
+            &source,
+            &ReferenceLibrary::default(),
+            &ids(&["ns=1;i=1"]),
+            None,
+        )
+        .unwrap();
         assert_eq!(
             declarations(&target, &imported[0]),
             [("xmlns:own", "urn:own")]

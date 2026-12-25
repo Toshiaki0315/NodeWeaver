@@ -9,7 +9,7 @@ use super::instantiate::children;
 use super::property::find_property;
 use super::references::defining_namespace;
 use super::standard_ids::{alias_or_node_id, ns0, HAS_COMPONENT_ID, HAS_PROPERTY_ID};
-use super::{NodeClass, NodeId, NodeSet, QualifiedName, UANode};
+use super::{NodeClass, NodeId, NodeSet, QualifiedName, ReferenceLibrary, UANode};
 use crate::xml::variant::{array_value_xml, scalar_value_text, scalar_value_xml};
 
 const NAMESPACES_ID: u32 = 11715;
@@ -100,7 +100,7 @@ pub(super) fn add_namespace_metadata(set: &mut NodeSet) -> Result<NodeId, EditEr
             .get_or_insert_with(|| SYMBOLIC_NAME.into());
     }
 
-    let present: Vec<QualifiedName> = children(set, &metadata)
+    let present: Vec<QualifiedName> = children(set, &ReferenceLibrary::default(), &metadata)
         .iter()
         .map(|(_, child)| child.base().browse_name.clone())
         .collect();
@@ -202,7 +202,7 @@ mod tests {
             Some("false")
         );
         assert_eq!(text(&set, &metadata, "StaticStringNodeIdPattern"), None);
-        let names: Vec<String> = children(&set, &metadata)
+        let names: Vec<String> = children(&set, &ReferenceLibrary::default(), &metadata)
             .iter()
             .map(|(reference, child)| format!("{reference} {}", child.base().browse_name))
             .collect();

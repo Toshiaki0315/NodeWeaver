@@ -126,7 +126,9 @@ impl Collector<'_> {
             let Some((source, type_node)) = self.types.find(&type_id) else {
                 break;
             };
-            for (reference_type, child) in children(source.set, type_node.node_id()) {
+            for (reference_type, child) in
+                children(source.set, self.types.library, type_node.node_id())
+            {
                 let Ok(browse_name) = source.qualified_name(&child.base().browse_name) else {
                     continue;
                 };

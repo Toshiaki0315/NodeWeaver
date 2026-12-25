@@ -4,11 +4,11 @@
 use std::collections::{HashMap, HashSet};
 
 use super::editor::{parent_node_id_mut, EditError, ParentLink};
-use super::hierarchy::{is_child_reference, is_hierarchical_reference_type};
+use super::hierarchy::HierarchicalTypes;
 use super::lookup::{existing_node, node_position};
 use super::reference_type::same_reference_type;
 use super::standard_ids::{ns0, HAS_COMPONENT, HAS_PROPERTY, HAS_SUBTYPE, ORGANIZES};
-use super::{Identifier, NodeId, NodeSet, QualifiedName, Reference, UANode};
+use super::{Identifier, NodeId, NodeSet, QualifiedName, Reference, ReferenceLibrary, UANode};
 
 const FOLDER_TYPE: u32 = 61;
 const PROPERTY_TYPE: u32 = 68;
@@ -20,9 +20,13 @@ const OBJECTS_FOLDER: u32 = 85;
 /// - 複製したノードの BrowseName は兄弟と重ならない名前（`Name_Copy`, `Name_Copy2`, ...）にする
 /// - 子孫どうしの参照・ParentNodeId は複製先を指すように直し、外のノードへの参照はそのまま残す
 /// - サブタイプは複製せず、元の型のサブタイプのままにする
-pub(super) fn duplicate_node(set: &mut NodeSet, node_id: &NodeId) -> Result<NodeId, EditError> {
+pub(super) fn duplicate_node(
+    set: &mut NodeSet,
+    library: &ReferenceLibrary,
+    node_id: &NodeId,
+) -> Result<NodeId, EditError> {
     let root = existing_node(set, node_id)?;
-    let hierarchy = Hierarchy::new(set);
+    let hierarchy = Hierarchy::new(set, library);
     let members = hierarchy.subtree(node_id);
 
     let mut allocator = NodeIdAllocator::new(set);
@@ -31,6 +35,7 @@ pub(super) fn duplicate_node(set: &mut NodeSet, node_id: &NodeId) -> Result<Node
         .map(|id| (id.clone(), allocator.next(id.namespace_index)))
         .collect();
 
+    let types = HierarchicalTypes::new(set, library);
     // 親が順方向参照で記録している親子関係は、複製側に逆方向参照として記録する
     let incoming: Vec<Reference> = set
         .nodes
@@ -41,9 +46,7 @@ pub(super) fn duplicate_node(set: &mut NodeSet, node_id: &NodeId) -> Result<Node
                 .references
                 .iter()
                 .filter(|r| {
-                    r.is_forward
-                        && &r.target == node_id
-                        && is_hierarchical_reference_type(set, &r.reference_type)
+                    r.is_forward && &r.target == node_id && types.is_hierarchical(&r.reference_type)
                 })
                 .map(|r| Reference {
                     reference_type: r.reference_type.clone(),
@@ -102,6 +105,7 @@ pub(super) fn duplicate_node(set: &mut NodeSet, node_id: &NodeId) -> Result<Node
 /// `parent` は NodeSet 内のノードか、標準ノード（ns=0）
 pub(super) fn move_node(
     set: &mut NodeSet,
+    library: &ReferenceLibrary,
     node_id: &NodeId,
     parent: ParentLink,
 ) -> Result<(), EditError> {
@@ -119,11 +123,12 @@ pub(super) fn move_node(
     if !parent_in_set && parent.node_id.namespace_index != 0 {
         return Err(EditError::ParentNotFound(parent.node_id));
     }
-    if Hierarchy::new(set).is_in_subtree(node_id, &parent.node_id) {
+    if Hierarchy::new(set, library).is_in_subtree(node_id, &parent.node_id) {
         return Err(EditError::MoveIntoOwnSubtree(node_id.clone()));
     }
 
     // 外す参照を先に決めてから消す（参照型の判定に NodeSet 全体を読むため）
+    let types = HierarchicalTypes::new(set, library);
     let detached: Vec<Vec<bool>> = set
         .nodes
         .iter()
@@ -138,7 +143,7 @@ pub(super) fn move_node(
                     } else {
                         r.is_forward && &r.target == node_id
                     };
-                    links_node && is_child_reference(set, &r.reference_type)
+                    links_node && types.is_child(&r.reference_type)
                 })
                 .collect()
         })
@@ -162,11 +167,14 @@ pub(super) fn move_node(
     Ok(())
 }
 
-/// 子をたどる階層参照か（サブタイプは子として扱わない）
 /// `node_ids` のうち、ほかに選んだノードの子孫でないもの（重複を除き、選んだ順）。
 /// 子孫は祖先と一緒に複製・移動されるので、別に扱わない
-pub(super) fn topmost(set: &NodeSet, node_ids: &[NodeId]) -> Vec<NodeId> {
-    let hierarchy = Hierarchy::new(set);
+pub(super) fn topmost(
+    set: &NodeSet,
+    library: &ReferenceLibrary,
+    node_ids: &[NodeId],
+) -> Vec<NodeId> {
+    let hierarchy = Hierarchy::new(set, library);
     let mut covered = HashSet::new();
     for node_id in node_ids {
         covered.extend(hierarchy.subtree(node_id).into_iter().skip(1));
@@ -184,28 +192,30 @@ pub(super) fn topmost(set: &NodeSet, node_ids: &[NodeId]) -> Vec<NodeId> {
 /// 複製したノードの NodeId を返す
 pub(super) fn duplicate_nodes(
     set: &mut NodeSet,
+    library: &ReferenceLibrary,
     node_ids: &[NodeId],
 ) -> Result<Vec<NodeId>, EditError> {
     if node_ids.is_empty() {
         return Err(EditError::EmptySelection);
     }
-    topmost(set, node_ids)
+    topmost(set, library, node_ids)
         .iter()
-        .map(|node_id| duplicate_node(set, node_id))
+        .map(|node_id| duplicate_node(set, library, node_id))
         .collect()
 }
 
 /// 選んだノードをそれぞれ子孫ごと `parent` の下へ移す（子孫も選ばれていれば祖先と一緒に移す）
 pub(super) fn move_nodes(
     set: &mut NodeSet,
+    library: &ReferenceLibrary,
     node_ids: &[NodeId],
     parent: ParentLink,
 ) -> Result<(), EditError> {
     if node_ids.is_empty() {
         return Err(EditError::EmptySelection);
     }
-    for node_id in topmost(set, node_ids) {
-        move_node(set, &node_id, parent.clone())?;
+    for node_id in topmost(set, library, node_ids) {
+        move_node(set, library, &node_id, parent.clone())?;
     }
     Ok(())
 }
@@ -214,18 +224,20 @@ pub(super) fn move_nodes(
 /// 参照型は今の親とのつながりと同じものを使い、つながりが無ければ親と子から決める
 pub(super) fn move_nodes_into(
     set: &mut NodeSet,
+    library: &ReferenceLibrary,
     node_ids: &[NodeId],
     parent: &NodeId,
 ) -> Result<(), EditError> {
     if node_ids.is_empty() {
         return Err(EditError::EmptySelection);
     }
-    for node_id in topmost(set, node_ids) {
+    for node_id in topmost(set, library, node_ids) {
         let node = existing_node(set, &node_id)?;
-        let reference_type = parent_reference_type(set, &node_id)
+        let reference_type = parent_reference_type(set, library, &node_id)
             .unwrap_or_else(|| child_reference_type(set, parent, node));
         move_node(
             set,
+            library,
             &node_id,
             ParentLink {
                 node_id: parent.clone(),
@@ -237,7 +249,12 @@ pub(super) fn move_nodes_into(
 }
 
 /// `node_id` のノードと今の親をつなぐ（サブタイプ以外の）階層参照の型
-pub(super) fn parent_reference_type(set: &NodeSet, node_id: &NodeId) -> Option<String> {
+pub(super) fn parent_reference_type(
+    set: &NodeSet,
+    library: &ReferenceLibrary,
+    node_id: &NodeId,
+) -> Option<String> {
+    let types = HierarchicalTypes::new(set, library);
     set.find_node(node_id)?
         .base()
         .references
@@ -249,7 +266,7 @@ pub(super) fn parent_reference_type(set: &NodeSet, node_id: &NodeId) -> Option<S
                 .flat_map(|other| other.base().references.iter())
                 .filter(|r| r.is_forward && &r.target == node_id),
         )
-        .find(|r| is_child_reference(set, &r.reference_type))
+        .find(|r| types.is_child(&r.reference_type))
         .map(|r| r.reference_type.clone())
 }
 
@@ -275,21 +292,22 @@ pub(super) fn child_reference_type(set: &NodeSet, parent: &NodeId, node: &UANode
 
 /// NodeSet の親子関係（どちらのノードに記録された階層参照も数える）
 pub(super) struct Hierarchy {
-    /// 親 → 子（HasSubtype を除く）
+    /// 親 → 子（HasSubtype など、子を表さない階層参照を除く）
     children: HashMap<NodeId, Vec<NodeId>>,
-    /// 子 → 親（HasSubtype を含む。兄弟の判定用）
+    /// 子 → 親（すべての階層参照。兄弟の判定用）
     parents: HashMap<NodeId, HashSet<NodeId>>,
     /// NodeSet にあるノード（参照先には標準ノードなど NodeSet に無いものもある）
     nodes: HashSet<NodeId>,
 }
 
 impl Hierarchy {
-    pub(super) fn new(set: &NodeSet) -> Self {
+    pub(super) fn new(set: &NodeSet, library: &ReferenceLibrary) -> Self {
+        let types = HierarchicalTypes::new(set, library);
         let mut children: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
         let mut parents: HashMap<NodeId, HashSet<NodeId>> = HashMap::new();
         for node in &set.nodes {
             for r in &node.base().references {
-                if !is_hierarchical_reference_type(set, &r.reference_type) {
+                if !types.is_hierarchical(&r.reference_type) {
                     continue;
                 }
                 let (parent, child) = if r.is_forward {
@@ -301,7 +319,7 @@ impl Hierarchy {
                     .entry(child.clone())
                     .or_default()
                     .insert(parent.clone());
-                if !same_reference_type(set, &r.reference_type, HAS_SUBTYPE) {
+                if types.is_child(&r.reference_type) {
                     let list = children.entry(parent.clone()).or_default();
                     if !list.contains(child) {
                         list.push(child.clone());
@@ -560,7 +578,7 @@ mod tests {
             node.base_mut().comments = vec!["<!-- c -->".into()];
         }
         let original = set.clone();
-        let copy = duplicate_node(&mut set, &id(2)).unwrap();
+        let copy = duplicate_node(&mut set, &ReferenceLibrary::default(), &id(2)).unwrap();
         assert!(node(&set, &copy).base().comments.is_empty());
 
         assert_eq!(copy, id(13), "the next free number in the namespace");
@@ -611,14 +629,14 @@ mod tests {
     #[test]
     fn copies_get_names_that_their_siblings_do_not_use() {
         let mut set = plant();
-        duplicate_node(&mut set, &id(2)).unwrap();
-        let second = duplicate_node(&mut set, &id(2)).unwrap();
+        duplicate_node(&mut set, &ReferenceLibrary::default(), &id(2)).unwrap();
+        let second = duplicate_node(&mut set, &ReferenceLibrary::default(), &id(2)).unwrap();
         assert_eq!(
             node(&set, &second).base().browse_name.to_string(),
             "1:Boiler_Copy2"
         );
         // 上位のノードは、同じく Objects フォルダの下にあるノードと名前を比べる
-        let plant_copy = duplicate_node(&mut set, &id(1)).unwrap();
+        let plant_copy = duplicate_node(&mut set, &ReferenceLibrary::default(), &id(1)).unwrap();
         assert_eq!(
             node(&set, &plant_copy).base().browse_name.to_string(),
             "1:Plant_Copy"
@@ -629,7 +647,7 @@ mod tests {
     #[test]
     fn duplicating_a_type_copies_its_declarations_but_not_its_subtypes() {
         let mut set = plant();
-        let copy = duplicate_node(&mut set, &id(10)).unwrap();
+        let copy = duplicate_node(&mut set, &ReferenceLibrary::default(), &id(10)).unwrap();
         assert_eq!(set.nodes.len(), plant().nodes.len() + 2);
         assert_eq!(
             refs(&set, &copy),
@@ -656,7 +674,7 @@ mod tests {
     fn duplicating_needs_an_existing_node() {
         let mut set = plant();
         assert_eq!(
-            duplicate_node(&mut set, &id(99)),
+            duplicate_node(&mut set, &ReferenceLibrary::default(), &id(99)),
             Err(EditError::NodeNotFound(id(99)))
         );
     }
@@ -672,7 +690,13 @@ mod tests {
     fn moves_a_node_and_its_children_to_another_parent() {
         let mut set = plant();
         // Boiler の親子関係は親（Plant）側に記録されている
-        move_node(&mut set, &id(2), link(id(4), "Organizes")).unwrap();
+        move_node(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &id(2),
+            link(id(4), "Organizes"),
+        )
+        .unwrap();
         assert_eq!(
             refs(&set, &id(1)),
             [
@@ -693,7 +717,13 @@ mod tests {
         assert_eq!(children_names(&set, &id(2)), ["1:Temperature"]);
 
         // Temperature の親子関係は子側に記録されている
-        move_node(&mut set, &id(3), link(id(1), "HasComponent")).unwrap();
+        move_node(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &id(3),
+            link(id(1), "HasComponent"),
+        )
+        .unwrap();
         assert_eq!(
             refs(&set, &id(3)),
             [
@@ -708,7 +738,13 @@ mod tests {
     #[test]
     fn moves_a_node_under_a_standard_node() {
         let mut set = plant();
-        move_node(&mut set, &id(4), link(NodeId::numeric(0, 85), "Organizes")).unwrap();
+        move_node(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &id(4),
+            link(NodeId::numeric(0, 85), "Organizes"),
+        )
+        .unwrap();
         assert_eq!(parent_node_id(&set, &id(4)), None);
         assert_eq!(
             refs(&set, &id(4)),
@@ -724,16 +760,28 @@ mod tests {
         let set = plant();
         // Temperature は Boiler の子。重複も除き、選んだ順に並べる
         assert_eq!(
-            topmost(&set, &[id(3), id(2), id(2), id(4)]),
+            topmost(
+                &set,
+                &ReferenceLibrary::default(),
+                &[id(3), id(2), id(2), id(4)]
+            ),
             vec![id(2), id(4)]
         );
-        assert_eq!(topmost(&set, &[id(11), id(3)]), vec![id(11), id(3)]);
+        assert_eq!(
+            topmost(&set, &ReferenceLibrary::default(), &[id(11), id(3)]),
+            vec![id(11), id(3)]
+        );
     }
 
     #[test]
     fn duplicates_several_nodes_at_once() {
         let mut set = plant();
-        let copies = duplicate_nodes(&mut set, &[id(2), id(3), id(4)]).unwrap();
+        let copies = duplicate_nodes(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &[id(2), id(3), id(4)],
+        )
+        .unwrap();
         // Temperature は Boiler と一緒に複製されるので、別には複製しない
         assert_eq!(copies, vec![id(13), id(15)]);
         assert_eq!(
@@ -742,11 +790,11 @@ mod tests {
         );
         assert_eq!(children_names(&set, &id(13)), ["1:Temperature"]);
         assert_eq!(
-            duplicate_nodes(&mut set, &[id(4), id(99)]),
+            duplicate_nodes(&mut set, &ReferenceLibrary::default(), &[id(4), id(99)]),
             Err(EditError::NodeNotFound(id(99)))
         );
         assert_eq!(
-            duplicate_nodes(&mut set, &[]),
+            duplicate_nodes(&mut set, &ReferenceLibrary::default(), &[]),
             Err(EditError::EmptySelection)
         );
     }
@@ -754,7 +802,13 @@ mod tests {
     #[test]
     fn moves_several_nodes_at_once() {
         let mut set = plant();
-        move_nodes(&mut set, &[id(3), id(2)], link(id(4), "Organizes")).unwrap();
+        move_nodes(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &[id(3), id(2)],
+            link(id(4), "Organizes"),
+        )
+        .unwrap();
         // Temperature は Boiler と一緒に移り、Boiler の子のまま
         assert_eq!(children_names(&set, &id(4)), ["1:Boiler"]);
         assert_eq!(children_names(&set, &id(2)), ["1:Temperature"]);
@@ -762,11 +816,21 @@ mod tests {
 
         let mut set = plant();
         assert_eq!(
-            move_nodes(&mut set, &[id(4), id(2)], link(id(3), "HasComponent")),
+            move_nodes(
+                &mut set,
+                &ReferenceLibrary::default(),
+                &[id(4), id(2)],
+                link(id(3), "HasComponent")
+            ),
             Err(EditError::MoveIntoOwnSubtree(id(2)))
         );
         assert_eq!(
-            move_nodes(&mut set, &[], link(id(3), "HasComponent")),
+            move_nodes(
+                &mut set,
+                &ReferenceLibrary::default(),
+                &[],
+                link(id(3), "HasComponent")
+            ),
             Err(EditError::EmptySelection)
         );
     }
@@ -775,12 +839,12 @@ mod tests {
     fn moves_nodes_into_a_parent_keeping_how_they_were_attached() {
         let mut set = plant();
         // Pump は Plant に HasComponent でつながっていたので、Boiler の下でも HasComponent
-        move_nodes_into(&mut set, &[id(4)], &id(2)).unwrap();
+        move_nodes_into(&mut set, &ReferenceLibrary::default(), &[id(4)], &id(2)).unwrap();
         assert_eq!(children_names(&set, &id(2)), ["1:Temperature", "1:Pump"]);
         assert!(refs(&set, &id(4)).contains(&r("HasComponent", false, "ns=1;i=2")));
         assert_eq!(parent_node_id(&set, &id(4)), Some(id(2)));
         assert_eq!(
-            move_nodes_into(&mut set, &[id(1)], &id(4)),
+            move_nodes_into(&mut set, &ReferenceLibrary::default(), &[id(1)], &id(4)),
             Err(EditError::MoveIntoOwnSubtree(id(1)))
         );
 
@@ -793,11 +857,11 @@ mod tests {
         orphan
             .references
             .retain(|r| r.reference_type == "HasTypeDefinition");
-        move_nodes_into(&mut set, &[id(20)], &id(4)).unwrap();
+        move_nodes_into(&mut set, &ReferenceLibrary::default(), &[id(20)], &id(4)).unwrap();
         // 親とのつながりが無かったノードは親から決める
         assert!(refs(&set, &id(20)).contains(&r("HasComponent", false, "ns=1;i=4")));
         assert_eq!(
-            move_nodes_into(&mut set, &[], &id(4)),
+            move_nodes_into(&mut set, &ReferenceLibrary::default(), &[], &id(4)),
             Err(EditError::EmptySelection)
         );
     }
@@ -838,7 +902,7 @@ mod tests {
     fn finds_how_a_node_hangs_from_its_parent_past_other_inverse_references() {
         let mut set = plant();
         assert_eq!(
-            parent_reference_type(&set, &id(4)).as_deref(),
+            parent_reference_type(&set, &ReferenceLibrary::default(), &id(4)).as_deref(),
             Some("HasComponent")
         );
         // 階層でない逆向き参照が先にあっても、その後ろの階層参照を見つける
@@ -851,11 +915,17 @@ mod tests {
             },
         );
         assert_eq!(
-            parent_reference_type(&set, &id(4)).as_deref(),
+            parent_reference_type(&set, &ReferenceLibrary::default(), &id(4)).as_deref(),
             Some("HasComponent")
         );
-        assert_eq!(parent_reference_type(&set, &id(12)), None);
-        assert_eq!(parent_reference_type(&set, &id(99)), None);
+        assert_eq!(
+            parent_reference_type(&set, &ReferenceLibrary::default(), &id(12)),
+            None
+        );
+        assert_eq!(
+            parent_reference_type(&set, &ReferenceLibrary::default(), &id(99)),
+            None
+        );
     }
 
     #[test]
@@ -890,7 +960,10 @@ mod tests {
             ),
         ];
         for (node_id, parent, expected) in cases {
-            assert_eq!(move_node(&mut set, &node_id, parent), Err(expected));
+            assert_eq!(
+                move_node(&mut set, &ReferenceLibrary::default(), &node_id, parent),
+                Err(expected)
+            );
         }
         assert_eq!(set, plant(), "a refused move changes nothing");
         assert_eq!(
@@ -913,7 +986,13 @@ mod tests {
         };
         set.nodes[1].base_mut().references.push(extra);
         // Pump の親が 2 つ（Plant と Boiler）になっても、移動すればどちらの親子関係も外れる
-        move_node(&mut set, &id(4), link(id(3), "HasComponent")).unwrap();
+        move_node(
+            &mut set,
+            &ReferenceLibrary::default(),
+            &id(4),
+            link(id(3), "HasComponent"),
+        )
+        .unwrap();
         assert!(!refs(&set, &id(2))
             .iter()
             .any(|(_, _, target)| target == "ns=1;i=4"));
@@ -941,7 +1020,7 @@ mod tests {
     #[test]
     fn duplicates_a_node_that_organizes_a_node_outside_the_nodeset() {
         let mut set = crate::xml::read_nodeset(WITH_EXTERNAL_CHILD).unwrap();
-        let copy = duplicate_node(&mut set, &id(1)).unwrap();
+        let copy = duplicate_node(&mut set, &ReferenceLibrary::default(), &id(1)).unwrap();
         // 外のノードは複製せず、参照だけを残す。外のノードを通した先の Pump2 も複製しない
         assert_eq!(set.nodes.len(), 5);
         assert_eq!(
@@ -961,7 +1040,7 @@ mod tests {
             reference_type: "Organizes".into(),
         };
         assert_eq!(
-            move_node(&mut set, &id(1), parent),
+            move_node(&mut set, &ReferenceLibrary::default(), &id(1), parent),
             Err(EditError::MoveIntoOwnSubtree(id(1)))
         );
     }

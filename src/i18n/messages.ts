@@ -449,6 +449,10 @@ const en = {
   applyTypeFirst: 'Apply the DataType and ValueRank first to edit this value',
   includeField: (name: string) => `Include ${name}`,
   dimensionLabel: (n: number) => `Dimension ${n}`,
+  tooManyMatrixItems: (max: number) =>
+    `The size was not changed: a multi-dimensional array can have up to ${max} items here.`,
+  matrixTooLarge: (size: string, max: number) =>
+    `This array (${size}) has more than ${max} items, so it cannot be edited here. The value is kept as it is.`,
   noArguments: 'No arguments',
   addArgument: 'Add argument',
   removeArgument: (n: number) => `Remove argument ${n}`,
@@ -1256,6 +1260,10 @@ const ja: Messages = {
   applyTypeFirst: 'この値を編集するには、先に DataType と ValueRank を適用してください',
   includeField: (name) => `${name} を含める`,
   dimensionLabel: (n) => `次元 ${n}`,
+  tooManyMatrixItems: (max) =>
+    `大きさを変えていません。ここで編集できる多次元配列の要素は、合わせて ${max} 個までです。`,
+  matrixTooLarge: (size, max) =>
+    `この配列（${size}）は要素が ${max} 個を超えるため、ここでは編集できません。値はそのまま残ります。`,
   noArguments: '引数はありません',
   addArgument: '引数を追加',
   removeArgument: (n) => `引数 ${n} を削除`,

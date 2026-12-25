@@ -6,10 +6,10 @@ use std::collections::HashSet;
 
 use serde::Deserialize;
 
-use super::analog::analog_view;
+use super::analog::AnalogItems;
 use super::binary_schema::export_binary_schema;
 use super::design_notes::{design_notes, DesignNotes};
-use super::hierarchy::{build_tree, is_hierarchical_reference_type, TreeItem};
+use super::hierarchy::{build_tree_with_references, HierarchicalTypes, TreeItem};
 use super::model_design::to_model_design;
 use super::references::ReferenceLibrary;
 use super::release_filter::without_release_status;
@@ -73,7 +73,8 @@ pub fn export_nodes(
     )
 }
 
-/// [`export_nodes`] と同じ。型辞書（`.bsd`）では、参照用 NodeSet `library` の型も名前で書く
+/// [`export_nodes`] と同じ。参照用 NodeSet `library` の参照型も使って親を決め、
+/// 型辞書（`.bsd`）では `library` の型も名前で書く
 pub fn export_nodes_with_references(
     set: &NodeSet,
     library: &ReferenceLibrary,
@@ -89,7 +90,7 @@ pub fn export_nodes_with_references(
     let set = if excluded.is_empty() {
         set
     } else {
-        filtered = without_release_status(set, excluded);
+        filtered = without_release_status(set, library, excluded);
         &filtered
     };
     // 選んだノードとその依存先（空ならすべて）
@@ -97,12 +98,12 @@ pub fn export_nodes_with_references(
         if node_ids.is_empty() {
             Cow::Borrowed(set)
         } else {
-            Cow::Owned(subset_nodeset(set, node_ids))
+            Cow::Owned(subset_nodeset(set, library, node_ids))
         }
     };
     Ok(match format {
-        ExportFormat::Csv => csv(table(set, node_ids)),
-        ExportFormat::Markdown => markdown(table(set, node_ids)),
+        ExportFormat::Csv => csv(table(set, library, node_ids)),
+        ExportFormat::Markdown => markdown(table(set, library, node_ids)),
         ExportFormat::NodeSet => crate::xml::write_nodeset(&chosen()),
         ExportFormat::XmlSchema => xml_schema(&chosen()),
         ExportFormat::JsonSchema => json_schema(&chosen()),
@@ -114,10 +115,16 @@ pub fn export_nodes_with_references(
 }
 
 /// 表の見出しと行（ツリーの順）。設計書の項目の列は、書き出すノードのどれかに記録があるときだけ足す
-fn table(set: &NodeSet, node_ids: &[NodeId]) -> (Vec<String>, Vec<Vec<String>>) {
+fn table(
+    set: &NodeSet,
+    library: &ReferenceLibrary,
+    node_ids: &[NodeId],
+) -> (Vec<String>, Vec<Vec<String>>) {
+    let types = HierarchicalTypes::new(set, library);
+    let analog_items = AnalogItems::new(set);
     let chosen: HashSet<&NodeId> = node_ids.iter().collect();
     let mut rows = Vec::new();
-    for item in build_tree(set) {
+    for item in build_tree_with_references(set, library) {
         collect(set, &item, None, chosen.is_empty(), &chosen, &mut rows);
     }
     let notes: Vec<Option<DesignNotes>> = rows
@@ -133,7 +140,14 @@ fn table(set: &NodeSet, node_ids: &[NodeId]) -> (Vec<String>, Vec<Vec<String>>) 
         .into_iter()
         .zip(notes)
         .map(|((index, parent), notes)| {
-            let mut cells = row(set, &set.nodes[index], parent.map(|p| &set.nodes[p])).to_vec();
+            let mut cells = row(
+                &types,
+                &analog_items,
+                set,
+                &set.nodes[index],
+                parent.map(|p| &set.nodes[p]),
+            )
+            .to_vec();
             if with_notes {
                 let notes = notes.unwrap_or_default();
                 cells.extend(notes.values().map(|v| v.unwrap_or_default().to_string()));
@@ -162,12 +176,18 @@ fn collect(
     }
 }
 
-fn row(set: &NodeSet, node: &UANode, parent: Option<&UANode>) -> [String; 14] {
+fn row(
+    types: &HierarchicalTypes,
+    analog_items: &AnalogItems,
+    set: &NodeSet,
+    node: &UANode,
+    parent: Option<&UANode>,
+) -> [String; 14] {
     let base = node.base();
     let parent = parent.map(|p| p.node_id().to_string()).or_else(|| {
         base.references
             .iter()
-            .find(|r| !r.is_forward && is_hierarchical_reference_type(set, &r.reference_type))
+            .find(|r| !r.is_forward && types.is_hierarchical(&r.reference_type))
             .map(|r| r.target.to_string())
     });
     let type_definition = set.type_definition(node).map(|id| id.to_string());
@@ -186,7 +206,7 @@ fn row(set: &NodeSet, node: &UANode, parent: Option<&UANode>) -> [String; 14] {
         ),
         _ => (String::new(), None, None, None),
     };
-    let analog = analog_view(set, node);
+    let analog = analog_items.view(node);
     [
         node.node_class()
             .element_name()

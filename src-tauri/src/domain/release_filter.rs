@@ -5,21 +5,29 @@ use std::collections::HashSet;
 use super::instantiate::children;
 use super::standard_ids::{HAS_INTERFACE_ID, HAS_TYPE_DEFINITION_ID};
 use super::subset::{dependencies, retain_nodes};
-use super::{NodeId, NodeSet, ReleaseStatus};
+use super::{NodeId, NodeSet, ReferenceLibrary, ReleaseStatus};
 
 /// ReleaseStatus が `excluded` のノードと、それが無いと成り立たないノード（子孫、子型、
 /// インスタンス、その DataType を使う Variable など）を除いた NodeSet。
 /// 除いたノードへの参照・除いた参照型の参照も除く（階層参照の子は親と一緒に除くので、親を失うノードは無い）
-pub fn without_release_status(set: &NodeSet, excluded: &[ReleaseStatus]) -> NodeSet {
+pub fn without_release_status(
+    set: &NodeSet,
+    library: &ReferenceLibrary,
+    excluded: &[ReleaseStatus],
+) -> NodeSet {
     if excluded.is_empty() {
         return set.clone();
     }
-    let removed = removed_nodes(set, excluded);
+    let removed = removed_nodes(set, library, excluded);
     retain_nodes(set, |node_id| !removed.contains(node_id))
 }
 
 /// 除くノードの NodeId
-fn removed_nodes(set: &NodeSet, excluded: &[ReleaseStatus]) -> HashSet<NodeId> {
+fn removed_nodes(
+    set: &NodeSet,
+    library: &ReferenceLibrary,
+    excluded: &[ReleaseStatus],
+) -> HashSet<NodeId> {
     let mut removed: HashSet<NodeId> = set
         .nodes
         .iter()
@@ -31,7 +39,7 @@ fn removed_nodes(set: &NodeSet, excluded: &[ReleaseStatus]) -> HashSet<NodeId> {
         for node in &set.nodes {
             if removed.contains(node.node_id()) {
                 more.extend(
-                    children(set, node.node_id())
+                    children(set, library, node.node_id())
                         .into_iter()
                         .map(|(_, child)| child.node_id().clone()),
                 );
@@ -110,17 +118,28 @@ mod tests {
 
     #[test]
     fn keeps_every_node_when_nothing_is_excluded() {
-        assert_eq!(without_release_status(&set(), &[]), set());
+        assert_eq!(
+            without_release_status(&set(), &ReferenceLibrary::default(), &[]),
+            set()
+        );
         // ReleaseStatus の無いノードは Released
         assert_eq!(
-            ids(&without_release_status(&set(), &[ReleaseStatus::Released])),
+            ids(&without_release_status(
+                &set(),
+                &ReferenceLibrary::default(),
+                &[ReleaseStatus::Released]
+            )),
             ["ns=1;i=1", "ns=1;i=10", "ns=1;i=50"]
         );
     }
 
     #[test]
     fn drops_deprecated_types_with_their_children_subtypes_and_instances() {
-        let filtered = without_release_status(&set(), &[ReleaseStatus::Deprecated]);
+        let filtered = without_release_status(
+            &set(),
+            &ReferenceLibrary::default(),
+            &[ReleaseStatus::Deprecated],
+        );
         assert_eq!(
             ids(&filtered),
             [
@@ -142,7 +161,11 @@ mod tests {
 
     #[test]
     fn drops_variables_of_draft_data_types_and_references_of_draft_types() {
-        let filtered = without_release_status(&set(), &[ReleaseStatus::Draft]);
+        let filtered = without_release_status(
+            &set(),
+            &ReferenceLibrary::default(),
+            &[ReleaseStatus::Draft],
+        );
         assert_eq!(
             ids(&filtered),
             [
