@@ -239,6 +239,20 @@ export function App() {
   const [copiedCount, setCopiedCount] = useState(0);
   /** ヘルプを開いているか */
   const [helpOpen, setHelpOpen] = useState(false);
+  /** モーダルダイアログを開いているか。開いている間は、背後の NodeSet をメニューやキーで操作させない */
+  const dialogOpen =
+    helpOpen ||
+    [newDialog, validationDialog].some((dialog) => dialog !== null) ||
+    (view !== null &&
+      [
+        modelDialog,
+        referenceDialog,
+        cloudDialog,
+        importDialog,
+        csvDialog,
+        nodeIdDialog,
+        exportDialog,
+      ].some((dialog) => dialog !== null));
   /** ノードを取り込む元の NodeSet（ダイアログを閉じても覚えておく） */
   const [importSource, setImportSource] = useState<ImportSource | null>(null);
   /** ファイル名（未保存の新規 NodeSet は「無題」） */
@@ -327,7 +341,11 @@ export function App() {
 
   const handleOpen = () => openPath(pickNodeSetFile);
   /** 「最近使ったファイルを開く」で選んだファイルを開く */
-  const handleOpenRecent = (path: string) => openPath(async () => path);
+  const handleOpenRecent = async (path: string) => {
+    if (!dialogOpen) {
+      await openPath(async () => path);
+    }
+  };
   const openRecent = useRef(handleOpenRecent);
   openRecent.current = handleOpenRecent;
   useEffect(
@@ -1051,10 +1069,11 @@ export function App() {
     );
 
   /**
-   * メニューとキーボードショートカットから実行する操作（今はできないものは null）。
+   * メニューとキーボードショートカットから実行する操作（今はできないものは null。
+   * モーダルダイアログを開いている間はどれもできない）。
    * イベントのハンドラは一度だけ登録し、最新の選択と状態の操作をここから読む
    */
-  const currentActions: Record<MenuAction, (() => void) | null> = {
+  const availableActions: Record<MenuAction, (() => void) | null> = {
     new: () => void handleNew(),
     open: () => void handleOpen(),
     save: canSave ? () => void handleSave(false) : null,
@@ -1094,10 +1113,11 @@ export function App() {
     openModelDesign: () => void handleOpenModelDesign(),
     clearRecent: recentFiles.length > 0 ? () => void handleClearRecent() : null,
   };
+  const currentActions: Partial<typeof availableActions> = dialogOpen ? {} : availableActions;
   const actions = useRef(currentActions);
   actions.current = currentActions;
   const menuEnabled = Object.fromEntries(
-    MENU_ACTIONS.map((action) => [action, currentActions[action] !== null]),
+    MENU_ACTIONS.map((action) => [action, Boolean(currentActions[action])]),
   ) as Record<MenuAction, boolean>;
   /** 入力欄にフォーカスがあるか。あれば macOS のメニューの取り消し・やり直し（⌘Z・⇧⌘Z）はその文字に使う */
   const [typing, setTyping] = useState(false);

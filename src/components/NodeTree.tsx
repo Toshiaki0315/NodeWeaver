@@ -13,6 +13,7 @@ import type { TreeItem, UANode } from '../types/nodeset';
 import { nodeLabel } from './format';
 import { allIndexes, filterTree, matchRange } from './treeFilter';
 import { useI18n } from '../i18n/I18nProvider';
+import { isImeKey } from '../shortcuts';
 
 interface NodeTreeProps {
   nodes: UANode[];
@@ -82,6 +83,25 @@ function pathTo(items: TreeItem[], target: number): number[] {
   return [];
 }
 
+/**
+ * ノードの一覧が変わった後の、展開しているノードの NodeId。
+ * NodeId を付け替えただけなら（ノードの数が同じで、元の NodeId が無くなったら）、同じ位置の新しい NodeId に移す
+ */
+function carryExpanded(
+  expanded: ReadonlySet<string>,
+  before: UANode[],
+  after: UANode[],
+): ReadonlySet<string> {
+  if (before.length !== after.length) {
+    return expanded;
+  }
+  const remaining = new Set(after.map((node) => node.nodeId));
+  const renamed = before.flatMap((node, i) =>
+    expanded.has(node.nodeId) && !remaining.has(node.nodeId) ? [after[i].nodeId] : [],
+  );
+  return renamed.length > 0 ? new Set([...expanded, ...renamed]) : expanded;
+}
+
 /** 表示名のうち検索語に一致した部分を強調する */
 function HighlightedLabel({ label, query }: { label: string; query: string }) {
   const range = matchRange(label, query);
@@ -117,8 +137,18 @@ export function NodeTree({
   const [query, setQuery] = useState('');
   // 入力を先に反映し、ツリーの絞り込みはその後で行う（大きな NodeSet でも入力が遅れない）
   const deferredQuery = useDeferredValue(query);
-  const [expanded, setExpanded] = useState<ReadonlySet<number>>(
-    () => new Set(tree.map((item) => item.index)),
+  // 編集でノードの位置（index）が変わってもずれないように、展開しているノードは NodeId で覚える
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
+    () => new Set(tree.map((item) => nodes[item.index].nodeId)),
+  );
+  const [knownNodes, setKnownNodes] = useState(nodes);
+  if (knownNodes !== nodes) {
+    setKnownNodes(nodes);
+    setExpandedIds(carryExpanded(expandedIds, knownNodes, nodes));
+  }
+  const expanded = useMemo<ReadonlySet<number>>(
+    () => new Set(nodes.flatMap((node, index) => (expandedIds.has(node.nodeId) ? [index] : []))),
+    [nodes, expandedIds],
   );
   const [viewport, setViewport] = useState({ top: 0, height: FALLBACK_HEIGHT });
 
@@ -173,9 +203,11 @@ export function NodeTree({
       return;
     }
     revealPending.current = true;
-    const ancestors = pathTo(tree, selectedIndex).slice(0, -1);
-    setExpanded((current) =>
-      ancestors.every((index) => current.has(index))
+    const ancestors = pathTo(tree, selectedIndex)
+      .slice(0, -1)
+      .map((index) => nodes[index].nodeId);
+    setExpandedIds((current) =>
+      ancestors.every((nodeId) => current.has(nodeId))
         ? current
         : new Set([...current, ...ancestors]),
     );
@@ -223,6 +255,9 @@ export function NodeTree({
   }
 
   const handleSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event.nativeEvent)) {
+      return;
+    }
     if (event.key === 'Enter' && filtered.matches.length > 0) {
       onSelect(filtered.matches[0]);
     } else if (event.key === 'Escape') {
@@ -335,10 +370,11 @@ export function NodeTree({
   };
 
   const toggle = (index: number) => {
-    setExpanded((current) => {
+    const { nodeId } = nodes[index];
+    setExpandedIds((current) => {
       const next = new Set(current);
-      if (!next.delete(index)) {
-        next.add(index);
+      if (!next.delete(nodeId)) {
+        next.add(nodeId);
       }
       return next;
     });

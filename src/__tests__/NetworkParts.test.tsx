@@ -127,6 +127,18 @@ describe('NetworkSearchBox', () => {
     expect(screen.getByText('該当するノードはありません')).toBeInTheDocument();
   });
 
+  it('ignores Enter and Escape that end an IME conversion', () => {
+    const onChoose = vi.fn();
+    renderInJapanese(<NetworkSearchBox graph={pumpGraph} onChoose={onChoose} />);
+    type('ルー');
+    const input = screen.getByRole('searchbox');
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 });
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(screen.getByRole('option')).toHaveTextContent('Root（ルート）');
+  });
+
   it('chooses the first match with Enter and closes with Escape or when focus leaves', () => {
     const onChoose = vi.fn();
     renderInEnglish(<NetworkSearchBox graph={pumpGraph} onChoose={onChoose} />);
