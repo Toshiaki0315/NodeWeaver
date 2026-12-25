@@ -356,7 +356,7 @@ pub fn write_model_design(design: &ModelDesign) -> String {
         writer.node(&mut out, node, 1);
     }
     out.push_str("</opc:ModelDesign>\n");
-    out
+    super::without_forbidden_chars(out)
 }
 
 fn used_namespaces(node: &DesignNode, found: &mut Vec<String>) {

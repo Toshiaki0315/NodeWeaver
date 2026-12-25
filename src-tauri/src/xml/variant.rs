@@ -232,10 +232,13 @@ pub(crate) fn list_xml(name: &str, items: String) -> String {
     }
 }
 
+/// 要素の中身としてのエスケープ。XML に書けない文字は除く
 pub(crate) fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+    super::without_forbidden_chars(
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;"),
+    )
 }
 
 #[cfg(test)]

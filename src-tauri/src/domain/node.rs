@@ -199,6 +199,9 @@ pub struct NodeBase {
     /// 未対応の属性・子要素（`Extensions` など）
     #[serde(default, skip_serializing_if = "XmlExtras::is_empty")]
     pub extras: XmlExtras,
+    /// ノードの要素の直前にあったコメント（`<!--` から `-->` まで）。出現順
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<String>,
 }
 
 impl NodeBase {
@@ -222,6 +225,7 @@ impl NodeBase {
             user_write_mask: 0,
             access_restrictions: None,
             extras: XmlExtras::default(),
+            comments: Vec::new(),
         }
     }
 }

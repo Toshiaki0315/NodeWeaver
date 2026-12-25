@@ -183,7 +183,7 @@ pub fn xml_schema(set: &NodeSet) -> String {
         );
     }
     out.push_str("</xs:schema>\n");
-    out
+    crate::xml::without_forbidden_chars(out)
 }
 
 /// OPC UA の JSON エンコーディングでの、NodeSet 自身の DataType の JSON Schema

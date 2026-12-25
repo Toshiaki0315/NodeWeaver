@@ -20,12 +20,16 @@ use super::{validate_non_empty_xml, XmlError, ROOT_ATTRIBUTES};
 ///
 /// 対応していない要素・属性も多くは XML のまま [`XmlExtras`] に保持して書き戻すため、
 /// ここに載るのは保持できない内容（テキスト要素中の子要素、
-/// `NamespaceUris` / `Aliases` / `References` / `RolePermissions` 内の未知の要素）のみ。
+/// `NamespaceUris` / `Aliases` / `References` / `RolePermissions` 内の未知の要素、
+/// ルート要素やノードの直前にないコメント）のみ。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ReadReport {
-    /// 捨てた要素名（例: `b`）。重複なし・辞書順
+    /// 捨てた要素名（例: `b`）。コメントは [`DROPPED_COMMENT`]。重複なし・辞書順
     pub dropped: Vec<String>,
 }
+
+/// 捨てたコメントを [`ReadReport::dropped`] に載せるときの表記
+const DROPPED_COMMENT: &str = "<!-- -->";
 
 /// NodeSet2.xml を読み込み、取り込めなかった内容のレポートも返す
 pub fn read_nodeset_with_report(xml: &str) -> Result<(NodeSet, ReadReport), XmlError> {
@@ -36,6 +40,7 @@ pub fn read_nodeset_with_report(xml: &str) -> Result<(NodeSet, ReadReport), XmlE
         xml,
         reader: Reader::from_str(xml),
         set: NodeSet::default(),
+        comments: Vec::new(),
         dropped: BTreeSet::new(),
     };
     parser.read_document()?;
@@ -222,6 +227,8 @@ struct Parser<'a> {
     xml: &'a str,
     reader: Reader<&'a [u8]>,
     set: NodeSet,
+    /// 次の子要素の前に読んだコメント。ノードなら引き取って保持し、残れば捨てたものとして記録する
+    comments: Vec<String>,
     dropped: BTreeSet<String>,
 }
 
@@ -236,12 +243,28 @@ impl Parser<'_> {
     }
 
     fn read_document(&mut self) -> Result<(), XmlError> {
+        self.read_root()?;
+        // ルート要素の後ろは読めなくてもよい（コメントだけ記録する）
+        loop {
+            match self.next_event() {
+                Ok(Event::Comment(_)) => self.drop_comment(),
+                Ok(Event::Eof) | Err(_) => return Ok(()),
+                Ok(_) => {}
+            }
+        }
+    }
+
+    fn read_root(&mut self) -> Result<(), XmlError> {
         let root = loop {
             let position = self.position();
             match self.next_event()? {
                 Event::Start(e) => break Element::from_start(&e, false, position)?,
                 Event::Empty(e) => break Element::from_start(&e, true, position)?,
                 Event::Eof => return Err(XmlError::UnexpectedRoot("(none)".into())),
+                Event::Comment(_) | Event::PI(_) => {
+                    let raw = self.raw_since(position);
+                    self.set.comments.push(raw);
+                }
                 _ => {}
             }
         };
@@ -264,7 +287,9 @@ impl Parser<'_> {
             "Aliases" => p.read_aliases(&child),
             name => match NodeClass::from_element_name(name) {
                 Some(class) => {
-                    let node = p.read_node(class, &child)?;
+                    let comments = std::mem::take(&mut p.comments);
+                    let mut node = p.read_node(class, &child)?;
+                    node.base_mut().comments = comments;
                     p.set.nodes.push(node);
                     Ok(())
                 }
@@ -287,11 +312,37 @@ impl Parser<'_> {
             let child = match self.next_event()? {
                 Event::Start(e) => Element::from_start(&e, false, position)?,
                 Event::Empty(e) => Element::from_start(&e, true, position)?,
-                Event::End(_) => return Ok(()),
+                Event::Comment(_) => {
+                    let raw = self.raw_since(position);
+                    self.comments.push(raw);
+                    continue;
+                }
+                Event::End(_) => {
+                    self.drop_pending_comments();
+                    return Ok(());
+                }
                 Event::Eof => return Err(unexpected_eof()),
                 _ => continue,
             };
             f(self, child)?;
+            self.drop_pending_comments();
+        }
+    }
+
+    /// `start` から現在位置までの XML 文字列
+    fn raw_since(&self, start: usize) -> String {
+        self.xml[start..self.position()].to_string()
+    }
+
+    fn drop_comment(&mut self) {
+        self.dropped.insert(DROPPED_COMMENT.to_string());
+    }
+
+    /// 引き取られなかったコメントを捨てたものとして記録する
+    fn drop_pending_comments(&mut self) {
+        if !self.comments.is_empty() {
+            self.comments.clear();
+            self.drop_comment();
         }
     }
 
@@ -322,7 +373,7 @@ impl Parser<'_> {
     /// 要素全体（開始タグから終了タグまで）を XML 文字列のまま返す
     fn read_raw(&mut self, element: &Element) -> Result<String, XmlError> {
         self.skip(element)?;
-        Ok(self.xml[element.start..self.position()].to_string())
+        Ok(self.raw_since(element.start))
     }
 
     /// 要素の内容（開始タグと終了タグの間）を前後の空白を除いた XML 文字列のまま返す
@@ -370,6 +421,7 @@ impl Parser<'_> {
                     let nested = Element::from_start(&e, false, position)?;
                     self.drop_element(&nested)?;
                 }
+                Event::Comment(_) => self.drop_comment(),
                 Event::End(_) => return Ok(text.trim().to_string()),
                 Event::Eof => return Err(unexpected_eof()),
                 _ => {}
@@ -1509,5 +1561,33 @@ mod tests {
         assert_eq!(var.user_access_level, u32::MAX);
         let written = crate::xml::write_nodeset(&set);
         assert_eq!(read_nodeset(&written).unwrap(), set);
+    }
+
+    #[test]
+    fn reports_comments_it_cannot_keep() {
+        const NODE: &str = r#"<UAObject NodeId="ns=1;i=1" BrowseName="1:A"/>"#;
+        for body in [
+            "<!-- a --><Aliases/>".to_string(),
+            "<!-- a --><Extensions/>".into(),
+            "<Aliases><!-- a --></Aliases>".into(),
+            format!("{NODE}<!-- a -->"),
+            NODE.replace("/>", "><!-- a --><DisplayName>A</DisplayName></UAObject>"),
+            NODE.replace("/>", "><DisplayName>A<!-- a --></DisplayName></UAObject>"),
+        ] {
+            let (_, report) = read_nodeset_with_report(&wrap(&body)).unwrap();
+            assert_eq!(report.dropped, ["<!-- -->"], "{body}");
+        }
+        for xml in [
+            wrap(NODE) + "\n<!-- a -->",
+            "<UANodeSet/><!-- a -->".to_string(),
+        ] {
+            let (_, report) = read_nodeset_with_report(&xml).unwrap();
+            assert_eq!(report.dropped, ["<!-- -->"], "{xml}");
+        }
+        // XML のまま保持する要素の中のコメントは残る
+        let body = "<Extensions><!-- a --></Extensions>";
+        let (set, report) = read_nodeset_with_report(&wrap(body)).unwrap();
+        assert_eq!(set.extras.elements, [body]);
+        assert!(report.dropped.is_empty());
     }
 }
