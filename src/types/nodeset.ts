@@ -301,11 +301,26 @@ export interface Range {
   high: number;
 }
 
-/** Rust 側 `domain::analog::AnalogView`。プロパティが無い（読めない）ものは省略 */
-export interface AnalogView {
+/** Rust 側 `domain::analog::AnalogProperty` */
+export type AnalogProperty = 'engineeringUnits' | 'euRange' | 'instrumentRange';
+
+/** アナログ値のプロパティの値。プロパティが無い（読めない）ものは省略 */
+interface AnalogValues {
   engineeringUnits?: EuInformation;
   euRange?: Range;
   instrumentRange?: Range;
+}
+
+/** Rust 側 `domain::analog::AnalogView` */
+export interface AnalogView extends AnalogValues {
+  /** ノードはあるが、値が無いか読めないプロパティ */
+  unreadable?: AnalogProperty[];
+}
+
+/** アナログ値のプロパティの変更。省略したものは、`keep` に無ければ削除する */
+export interface AnalogUpdate extends AnalogValues {
+  /** 値を省略しても削除せず、今のまま残すプロパティ */
+  keep?: AnalogProperty[];
 }
 
 /** Rust 側 `domain::type_attributes::ModellingRule`（インスタンス宣言の標準の ModellingRule） */
@@ -551,7 +566,7 @@ export type Edit =
   | { type: 'addTypeMembers'; nodeId: string; members: MemberChoice[] }
   | ({ type: 'updateVariable'; nodeId: string } & VariableUpdate)
   | { type: 'setModellingRule'; nodeId: string; rule?: ModellingRule }
-  | ({ type: 'updateAnalogProperties'; nodeId: string } & AnalogView)
+  | ({ type: 'updateAnalogProperties'; nodeId: string } & AnalogUpdate)
   | ({ type: 'updateTypeAttributes'; nodeId: string } & TypeAttributesUpdate)
   | {
       type: 'instantiate';

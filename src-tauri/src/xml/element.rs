@@ -1,6 +1,6 @@
 //! 値の XML を読むための簡単な要素木
 
-use quick_xml::events::Event;
+use quick_xml::events::{BytesCData, Event};
 use quick_xml::Reader;
 
 /// 名前空間接頭辞を除いた要素名・子要素・テキストだけの簡単な要素木
@@ -55,6 +55,10 @@ pub(crate) fn parse_element(raw: &str) -> Option<XmlElement> {
                 }
                 None
             }
+            Event::CData(data) => {
+                stack.last_mut()?.text.push_str(&cdata_text(data)?);
+                None
+            }
             Event::Eof => return root.filter(|_| stack.is_empty()),
             _ => None,
         };
@@ -68,6 +72,27 @@ pub(crate) fn parse_element(raw: &str) -> Option<XmlElement> {
     }
 }
 
+/// CDATA の中身（エスケープは解かない）
+pub(super) fn cdata_text(data: BytesCData<'_>) -> Option<String> {
+    String::from_utf8(data.into_inner().into_owned()).ok()
+}
+
 fn local_name(bytes: &[u8]) -> Option<String> {
     std::str::from_utf8(bytes).ok().map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_cdata_as_text_without_unescaping() {
+        let element =
+            parse_element("<A><B><![CDATA[Speed]]></B><C>a&amp;<![CDATA[b&amp;<c>]]></C></A>")
+                .unwrap();
+        let texts: Vec<&str> = element.children.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, ["Speed", "a&b&amp;<c>"]);
+        // ルート要素の外の CDATA は XML として正しくない
+        assert!(parse_element("<A/><![CDATA[x]]>").is_none());
+    }
 }

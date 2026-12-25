@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use quick_xml::escape::escape;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 
@@ -48,6 +49,50 @@ pub fn attribute_prefix(name: &str) -> Option<&str> {
         .filter(|prefix| !matches!(*prefix, "xmlns" | "xml"))
 }
 
+/// `raw`（要素の並び）の一番外側の各要素に、名前空間の宣言（`xmlns` / `xmlns:…` の属性名と URI）を付ける。
+/// その要素に同じ名前の宣言があれば、そちらを残す。XML として読めなくなったところからは何も付けない
+pub(super) fn declare_on_elements(raw: &str, declarations: &[(String, String)]) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut reader = Reader::from_str(raw);
+    let mut copied = 0;
+    let mut depth = 0usize;
+    loop {
+        // 入力は &str なので位置は usize に収まる
+        let start = reader.buffer_position() as usize;
+        let element = match reader.read_event() {
+            Ok(Event::Start(element)) => {
+                depth += 1;
+                if depth > 1 {
+                    continue;
+                }
+                element
+            }
+            Ok(Event::Empty(element)) if depth == 0 => element,
+            Ok(Event::End(_)) => {
+                depth = depth.saturating_sub(1);
+                continue;
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(_) => continue,
+        };
+        // `<` と要素名の直後
+        let name_end = start + 1 + element.name().as_ref().len();
+        out.push_str(&raw[copied..name_end]);
+        copied = name_end;
+        for (name, uri) in declarations {
+            let declared = element
+                .attributes()
+                .flatten()
+                .any(|attribute| attribute.key.as_ref() == name.as_bytes());
+            if !declared {
+                out.push_str(&format!(" {name}=\"{}\"", escape(uri.as_str())));
+            }
+        }
+    }
+    out.push_str(&raw[copied..]);
+    out
+}
+
 /// 1 つの開始タグが宣言する接頭辞と、使う接頭辞
 #[derive(Default)]
 struct Prefixes {
@@ -87,6 +132,28 @@ impl Prefixes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn declares_namespaces_on_the_outermost_elements() {
+        let declarations = [
+            ("xmlns".to_string(), "urn:d\"&".to_string()),
+            ("xmlns:a".to_string(), "urn:a".to_string()),
+        ];
+        for (raw, expected) in [
+            ("", ""),
+            ("text", "text"),
+            (
+                "<a:X y=\"1\"><Z/></a:X> <Y/>",
+                "<a:X xmlns=\"urn:d&quot;&amp;\" xmlns:a=\"urn:a\" y=\"1\"><Z/></a:X> <Y xmlns=\"urn:d&quot;&amp;\" xmlns:a=\"urn:a\"/>",
+            ),
+            (
+                "<X xmlns=\"urn:x\" xmlns:a=\"urn:b\"/>",
+                "<X xmlns=\"urn:x\" xmlns:a=\"urn:b\"/>",
+            ),
+        ] {
+            assert_eq!(declare_on_elements(raw, &declarations), expected, "{raw}");
+        }
+    }
 
     #[test]
     fn finds_the_prefixes_a_fragment_does_not_declare() {

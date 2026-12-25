@@ -2,7 +2,7 @@ import { screen, fireEvent, within } from '@testing-library/react';
 import { renderInEnglish, renderInJapanese } from './i18n';
 import { describe, it, expect, vi } from 'vitest';
 import { AnalogPropertiesForm } from '../components/AnalogPropertiesForm';
-import type { EuInformation } from '../types/nodeset';
+import type { AnalogView, EuInformation } from '../types/nodeset';
 
 const UNECE = 'http://www.opcfoundation.org/UA/units/un/cefact';
 
@@ -94,6 +94,52 @@ describe('AnalogPropertiesForm', () => {
     fireEvent.click(screen.getByLabelText('Set EURange'));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(onUpdate).toHaveBeenCalledWith({});
+  });
+
+  it('keeps the unit chosen before the search changes', () => {
+    const onUpdate = vi.fn();
+    renderInEnglish(
+      <AnalogPropertiesForm view={{ engineeringUnits: celsius }} units={units} onUpdate={onUpdate} />,
+    );
+    const select = screen.getByLabelText('EngineeringUnits');
+    fireEvent.change(select, { target: { value: `${UNECE}|4932940` } });
+    fireEvent.change(screen.getByLabelText('Search units'), { target: { value: 'bar' } });
+    expect(select).toHaveValue(`${UNECE}|4932940`);
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onUpdate).toHaveBeenCalledWith({ engineeringUnits: kelvin });
+  });
+
+  describe('properties whose value is missing or unreadable', () => {
+    const view = { unreadable: ['engineeringUnits', 'euRange', 'instrumentRange'] } as AnalogView;
+
+    it('keeps them unless they are changed', () => {
+      const onUpdate = vi.fn();
+      renderInEnglish(<AnalogPropertiesForm view={view} units={units} onUpdate={onUpdate} />);
+      const apply = screen.getByRole('button', { name: 'Apply' });
+      expect(apply).toBeDisabled();
+      expect(screen.getByLabelText('EngineeringUnits')).toHaveDisplayValue('Keep as is');
+      const eu = screen.getByRole('group', { name: 'EURange' });
+      expect(within(eu).getByLabelText('Set EURange')).toBeChecked();
+      expect(within(eu).getByText(/no value/)).toBeInTheDocument();
+
+      fireEvent.change(within(eu).getByLabelText('Low'), { target: { value: '1' } });
+      expect(apply).toBeDisabled();
+      fireEvent.change(within(eu).getByLabelText('High'), { target: { value: '2' } });
+      fireEvent.click(apply);
+      expect(onUpdate).toHaveBeenCalledWith({
+        euRange: { low: 1, high: 2 },
+        keep: ['engineeringUnits', 'instrumentRange'],
+      });
+    });
+
+    it('removes them when they are turned off', () => {
+      const onUpdate = vi.fn();
+      renderInEnglish(<AnalogPropertiesForm view={view} units={units} onUpdate={onUpdate} />);
+      fireEvent.click(screen.getByLabelText('Set EURange'));
+      fireEvent.change(screen.getByLabelText('EngineeringUnits'), { target: { value: '' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      expect(onUpdate).toHaveBeenCalledWith({ keep: ['instrumentRange'] });
+    });
   });
 
   it('cannot apply a range that is not a number or whose low is above high', () => {

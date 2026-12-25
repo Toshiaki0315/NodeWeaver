@@ -436,6 +436,9 @@ const en = {
   searchUnits: 'Search units',
   noUnit: 'None',
   setRange: (name: string) => `Set ${name}`,
+  keepUnit: 'Keep as is',
+  unreadableProperty:
+    'This property has no value, or one that cannot be read. It is kept as is unless you change it here',
   noModellingRule: 'None',
   valueNotEditable: 'Values of this kind cannot be edited here; it is shown as XML',
   setValue: 'Set a value',
@@ -1237,6 +1240,9 @@ const ja: Messages = {
   searchUnits: '単位を検索',
   noUnit: 'なし',
   setRange: (name) => `${name} を設定する`,
+  keepUnit: '今のまま残す',
+  unreadableProperty:
+    'このプロパティには値が無いか、読めない値が入っています。ここで変えなければ、そのまま残します',
   noModellingRule: 'なし',
   valueNotEditable: 'この種類の値はここでは編集できません（XML のまま表示しています）',
   setValue: '値を設定する',

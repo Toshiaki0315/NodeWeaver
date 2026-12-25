@@ -100,7 +100,7 @@ import { describeError, type Localized } from './i18n/describeError';
 import { listenWhileMounted } from './services/listenWhileMounted';
 import { LANGUAGES, type Language, type Messages } from './i18n/messages';
 import type {
-  AnalogView,
+  AnalogUpdate,
   Argument,
   ArgumentDirection,
   CsvRow,
@@ -941,7 +941,7 @@ export function App() {
       applyEdit({ type: 'setModellingRule', nodeId: node.nodeId, ...(rule && { rule }) }),
     );
 
-  const handleUpdateAnalog = (node: UANode, update: AnalogView) =>
+  const handleUpdateAnalog = (node: UANode, update: AnalogUpdate) =>
     runEdit(() => applyEdit({ type: 'updateAnalogProperties', nodeId: node.nodeId, ...update }));
 
   const handleUpdateTypeAttributes = (node: UANode, update: TypeAttributesUpdate) =>

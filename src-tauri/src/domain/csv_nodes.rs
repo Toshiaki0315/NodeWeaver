@@ -161,6 +161,7 @@ pub(super) fn add_csv_nodes(set: &mut NodeSet, csv: &str) -> Result<Vec<NodeId>,
                     engineering_units: node.design.unit,
                     eu_range: node.design.range,
                     instrument_range: None,
+                    keep: Vec::new(),
                 },
             ));
         }
