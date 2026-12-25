@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use super::csv_nodes::own_namespace;
 use super::data_type::{DataTypeDefinition, DataTypeField};
-use super::definition::{definition_kind, DefinitionKind};
-use super::instantiate::{supertype, Types};
+use super::definition::{definition_kind, parent_definitions, DefinitionKind};
+use super::instantiate::Types;
 use super::method_arguments::data_type_id;
 use super::new_nodeset::OPC_UA_NAMESPACE_URI;
 use super::references::{defining_namespace, ReferenceLibrary};
@@ -128,16 +128,6 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    /// `type_id` の上位の型（編集中の NodeSet の NodeId）
-    fn supertype(&self, type_id: &NodeId) -> Option<NodeId> {
-        let (source, node) = self.types.find(type_id)?;
-        let parent = supertype(source.set, node.node_id())?;
-        match source.reference {
-            None => Some(parent),
-            Some((_, mapping)) => mapping.node_id(&parent),
-        }
-    }
-
     /// フィールドの型名。定義を持つ型はその名前、持たない型（String のサブタイプなど）は
     /// 上位の組み込み型にする
     fn type_name(&mut self, data_type: &str) -> String {
@@ -162,7 +152,7 @@ impl Writer<'_> {
                     }
                 };
             }
-            let Some(parent) = self.supertype(&current) else {
+            let Some(parent) = self.types.supertype(&current) else {
                 break;
             };
             current = parent;
@@ -174,7 +164,7 @@ impl Writer<'_> {
     fn option_set_bits(&self, type_id: &NodeId) -> u32 {
         let mut current = type_id.clone();
         for _ in 0..MAX_DEPTH {
-            let Some(parent) = self.supertype(&current) else {
+            let Some(parent) = self.types.supertype(&current) else {
                 break;
             };
             for (id, bits) in [(3, 8), (5, 16), (7, 32), (9, 64)] {
@@ -215,49 +205,21 @@ impl Writer<'_> {
         self.body.push_str("  </opc:EnumeratedType>\n");
     }
 
-    /// 上位の構造体から継承するフィールド（最も上位の型のものから）。DataType は編集中の NodeSet の
-    /// NodeId に直し、フィールドを定義する型の名前を添える
+    /// 上位の構造体から継承するフィールドと、それを定義する型の名前（最も上位の型のものから）
     fn inherited_fields(&mut self, type_id: &NodeId) -> Vec<(DataTypeField, String)> {
-        let mut levels = Vec::new();
-        let mut current = type_id.clone();
-        for _ in 0..MAX_DEPTH {
-            let Some(parent) = self.supertype(&current) else {
-                break;
-            };
-            if let Some((source, UANode::DataType(node))) = self.types.find(&parent) {
-                let fields: Vec<DataTypeField> = node
-                    .definition
-                    .iter()
-                    .flat_map(|definition| &definition.fields)
-                    .map(|field| {
-                        let mut field = field.clone();
-                        if let Some((_, mapping)) = source.reference {
-                            // 直せない DataType は、型の決められないフィールドになる
-                            field.data_type = data_type_id(source.set, &field.data_type)
-                                .ok()
-                                .and_then(|id| mapping.node_id(&id))
-                                .map(|id| id.to_string())
-                                .unwrap_or_default();
-                        }
-                        field
-                    })
-                    .collect();
-                if !fields.is_empty() {
-                    levels.push((fields, self.type_name(&parent.to_string())));
-                }
-            }
-            current = parent;
-        }
-        levels
+        parent_definitions(&self.types, type_id)
             .into_iter()
-            .rev()
-            .flat_map(|(fields, name)| fields.into_iter().map(move |field| (field, name.clone())))
+            .flat_map(|(parent, fields)| {
+                let name = self.type_name(&parent.to_string());
+                fields.into_iter().map(move |field| (field, name.clone()))
+            })
             .collect()
     }
 
     /// 構造体。上位の構造体のフィールドを先に書き、省略できるフィールドは、先頭のビットで有無を示す
     fn structure(&mut self, name: &str, type_id: &NodeId, definition: &DataTypeDefinition) {
         let base_type = self
+            .types
             .supertype(type_id)
             .map(|parent| self.type_name(&parent.to_string()))
             .filter(|base_type| base_type != VARIANT)

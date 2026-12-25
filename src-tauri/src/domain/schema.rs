@@ -1,15 +1,17 @@
 //! DataType の定義（構造体・共用体・列挙型・OptionSet）から、XML Schema（XSD）と JSON Schema を書き出す
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 
 use quick_xml::escape::escape;
 use serde_json::{json, Map, Value};
 
 use super::csv_nodes::own_namespace;
-use super::definition::{definition_kind, DefinitionKind};
-use super::instantiate::supertype;
+use super::definition::{definition_kind, parent_definitions, DefinitionKind};
+use super::instantiate::{supertype, Types};
+use super::references::ReferenceLibrary;
 use super::standard_ids::ns0;
+use super::value::xml_namespace;
 use super::{DataTypeField, Identifier, NodeId, NodeSet, UADataType, UANode};
 use crate::xml::variant::TYPES_NAMESPACE;
 
@@ -94,17 +96,105 @@ impl Exported<'_> {
     }
 }
 
+/// 構造体の書き方
+struct StructureFields {
+    /// 拡張する上位の型。無ければ、フィールドをすべて並べて書く
+    parent: Option<NodeId>,
+    fields: Vec<DataTypeField>,
+    /// 先頭に `EncodingMask` を書くか（XML）
+    encoding_mask: bool,
+}
+
+/// XML Schema での構造体の書き方。上位の型は `xs:extension` で拡張する。
+/// ただし、上位の型に無い `EncodingMask` は上位のフィールドより前に置くので、並べて書く
+fn xsd_structure(schema: &Schema<'_>, exported: &Exported<'_>) -> StructureFields {
+    let own = exported.fields();
+    let parents = schema.parents(exported);
+    let has_optional = |fields: &[DataTypeField]| fields.iter().any(|field| field.is_optional);
+    let inherited_mask = parents.iter().any(|(_, fields)| has_optional(fields));
+    let encoding_mask = has_optional(own) && !inherited_mask;
+    let refer = parents.last().filter(|(id, _)| {
+        let own_namespace = |id: &NodeId| id.namespace_index == schema.namespace;
+        let mask_comes_late = encoding_mask
+            && parents.iter().any(|(_, fields)| !fields.is_empty())
+            // ほかの名前空間の要素は並べて書けない
+            && parents.iter().all(|(id, _)| own_namespace(id));
+        !mask_comes_late && (schema.exports(id) || !own_namespace(id))
+    });
+    match refer {
+        Some((id, _)) => StructureFields {
+            parent: Some(id.clone()),
+            fields: own.to_vec(),
+            encoding_mask,
+        },
+        None => {
+            let fields = all_fields(&parents, own);
+            StructureFields {
+                parent: None,
+                encoding_mask: has_optional(&fields),
+                fields,
+            }
+        }
+    }
+}
+
+/// 上位の型のフィールドと、自分のフィールド
+fn all_fields(
+    parents: &[(NodeId, Vec<DataTypeField>)],
+    own: &[DataTypeField],
+) -> Vec<DataTypeField> {
+    let inherited = parents.iter().flat_map(|(_, fields)| fields);
+    inherited.chain(own).cloned().collect()
+}
+
+/// 書き出す範囲
+struct Schema<'a> {
+    set: &'a NodeSet,
+    library: &'a ReferenceLibrary,
+    namespace: u16,
+    types: Vec<Exported<'a>>,
+}
+
+impl<'a> Schema<'a> {
+    fn new(set: &'a NodeSet, library: &'a ReferenceLibrary) -> Self {
+        Self {
+            set,
+            library,
+            namespace: own_namespace(set),
+            types: exported_types(set),
+        }
+    }
+
+    fn types(&self) -> Types<'a> {
+        Types {
+            local: self.set,
+            library: self.library,
+        }
+    }
+
+    fn exports(&self, id: &NodeId) -> bool {
+        self.types.iter().any(|t| t.node.base.node_id == *id)
+    }
+
+    /// 構造体の上位の型とそのフィールド（最も上位の型から）。ほかの種類の型なら空
+    fn parents(&self, exported: &Exported<'_>) -> Vec<(NodeId, Vec<DataTypeField>)> {
+        match exported.kind {
+            DefinitionKind::Structure => {
+                parent_definitions(&self.types(), &exported.node.base.node_id)
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// OPC UA の XML エンコーディングでの、NodeSet 自身の DataType の XML Schema
-pub fn xml_schema(set: &NodeSet) -> String {
-    let types = exported_types(set);
-    let uri = escape(namespace_uri(set)).into_owned();
-    let mut out = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
-         <xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" xmlns:ua=\"{TYPES_NAMESPACE}\" \
-         xmlns:tns=\"{uri}\" targetNamespace=\"{uri}\" elementFormDefault=\"qualified\">\n\
-         \x20 <xs:import namespace=\"{TYPES_NAMESPACE}\" />\n"
-    );
-    for exported in &types {
+pub fn xml_schema(set: &NodeSet, library: &ReferenceLibrary) -> String {
+    let schema = Schema::new(set, library);
+    let types = &schema.types;
+    // 拡張した型の、ほかの名前空間（番号, XML 名前空間）
+    let mut imported = BTreeMap::new();
+    let mut out = String::new();
+    for exported in types {
         let name = escape(exported.name()).into_owned();
         match exported.kind {
             DefinitionKind::Enumeration => {
@@ -139,31 +229,48 @@ pub fn xml_schema(set: &NodeSet) -> String {
                     );
                 }
             },
-            DefinitionKind::Structure | DefinitionKind::Union => {
+            DefinitionKind::Union => {
                 let _ = writeln!(out, "  <xs:complexType name=\"{name}\">");
-                out.push_str("    <xs:sequence>\n");
-                let fields = exported.fields();
-                if exported.kind == DefinitionKind::Union {
-                    out.push_str(
-                        "      <xs:element name=\"SwitchField\" type=\"xs:unsignedInt\" minOccurs=\"0\" />\n\
-                         \x20     <xs:choice>\n",
+                out.push_str(
+                    "    <xs:sequence>\n\
+                     \x20     <xs:element name=\"SwitchField\" type=\"xs:unsignedInt\" minOccurs=\"0\" />\n\
+                     \x20     <xs:choice>\n",
+                );
+                for field in exported.fields() {
+                    out.push_str("  ");
+                    out.push_str(&xsd_field(set, types, field));
+                }
+                out.push_str("      </xs:choice>\n    </xs:sequence>\n  </xs:complexType>\n");
+            }
+            DefinitionKind::Structure => {
+                let structure = xsd_structure(&schema, exported);
+                let mut sequence = String::from("    <xs:sequence>\n");
+                if structure.encoding_mask {
+                    sequence.push_str(
+                        "      <xs:element name=\"EncodingMask\" type=\"xs:unsignedInt\" />\n",
                     );
-                    for field in fields {
-                        out.push_str("  ");
-                        out.push_str(&xsd_field(set, &types, field));
-                    }
-                    out.push_str("      </xs:choice>\n");
-                } else {
-                    if fields.iter().any(|field| field.is_optional) {
-                        out.push_str(
-                            "      <xs:element name=\"EncodingMask\" type=\"xs:unsignedInt\" />\n",
+                }
+                for field in &structure.fields {
+                    sequence.push_str(&xsd_field(set, types, field));
+                }
+                sequence.push_str("    </xs:sequence>\n");
+                let _ = writeln!(out, "  <xs:complexType name=\"{name}\">");
+                match structure.parent {
+                    None => out.push_str(&sequence),
+                    Some(parent) => {
+                        let base = xsd_parent(&schema, &parent, &mut imported);
+                        let _ = writeln!(
+                            out,
+                            "    <xs:complexContent mixed=\"false\">\n      <xs:extension base=\"{}\">",
+                            escape(&base)
                         );
-                    }
-                    for field in fields {
-                        out.push_str(&xsd_field(set, &types, field));
+                        for line in sequence.lines() {
+                            let _ = writeln!(out, "    {line}");
+                        }
+                        out.push_str("      </xs:extension>\n    </xs:complexContent>\n");
                     }
                 }
-                out.push_str("    </xs:sequence>\n  </xs:complexType>\n");
+                out.push_str("  </xs:complexType>\n");
             }
         }
         let item_nillable = if exported.is_complex() {
@@ -182,16 +289,51 @@ pub fn xml_schema(set: &NodeSet) -> String {
              \x20 <xs:element name=\"ListOf{name}\" type=\"tns:ListOf{name}\" nillable=\"true\" />\n"
         );
     }
-    out.push_str("</xs:schema>\n");
-    crate::xml::without_forbidden_chars(out)
+    let uri = escape(namespace_uri(set)).into_owned();
+    let mut namespaces = String::new();
+    let mut imports = format!("  <xs:import namespace=\"{TYPES_NAMESPACE}\" />\n");
+    for (index, namespace) in &imported {
+        let namespace = escape(namespace);
+        let _ = write!(namespaces, " xmlns:ns{index}=\"{namespace}\"");
+        let _ = writeln!(imports, "  <xs:import namespace=\"{namespace}\" />");
+    }
+    crate::xml::without_forbidden_chars(format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+         <xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" xmlns:ua=\"{TYPES_NAMESPACE}\" \
+         xmlns:tns=\"{uri}\"{namespaces} targetNamespace=\"{uri}\" elementFormDefault=\"qualified\">\n\
+         {imports}{out}</xs:schema>\n"
+    ))
+}
+
+/// 拡張する上位の型の名前。ほかの名前空間の型なら、その XML 名前空間を `imported` に加える
+fn xsd_parent(
+    schema: &Schema<'_>,
+    parent: &NodeId,
+    imported: &mut BTreeMap<u16, String>,
+) -> String {
+    let types = schema.types();
+    let Some((source, node)) = types.find(parent) else {
+        return "ua:ExtensionObject".into();
+    };
+    let name = &node.base().browse_name.name;
+    match parent.namespace_index {
+        0 => format!("ua:{name}"),
+        index if index == schema.namespace => format!("tns:{name}"),
+        index => {
+            let uri = schema.set.namespace_uri_text(index);
+            imported.insert(index, xml_namespace(source.set, &uri));
+            format!("ns{index}:{name}")
+        }
+    }
 }
 
 /// OPC UA の JSON エンコーディングでの、NodeSet 自身の DataType の JSON Schema
-pub fn json_schema(set: &NodeSet) -> String {
-    let types = exported_types(set);
+pub fn json_schema(set: &NodeSet, library: &ReferenceLibrary) -> String {
+    let schema = Schema::new(set, library);
+    let types = &schema.types;
     let mut defs = Map::new();
-    for exported in &types {
-        let schema = match exported.kind {
+    for exported in types {
+        let definition = match exported.kind {
             DefinitionKind::Enumeration => {
                 let values: Vec<Value> = exported
                     .fields()
@@ -225,13 +367,27 @@ pub fn json_schema(set: &NodeSet) -> String {
                         json!({ "type": "integer", "minimum": 0 }),
                     );
                 }
-                for field in exported.fields() {
-                    properties.insert(field.name.clone(), json_field(set, &types, field));
+                // 書き出す上位の型は参照し、書き出さない型のフィールドは並べて書く
+                let parents = schema.parents(exported);
+                let parent = parents
+                    .last()
+                    .and_then(|(id, _)| types.iter().find(|t| t.node.base.node_id == *id));
+                let fields = match parent {
+                    Some(_) => exported.fields().to_vec(),
+                    None => all_fields(&parents, exported.fields()),
+                };
+                for field in &fields {
+                    properties.insert(field.name.clone(), json_field(set, types, field));
                 }
-                json!({ "type": "object", "properties": properties })
+                let mut object = json!({ "type": "object" });
+                if let Some(parent) = parent {
+                    object["allOf"] = json!([{ "$ref": format!("#/$defs/{}", parent.name()) }]);
+                }
+                object["properties"] = Value::Object(properties);
+                object
             }
         };
-        defs.insert(exported.name().to_string(), schema);
+        defs.insert(exported.name().to_string(), definition);
     }
     let uri = namespace_uri(set);
     let schema = json!({
@@ -435,6 +591,7 @@ fn add_description(schema: &mut Value, field: &DataTypeField) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::ReferenceNodeSet;
 
     const XML: &str = r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
   <NamespaceUris><Uri>urn:boiler</Uri></NamespaceUris>
@@ -489,7 +646,7 @@ mod tests {
 
     #[test]
     fn writes_an_xml_schema_in_the_opc_ua_xml_encoding() {
-        let xsd = xml_schema(&set());
+        let xsd = xml_schema(&set(), &ReferenceLibrary::default());
         assert!(xsd.starts_with(
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
              <xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" \
@@ -551,7 +708,8 @@ mod tests {
 
     #[test]
     fn writes_a_json_schema_in_the_opc_ua_json_encoding() {
-        let schema: serde_json::Value = serde_json::from_str(&json_schema(&set())).unwrap();
+        let schema: serde_json::Value =
+            serde_json::from_str(&json_schema(&set(), &ReferenceLibrary::default())).unwrap();
         assert_eq!(
             schema["$schema"],
             "https://json-schema.org/draft/2020-12/schema"
@@ -633,7 +791,7 @@ mod tests {
 </UANodeSet>"#,
         )
         .unwrap();
-        let xsd = xml_schema(&set);
+        let xsd = xml_schema(&set, &ReferenceLibrary::default());
         for part in [
             // 構造体の OptionSet は ua:OptionSet を拡張する
             "  <xs:complexType name=\"Bits\">\n\
@@ -651,7 +809,8 @@ mod tests {
             assert!(xsd.contains(part), "missing:\n{part}\nin:\n{xsd}");
         }
 
-        let schema: serde_json::Value = serde_json::from_str(&json_schema(&set)).unwrap();
+        let schema: serde_json::Value =
+            serde_json::from_str(&json_schema(&set, &ReferenceLibrary::default())).unwrap();
         let defs = &schema["$defs"];
         assert_eq!(
             defs["Bits"]["properties"]["ValidBits"]["contentEncoding"],
@@ -726,8 +885,149 @@ mod tests {
             r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd"/>"#,
         )
         .unwrap();
-        assert!(xml_schema(&set).contains("targetNamespace=\"\""));
-        let schema: serde_json::Value = serde_json::from_str(&json_schema(&set)).unwrap();
+        assert!(xml_schema(&set, &ReferenceLibrary::default()).contains("targetNamespace=\"\""));
+        let schema: serde_json::Value =
+            serde_json::from_str(&json_schema(&set, &ReferenceLibrary::default())).unwrap();
         assert_eq!(schema["$defs"], serde_json::json!({}));
+    }
+
+    /// 派生した構造体と、その上位の型を持つ参照用 NodeSet
+    fn derived() -> (NodeSet, ReferenceLibrary) {
+        let mut library = ReferenceLibrary::default();
+        library.add(ReferenceNodeSet {
+            name: "other".into(),
+            path: String::new(),
+            set: crate::xml::read_nodeset(
+                r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:other</Uri></NamespaceUris>
+  <Models><Model ModelUri="urn:other" XmlSchemaUri="urn:other:Types.xsd"/></Models>
+  <UADataType NodeId="ns=1;i=5" BrowseName="1:Shared">
+    <DisplayName>Shared</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Shared"><Field Name="A" DataType="i=6"/><Field Name="B" DataType="ns=1;i=5" ValueRank="1"/></Definition>
+  </UADataType>
+</UANodeSet>"#,
+            )
+            .unwrap(),
+        });
+        let data_type = |id: u32, name: &str, parent: &str, fields: &str| {
+            format!(
+                r#"<UADataType NodeId="ns=1;i={id}" BrowseName="1:{name}">
+    <DisplayName>{name}</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">{parent}</Reference></References>
+    {fields}
+  </UADataType>"#
+            )
+        };
+        let own = |name: &str, field: &str, optional: bool| {
+            format!(
+                r#"<Definition Name="1:{name}"><Field Name="{field}" DataType="i=7" IsOptional="{optional}"/></Definition>"#
+            )
+        };
+        let types = [
+            data_type(1, "Base", "i=22", &own("Base", "Id", false)),
+            // 定義の無い中間の型
+            data_type(2, "Middle", "ns=1;i=1", ""),
+            data_type(3, "Derived", "ns=1;i=2", &own("Derived", "Own", false)),
+            data_type(4, "Masked", "ns=1;i=3", &own("Masked", "Extra", true)),
+            data_type(5, "More", "ns=1;i=4", &own("More", "Last", true)),
+            data_type(6, "Imported", "ns=2;i=5", &own("Imported", "C", false)),
+            data_type(7, "Loop", "ns=1;i=8", &own("Loop", "L", false)),
+            data_type(8, "Back", "ns=1;i=7", &own("Back", "K", false)),
+        ];
+        let set = crate::xml::read_nodeset(&format!(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:own</Uri><Uri>urn:other</Uri></NamespaceUris>
+  {}
+</UANodeSet>"#,
+            types.concat()
+        ))
+        .unwrap();
+        (set, library)
+    }
+
+    /// `name` の complexType の中身（空白は除く）
+    fn complex_type(xsd: &str, name: &str) -> String {
+        let start = format!("  <xs:complexType name=\"{name}\">\n");
+        let body = xsd.split(&start).nth(1).expect(name);
+        let body = body.split("\n  </xs:complexType>").next().unwrap();
+        body.lines().map(str::trim).collect()
+    }
+
+    #[test]
+    fn extends_the_parent_structure_in_the_xml_schema() {
+        let (set, library) = derived();
+        let xsd = xml_schema(&set, &library);
+        assert_eq!(
+            complex_type(&xsd, "Derived"),
+            "<xs:complexContent mixed=\"false\"><xs:extension base=\"tns:Base\"><xs:sequence>\
+             <xs:element name=\"Own\" type=\"xs:unsignedInt\" minOccurs=\"0\" />\
+             </xs:sequence></xs:extension></xs:complexContent>"
+        );
+        // ほかの名前空間の型は、その型の XML 名前空間を取り込んで拡張する
+        assert!(xsd.contains(" xmlns:ns2=\"urn:other:Types.xsd\""), "{xsd}");
+        assert!(xsd.contains("  <xs:import namespace=\"urn:other:Types.xsd\" />\n"));
+        assert!(complex_type(&xsd, "Imported").contains("<xs:extension base=\"ns2:Shared\">"));
+        assert!(!complex_type(&xsd, "Base").contains("xs:extension"));
+    }
+
+    #[test]
+    fn keeps_one_encoding_mask_before_the_inherited_fields() {
+        let (set, library) = derived();
+        let xsd = xml_schema(&set, &library);
+        // 拡張では上位のフィールドの後ろになるので、すべてのフィールドを並べる
+        assert_eq!(
+            complex_type(&xsd, "Masked"),
+            "<xs:sequence>\
+             <xs:element name=\"EncodingMask\" type=\"xs:unsignedInt\" />\
+             <xs:element name=\"Id\" type=\"xs:unsignedInt\" minOccurs=\"0\" />\
+             <xs:element name=\"Own\" type=\"xs:unsignedInt\" minOccurs=\"0\" />\
+             <xs:element name=\"Extra\" type=\"xs:unsignedInt\" minOccurs=\"0\" />\
+             </xs:sequence>"
+        );
+        // 上位の型に EncodingMask があれば、もう書かない
+        let more = complex_type(&xsd, "More");
+        assert!(
+            more.contains("<xs:extension base=\"tns:Masked\">"),
+            "{more}"
+        );
+        assert!(!more.contains("EncodingMask"), "{more}");
+    }
+
+    #[test]
+    fn refers_to_the_parent_structure_in_the_json_schema() {
+        let (set, library) = derived();
+        let schema: Value = serde_json::from_str(&json_schema(&set, &library)).unwrap();
+        let defs = &schema["$defs"];
+        assert_eq!(
+            defs["Derived"]["allOf"],
+            json!([{ "$ref": "#/$defs/Base" }])
+        );
+        let keys = |name: &str| {
+            let properties = defs[name]["properties"].as_object().unwrap();
+            properties.keys().cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(keys("Derived"), ["Own"]);
+        assert!(defs["Base"].get("allOf").is_none());
+        // 書き出さない上位の型のフィールドは、並べて書く
+        assert!(defs["Imported"].get("allOf").is_none());
+        assert_eq!(keys("Imported"), ["A", "B", "C"]);
+        let shared = &defs["Imported"]["properties"];
+        assert_eq!(shared["A"]["maximum"], 2147483647);
+        // DataType の名前空間番号は、編集中の NodeSet のもの
+        assert_eq!(
+            shared["B"]["items"],
+            json!({ "description": "DataType ns=2;i=5" })
+        );
+    }
+
+    #[test]
+    fn does_not_extend_structures_that_derive_from_themselves() {
+        let (set, library) = derived();
+        let xsd = xml_schema(&set, &library);
+        assert!(!complex_type(&xsd, "Loop").contains("xs:extension"));
+        assert!(!complex_type(&xsd, "Back").contains("xs:extension"));
+        let schema: Value = serde_json::from_str(&json_schema(&set, &library)).unwrap();
+        assert!(schema["$defs"]["Loop"].get("allOf").is_none());
     }
 }
