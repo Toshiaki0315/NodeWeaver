@@ -396,31 +396,43 @@ impl Hierarchy {
     }
 }
 
-/// 名前空間ごとに、まだ使われていない数値の NodeId を順に割り当てる
+/// 名前空間ごとに、まだ使われていない数値の NodeId を順に割り当てる。
+/// 使われている最大の番号の次から始め、u32 の最大まで使ったら 1 から空きを探す
 pub(super) struct NodeIdAllocator {
-    last: HashMap<u16, u32>,
+    namespaces: HashMap<u16, Numbers>,
+}
+
+#[derive(Default)]
+struct Numbers {
+    last: u32,
+    used: HashSet<u32>,
 }
 
 impl NodeIdAllocator {
     pub(super) fn new(set: &NodeSet) -> Self {
-        let mut last: HashMap<u16, u32> = HashMap::new();
+        let mut namespaces: HashMap<u16, Numbers> = HashMap::new();
         for node in &set.nodes {
             if let NodeId {
                 namespace_index,
                 identifier: Identifier::Numeric(value),
             } = node.node_id()
             {
-                let entry = last.entry(*namespace_index).or_default();
-                *entry = (*entry).max(*value);
+                let numbers = namespaces.entry(*namespace_index).or_default();
+                numbers.last = numbers.last.max(*value);
+                numbers.used.insert(*value);
             }
         }
-        Self { last }
+        Self { namespaces }
     }
 
     pub(super) fn next(&mut self, namespace_index: u16) -> NodeId {
-        let value = self.last.entry(namespace_index).or_default();
-        *value += 1;
-        NodeId::numeric(namespace_index, *value)
+        let Numbers { last, used } = self.namespaces.entry(namespace_index).or_default();
+        loop {
+            *last = last.checked_add(1).unwrap_or(1);
+            if used.insert(*last) {
+                return NodeId::numeric(namespace_index, *last);
+            }
+        }
     }
 }
 
@@ -951,6 +963,28 @@ mod tests {
         assert_eq!(
             move_node(&mut set, &id(1), parent),
             Err(EditError::MoveIntoOwnSubtree(id(1)))
+        );
+    }
+
+    #[test]
+    fn numbers_continue_from_the_lowest_free_one_after_the_largest() {
+        let mut set = plant();
+        set.nodes[0].base_mut().node_id = NodeId::numeric(1, u32::MAX - 1);
+        let used: HashSet<NodeId> = set.nodes.iter().map(|n| n.node_id().clone()).collect();
+        let free: Vec<NodeId> = (1..)
+            .map(|n| NodeId::numeric(1, n))
+            .filter(|id| !used.contains(id))
+            .take(2)
+            .collect();
+        let mut allocator = NodeIdAllocator::new(&set);
+        assert_eq!(allocator.next(1), NodeId::numeric(1, u32::MAX));
+        assert_eq!([allocator.next(1), allocator.next(1)], free[..]);
+        assert_eq!(allocator.next(2), NodeId::numeric(2, 1));
+
+        set.nodes[0].base_mut().node_id = NodeId::numeric(1, u32::MAX);
+        assert_eq!(
+            crate::domain::editor::next_numeric_node_id(&set, 1),
+            free[0]
         );
     }
 }

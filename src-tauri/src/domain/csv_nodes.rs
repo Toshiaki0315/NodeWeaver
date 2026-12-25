@@ -64,6 +64,8 @@ pub enum CsvProblem {
     ParentNotFound {
         node_id: NodeId,
     },
+    /// 親をたどるとこの行に戻る（自分自身が親の行も）
+    CircularParent,
     /// Method は親が要る
     NeedsParent,
     /// 親の行に問題があって作らない
@@ -288,9 +290,9 @@ fn plan(set: &NodeSet, csv: &str) -> Result<Vec<Planned>, CsvError> {
             row.row.problems.push(problem);
         }
     }
-    reject_children_of_rejected_rows(&mut parsed, |row| {
-        line_of.get(row.parent.as_ref()?).copied()
-    });
+    let parent_row = |row: &Parsed| line_of.get(row.parent.as_ref()?).copied();
+    reject_circular_rows(&mut parsed, parent_row);
+    reject_children_of_rejected_rows(&mut parsed, parent_row);
 
     // 5. 型の子とその子孫には ModellingRule を付ける
     let rules = modelling_rules(set, &parsed, &line_of);
@@ -329,7 +331,37 @@ fn resolve_parent_names(parsed: &mut [Parsed], default_namespace: u16) {
         }
     }
     // 親の行に問題があれば、子の行も作らない（番号を割り当てる前に）
+    reject_circular_rows(parsed, |row| row.parent_row);
     reject_children_of_rejected_rows(parsed, |row| row.parent_row);
+}
+
+/// 親の行（`parent_of`）をたどると自分に戻る行に、CircularParent を付ける
+fn reject_circular_rows(parsed: &mut [Parsed], parent_of: impl Fn(&Parsed) -> Option<usize>) {
+    let parents: Vec<Option<usize>> = parsed
+        .iter()
+        .map(|row| parent_of(row).filter(|_| row.row.problems.is_empty()))
+        .collect();
+    // 各行を最初に通ったときの、たどり始めの行
+    let mut visited_from: Vec<Option<usize>> = vec![None; parsed.len()];
+    for start in 0..parsed.len() {
+        let mut current = Some(start);
+        while let Some(i) = current.filter(|&i| visited_from[i].is_none()) {
+            visited_from[i] = Some(start);
+            current = parents[i];
+        }
+        // 今回通った行に戻ったら、そこから先は循環している
+        let Some(first) = current.filter(|&i| visited_from[i] == Some(start)) else {
+            continue;
+        };
+        let mut member = first;
+        loop {
+            parsed[member].row.problems.push(CsvProblem::CircularParent);
+            member = parents[member].expect("rows of a cycle have a parent row");
+            if member == first {
+                break;
+            }
+        }
+    }
 }
 
 /// 親の行（`parent_of`）に問題がある行に、ParentHasProblems を付ける（孫の行まで）
@@ -1305,6 +1337,37 @@ mod tests {
         assert_eq!(
             serde_json::to_value(row).unwrap()["modellingRule"],
             "Mandatory"
+        );
+    }
+
+    #[test]
+    fn rejects_rows_whose_parents_lead_back_to_themselves() {
+        let rows = plan_csv_nodes(
+            &target(),
+            "NodeClass,NodeId,BrowseName,Parent\n\
+             Object,,A,B\n\
+             Object,,B,A\n\
+             Object,,Self,Self\n\
+             Object,ns=1;i=50,ById,ns=1;i=51\n\
+             Object,ns=1;i=51,ByName,ById\n\
+             Object,,Child,A\n\
+             Object,,Fine,ns=1;i=7\n\
+             Object,,Below,Fine\n",
+        )
+        .unwrap();
+        let summaries: Vec<String> = rows.iter().map(summary).collect();
+        assert_eq!(
+            summaries,
+            [
+                "2 - 1:A - [CircularParent]",
+                "3 - 1:B - [CircularParent]",
+                "4 - 1:Self - [CircularParent]",
+                "5 - 1:ById - [CircularParent]",
+                "6 - 1:ByName - [CircularParent]",
+                "7 - 1:Child - [ParentHasProblems { line: 2 }]",
+                "8 ns=1;i=8 1:Fine ns=1;i=7 []",
+                "9 ns=1;i=9 1:Below ns=1;i=8 []",
+            ]
         );
     }
 }

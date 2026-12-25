@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::csv_nodes::own_namespace;
 use super::definition::{definition_kind, update_definition, DefinitionKind};
+use super::editor::next_numeric_node_id;
 use super::hierarchy::is_hierarchical_reference_type;
 use super::instantiate::{add_mandatory_members, supertype};
 use super::method_arguments::{method_arguments, update_method_arguments, ArgumentDirection};
@@ -1109,18 +1110,7 @@ impl DesignReader {
 
 /// `parent` に、値の無い標準のプロパティ（BrowseName は ns=0）を、空いている番号で加える
 fn add_property(set: &mut NodeSet, parent: &NodeId, name: &str, data_type: u32) {
-    let next = set
-        .nodes
-        .iter()
-        .filter(|node| node.node_id().namespace_index == parent.namespace_index)
-        .filter_map(|node| match node.node_id().identifier {
-            Identifier::Numeric(number) => Some(number),
-            _ => None,
-        })
-        .max()
-        .unwrap_or(0)
-        + 1;
-    let node_id = NodeId::numeric(parent.namespace_index, next);
+    let node_id = next_numeric_node_id(set, parent.namespace_index);
     let mut base = NodeBase::new(node_id.clone(), QualifiedName::new(0, name));
     base.references = vec![
         Reference {

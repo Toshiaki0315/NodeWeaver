@@ -112,6 +112,7 @@ describe('CsvNodesDialog', () => {
       { kind: 'invalidModellingRule', value: 'Sometimes' },
       { kind: 'modellingRuleOnType' },
       { kind: 'invalidColumn', column: 'EURange', value: '9..1' },
+      { kind: 'circularParent' },
     ];
     renderInJapanese(
       <CsvNodesDialog
@@ -145,6 +146,7 @@ describe('CsvNodesDialog', () => {
         'ModellingRule Sometimes はありません',
         '型には ModellingRule を付けられません',
         'EURange の 9..1 は使えません',
+        '親をたどると、この行に戻ります',
       ].join(' / '),
     );
     expect(within(dialog).getByRole('button', { name: '1 件追加' })).toBeEnabled();
@@ -164,6 +166,7 @@ describe('CsvNodesDialog', () => {
       { kind: 'invalidModellingRule', value: 'Sometimes' },
       { kind: 'modellingRuleOnType' },
       { kind: 'invalidColumn', column: 'EURange', value: '9..1' },
+      { kind: 'circularParent' },
     ];
     renderDialog([{ line: 2, nodeClass: 'Object', browseName: '1:A', problems }]);
     expect(screen.getAllByRole('row')[1]).toHaveTextContent(
@@ -180,6 +183,7 @@ describe('CsvNodesDialog', () => {
         'Unknown ModellingRule Sometimes',
         'Types cannot have a ModellingRule',
         'EURange 9..1 cannot be used',
+        'Its parents lead back to this row',
       ].join(' / '),
     );
   });

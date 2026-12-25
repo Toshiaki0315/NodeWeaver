@@ -438,7 +438,7 @@ describe('tauriClient', () => {
     expect(invokeMock).toHaveBeenLastCalledWith('export_node_id_csv_file', {
       path: '/out/Model.NodeIds.csv',
     });
-    const plan = { assigned: [], unmatched: [], conflicts: [], invalidLines: [] };
+    const plan = { assigned: [], unmatched: [], ambiguous: [], conflicts: [], invalidLines: [] };
     invokeMock.mockResolvedValueOnce(plan);
     await expect(previewNodeIdAssignment('/in/ids.csv')).resolves.toBe(plan);
     expect(invokeMock).toHaveBeenLastCalledWith('preview_node_id_assignment', {

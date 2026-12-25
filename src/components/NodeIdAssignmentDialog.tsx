@@ -64,6 +64,7 @@ export function NodeIdAssignmentDialog({
           )}
           <ul className="node-id-problems">
             {plan.unmatched.length > 0 && <li>{t.nodeIdsUnmatched(plan.unmatched)}</li>}
+            {plan.ambiguous.length > 0 && <li>{t.nodeIdsAmbiguous(plan.ambiguous)}</li>}
             {plan.conflicts.map((conflict) => (
               <li key={`${conflict.symbolicName}-${conflict.nodeId}`}>
                 {t.nodeIdConflict(conflict.nodeId, conflict.symbolicName)}

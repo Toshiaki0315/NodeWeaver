@@ -581,6 +581,7 @@ const en = {
   nodeIdUnchanged: 'Every NodeId already matches the CSV file.',
   currentNodeId: 'Current NodeId',
   nodeIdsUnmatched: (names: string[]) => `No node matches: ${names.join(', ')}`,
+  nodeIdsAmbiguous: (names: string[]) => `More than one node matches: ${names.join(', ')}`,
   nodeIdConflict: (nodeId: string, name: string) => `${nodeId} is used by another node: ${name}`,
   nodeIdInvalidLines: (lines: number[]) => `Lines that could not be read: ${lines.join(', ')}`,
   assignNodeIds: (count: number) => `Change ${count} NodeId${count === 1 ? '' : 's'}`,
@@ -628,6 +629,8 @@ const en = {
         return `Parent ${problem.nodeId} was not found`;
       case 'needsParent':
         return 'A Method needs a parent';
+      case 'circularParent':
+        return 'Its parents lead back to this row';
       case 'parentHasProblems':
         return `The parent row (line ${problem.line}) has problems`;
       case 'invalidTypeDefinition':
@@ -1378,6 +1381,7 @@ const ja: Messages = {
   nodeIdUnchanged: 'すべての NodeId が CSV と同じです。',
   currentNodeId: '今の NodeId',
   nodeIdsUnmatched: (names) => `合うノードがありません: ${names.join('、')}`,
+  nodeIdsAmbiguous: (names) => `合うノードが複数あります: ${names.join('、')}`,
   nodeIdConflict: (nodeId, name) => `${nodeId} はほかのノードが使っています: ${name}`,
   nodeIdInvalidLines: (lines) => `読めなかった行: ${lines.join('、')}`,
   assignNodeIds: (count) => `NodeId を ${count} 件変える`,
@@ -1425,6 +1429,8 @@ const ja: Messages = {
         return `親 ${problem.nodeId} が見つかりません`;
       case 'needsParent':
         return 'Method には親が必要です';
+      case 'circularParent':
+        return '親をたどると、この行に戻ります';
       case 'parentHasProblems':
         return `親の行（${problem.line} 行目）に問題があります`;
       case 'invalidTypeDefinition':

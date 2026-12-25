@@ -10,6 +10,7 @@ const plan: NodeIdAssignment = {
     { symbolicName: 'Plant1', from: 'ns=1;s=Plant', to: 'ns=1;i=30' },
   ],
   unmatched: ['Gone'],
+  ambiguous: ['Motor1', 'Node'],
   conflicts: [{ symbolicName: 'Plant1_Drum', nodeId: 'ns=1;i=4' }],
   invalidLines: [10, 11],
 };
@@ -47,6 +48,7 @@ describe('NodeIdAssignmentDialog', () => {
       'Plant1ns=1;s=Plantns=1;i=30',
     ]);
     expect(dialog).toHaveTextContent('No node matches: Gone');
+    expect(dialog).toHaveTextContent('More than one node matches: Motor1, Node');
     expect(dialog).toHaveTextContent('ns=1;i=4 is used by another node: Plant1_Drum');
     expect(dialog).toHaveTextContent('Lines that could not be read: 10, 11');
 
@@ -58,7 +60,7 @@ describe('NodeIdAssignmentDialog', () => {
 
   it('cannot assign when nothing changes and shows why reading failed', () => {
     const { dialog, onClose } = renderDialog(
-      { assigned: [], unmatched: [], conflicts: [], invalidLines: [] },
+      { assigned: [], unmatched: [], ambiguous: [], conflicts: [], invalidLines: [] },
       'Could not read the file',
     );
     expect(within(dialog).queryByRole('table')).toBeNull();
@@ -90,5 +92,6 @@ describe('NodeIdAssignmentDialog', () => {
     const dialog = screen.getByRole('dialog', { name: 'NodeId 一覧 CSV に合わせる' });
     expect(within(dialog).getByRole('button', { name: 'NodeId を 1 件変える' })).toBeEnabled();
     expect(dialog).toHaveTextContent('合うノードがありません: Gone');
+    expect(dialog).toHaveTextContent('合うノードが複数あります: Motor1、Node');
   });
 });
