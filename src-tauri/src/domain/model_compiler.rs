@@ -1,7 +1,7 @@
 //! UA-ModelCompiler 形式の NodeId 一覧 CSV（`SymbolicName,番号,NodeClass`）の書き出しと、
 //! その CSV に合わせた NodeId の割り当て
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -9,7 +9,7 @@ use super::csv_nodes::own_namespace;
 use super::editor::EditError;
 use super::hierarchy::is_child_reference;
 use super::renumber::change_node_ids;
-use super::{Identifier, NodeId, NodeSet};
+use super::{Identifier, NodeClass, NodeId, NodeSet};
 
 /// CSV に合わせて NodeId を変えるノード
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -37,6 +37,8 @@ pub struct NodeIdAssignment {
     pub assigned: Vec<AssignedNodeId>,
     /// 同じ SymbolicName・NodeClass のノードが無い行の SymbolicName
     pub unmatched: Vec<String>,
+    /// 合うノードが複数あり、どれか決められない行の SymbolicName
+    pub ambiguous: Vec<String>,
     pub conflicts: Vec<NodeIdConflict>,
     /// 読めなかった行の番号（1 始まり）
     pub invalid_lines: Vec<usize>,
@@ -44,18 +46,52 @@ pub struct NodeIdAssignment {
 
 /// NodeSet 自身の名前空間のノードの SymbolicName（ノードの番号 → 名前）。
 /// 子は、型の継承（HasSubtype）以外の階層参照の親の名前と `_` でつなぐ（例: `BoilerType_Drum_Level`）。
-/// 名前は SymbolicName 属性、無ければ BrowseName で、C の識別子に使える文字だけにする
+/// 名前は SymbolicName 属性、無ければ BrowseName で、C の識別子に使える文字だけにする。
+/// それでは同じ NodeClass のほかのノードと重なるときは、日本語などの文字も残す
 pub fn symbolic_names(set: &NodeSet) -> HashMap<usize, String> {
+    names(set)
+        .into_iter()
+        .map(|(index, names)| (index, names.name))
+        .collect()
+}
+
+/// ノードの SymbolicName の候補
+struct Names {
+    /// CSV に書く名前
+    name: String,
+    /// CSV に書かないほうの名前。ほかのノードと名前が重なるかどうかは編集で変わるので、
+    /// 前に書き出した CSV がこの名前でも合うようにする
+    other: String,
+}
+
+fn names(set: &NodeSet) -> HashMap<usize, Names> {
     let namespace = own_namespace(set);
     let parents = parents(set);
-    let mut names = HashMap::new();
-    for index in 0..set.nodes.len() {
-        if set.nodes[index].node_id().namespace_index == namespace {
-            let name = symbolic_name(set, &parents, index);
-            names.insert(index, name);
-        }
+    let plain: Vec<(usize, String)> = (0..set.nodes.len())
+        .filter(|&index| set.nodes[index].node_id().namespace_index == namespace)
+        .map(|index| {
+            let name = symbolic_name(set, &parents, index, |c| c.is_ascii_alphanumeric());
+            (index, name)
+        })
+        .collect();
+    let mut uses: HashMap<(&str, NodeClass), usize> = HashMap::new();
+    for (index, name) in &plain {
+        *uses
+            .entry((name.as_str(), set.nodes[*index].node_class()))
+            .or_default() += 1;
     }
-    names
+    plain
+        .iter()
+        .map(|(index, plain)| {
+            let lettered = symbolic_name(set, &parents, *index, char::is_alphanumeric);
+            let (name, other) = if uses[&(plain.as_str(), set.nodes[*index].node_class())] > 1 {
+                (lettered, plain.clone())
+            } else {
+                (plain.clone(), lettered)
+            };
+            (*index, Names { name, other })
+        })
+        .collect()
 }
 
 /// NodeSet 自身の名前空間の、数値の NodeId を持つノードを、番号の順に CSV にする
@@ -81,13 +117,21 @@ pub fn export_node_id_csv(set: &NodeSet) -> String {
 /// CSV の行と SymbolicName・NodeClass が同じノードに、その番号の NodeId を割り当てる計画
 pub fn plan_node_id_assignment(set: &NodeSet, csv: &str) -> NodeIdAssignment {
     let namespace = own_namespace(set);
-    let mut by_name: HashMap<(String, String), Vec<usize>> = HashMap::new();
-    for (index, name) in symbolic_names(set) {
+    type ByName = HashMap<(String, String), Vec<usize>>;
+    let (mut by_name, mut by_other_name) = (ByName::new(), ByName::new());
+    for (index, names) in names(set) {
         let class = class_name(set.nodes[index].node_class()).to_ascii_lowercase();
-        by_name.entry((name, class)).or_default().push(index);
+        by_name
+            .entry((names.name, class.clone()))
+            .or_default()
+            .push(index);
+        by_other_name
+            .entry((names.other, class))
+            .or_default()
+            .push(index);
     }
     let mut plan = NodeIdAssignment::default();
-    let mut wanted: Vec<(String, usize, NodeId)> = Vec::new();
+    let mut moves: Vec<Move> = Vec::new();
     for (number, line) in csv.lines().enumerate() {
         let line = line.trim().trim_start_matches('\u{feff}');
         if line.is_empty() || line.starts_with('#') {
@@ -97,45 +141,74 @@ pub fn plan_node_id_assignment(set: &NodeSet, csv: &str) -> NodeIdAssignment {
             plan.invalid_lines.push(number + 1);
             continue;
         };
-        let Some(candidates) = by_name.get(&(name.clone(), class.to_ascii_lowercase())) else {
-            plan.unmatched.push(name);
-            continue;
-        };
-        for &index in candidates {
-            wanted.push((name.clone(), index, NodeId::numeric(namespace, id)));
+        let key = (name, class.to_ascii_lowercase());
+        let candidates = by_name.get(&key).or_else(|| by_other_name.get(&key));
+        let (name, _) = key;
+        match candidates.map(Vec::as_slice) {
+            None => plan.unmatched.push(name),
+            Some([index]) => {
+                let from = set.nodes[*index].node_id().clone();
+                let to = NodeId::numeric(namespace, id);
+                if from != to {
+                    moves.push(Move { name, from, to });
+                }
+            }
+            Some(_) => plan.ambiguous.push(name),
         }
     }
 
-    // ほかのノードがそのまま使い続ける NodeId には割り当てない
-    let moving: HashMap<&NodeId, ()> = wanted
-        .iter()
-        .map(|(_, index, _)| (set.nodes[*index].node_id(), ()))
-        .collect();
-    let mut taken: HashMap<NodeId, ()> = HashMap::new();
-    for (name, index, to) in wanted {
-        let from = set.nodes[index].node_id().clone();
-        if from == to {
-            taken.insert(to, ());
-            continue;
-        }
-        let used_by_other = set
-            .find_node(&to)
-            .is_some_and(|other| !moving.contains_key(other.node_id()));
-        if used_by_other || taken.contains_key(&to) {
+    let blocked = blocked_moves(set, &moves);
+    for (Move { name, from, to }, blocked) in moves.into_iter().zip(blocked) {
+        if blocked {
             plan.conflicts.push(NodeIdConflict {
                 symbolic_name: name,
                 node_id: to,
             });
-            continue;
+        } else {
+            plan.assigned.push(AssignedNodeId {
+                symbolic_name: name,
+                from,
+                to,
+            });
         }
-        taken.insert(to.clone(), ());
-        plan.assigned.push(AssignedNodeId {
-            symbolic_name: name,
-            from,
-            to,
-        });
     }
     plan
+}
+
+/// CSV の行が求める、NodeId の変更
+struct Move {
+    name: String,
+    from: NodeId,
+    to: NodeId,
+}
+
+/// 番号がほかのノードと重なるので行えない変更か（`moves` と同じ順）。
+/// 行えない変更のノードは今の番号のままなので、その番号を使う変更も行えない
+fn blocked_moves(set: &NodeSet, moves: &[Move]) -> Vec<bool> {
+    let positions = set.node_positions();
+    let moving: HashSet<&NodeId> = moves.iter().map(|m| &m.from).collect();
+    // 同じ番号を求める行のうち、最初のものだけが使える
+    let mut claims: HashMap<&NodeId, usize> = HashMap::new();
+    for (i, m) in moves.iter().enumerate() {
+        claims.entry(&m.to).or_insert(i);
+    }
+    let mut blocked: Vec<bool> = moves
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            claims[&m.to] != i || (positions.contains_key(&m.to) && !moving.contains(&m.to))
+        })
+        .collect();
+    let mut pending: Vec<usize> = (0..moves.len()).filter(|&i| blocked[i]).collect();
+    while let Some(i) = pending.pop() {
+        if let Some(&claim) = claims.get(&moves[i].from) {
+            if !blocked[claim] {
+                blocked[claim] = true;
+                pending.push(claim);
+            }
+        }
+    }
+    blocked
 }
 
 /// CSV に合わせて NodeId を変え、変えたノードの数を返す
@@ -164,7 +237,7 @@ fn parse_line(line: &str) -> Option<(String, u32, String)> {
     }
 }
 
-fn class_name(class: super::NodeClass) -> &'static str {
+fn class_name(class: NodeClass) -> &'static str {
     class.element_name().trim_start_matches("UA")
 }
 
@@ -203,7 +276,13 @@ pub(super) fn parents(set: &NodeSet) -> HashMap<usize, usize> {
     parents
 }
 
-fn symbolic_name(set: &NodeSet, parents: &HashMap<usize, usize>, index: usize) -> String {
+/// 親の名前とつないだ名前。どの部分も `keep` の文字と `_` だけにする
+fn symbolic_name(
+    set: &NodeSet,
+    parents: &HashMap<usize, usize>,
+    index: usize,
+    keep: fn(char) -> bool,
+) -> String {
     let mut parts = Vec::new();
     let mut current = Some(index);
     let mut seen = Vec::new();
@@ -217,7 +296,7 @@ fn symbolic_name(set: &NodeSet, parents: &HashMap<usize, usize>, index: usize) -
             .symbolic_name
             .as_deref()
             .unwrap_or(&base.browse_name.name);
-        let name = identifier(name);
+        let name = identifier(name, keep);
         parts.push(name);
         current = parents.get(&i).copied();
     }
@@ -225,12 +304,9 @@ fn symbolic_name(set: &NodeSet, parents: &HashMap<usize, usize>, index: usize) -
     parts.join("_")
 }
 
-/// C の識別子に使える文字（英数字と `_`）だけにした名前。残らなければ `Node`
-fn identifier(name: &str) -> String {
-    let kept: String = name
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-        .collect();
+/// `keep` の文字と `_` だけにした名前。残らなければ `Node`
+fn identifier(name: &str, keep: fn(char) -> bool) -> String {
+    let kept: String = name.chars().filter(|&c| keep(c) || c == '_').collect();
     if kept.is_empty() {
         "Node".into()
     } else {
@@ -444,5 +520,82 @@ mod tests {
             assign_node_ids(&mut set, "BoilerType,1,ObjectType\n"),
             Err(EditError::NoNodeIdsToAssign)
         );
+    }
+
+    /// 最上位の Object だけの NodeSet（番号, BrowseName）
+    fn objects(nodes: &[(u32, &str)]) -> NodeSet {
+        let nodes: String = nodes
+            .iter()
+            .map(|(number, name)| {
+                format!(
+                    r#"<UAObject NodeId="ns=1;i={number}" BrowseName="1:{name}"><DisplayName>x</DisplayName></UAObject>"#
+                )
+            })
+            .collect();
+        crate::xml::read_nodeset(&format!(
+            r#"<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd"><NamespaceUris><Uri>urn:a</Uri></NamespaceUris>{nodes}</UANodeSet>"#
+        ))
+        .unwrap()
+    }
+
+    fn changes(plan: &NodeIdAssignment) -> Vec<String> {
+        plan.assigned
+            .iter()
+            .map(|a| format!("{} {}->{}", a.symbolic_name, a.from, a.to))
+            .collect()
+    }
+
+    #[test]
+    fn keeps_other_letters_in_names_that_would_be_the_same() {
+        let set = objects(&[(1, "ポンプ"), (2, "弁"), (3, "弁 A"), (4, "Node"), (5, "B")]);
+        let csv = export_node_id_csv(&set);
+        assert_eq!(
+            csv,
+            "ポンプ,1,Object\r\n弁,2,Object\r\nA,3,Object\r\nNode,4,Object\r\nB,5,Object\r\n"
+        );
+        // 書き出した CSV を読み込んでも何も変わらない
+        assert_eq!(
+            plan_node_id_assignment(&set, &csv),
+            NodeIdAssignment::default()
+        );
+        // 名前が重ならなくなっても（または、まだ重ならないときの CSV でも）同じノードに合う
+        let alone = objects(&[(1, "ポンプ")]);
+        for name in ["ポンプ", "Node"] {
+            let plan = plan_node_id_assignment(&alone, &format!("{name},9,Object\n"));
+            assert_eq!(changes(&plan), [format!("{name} ns=1;i=1->ns=1;i=9")]);
+        }
+    }
+
+    #[test]
+    fn does_not_guess_which_node_an_ambiguous_name_means() {
+        let set = objects(&[(1, "Motor 1"), (2, "Motor#1"), (3, "ポンプ"), (4, "弁")]);
+        let plan = plan_node_id_assignment(&set, "Motor1,10,Object\nNode,11,Object\n");
+        assert_eq!(plan.ambiguous, ["Motor1", "Node"]);
+        assert!(plan.assigned.is_empty());
+        assert!(plan.conflicts.is_empty());
+        assert!(plan.unmatched.is_empty());
+    }
+
+    #[test]
+    fn does_not_assign_the_numbers_of_nodes_that_cannot_move() {
+        // C は 5 のままなので B は動けず、B の 2 を使う A も、A の 1 を使う D も動けない
+        let nodes = [(1, "A"), (2, "B"), (5, "C"), (6, "D"), (7, "E")];
+        let csv = "D,1,Object\nA,2,Object\nB,5,Object\nE,6,Object\n";
+        let plan = plan_node_id_assignment(&objects(&nodes), csv);
+        assert!(plan.assigned.is_empty(), "{:?}", changes(&plan));
+        let conflicts: Vec<&str> = plan
+            .conflicts
+            .iter()
+            .map(|c| c.symbolic_name.as_str())
+            .collect();
+        assert_eq!(conflicts, ["D", "A", "B", "E"]);
+
+        // CSV で今の番号のままのノードの番号も、先に書かれた行に渡さない
+        let mut set = objects(&nodes);
+        let csv = "A,2,Object\nB,2,Object\nE,8,Object\n";
+        let plan = plan_node_id_assignment(&set, csv);
+        assert_eq!(changes(&plan), ["E ns=1;i=7->ns=1;i=8"]);
+        assert_eq!(plan.conflicts[0].symbolic_name, "A");
+        assert_eq!(assign_node_ids(&mut set, csv), Ok(1));
     }
 }

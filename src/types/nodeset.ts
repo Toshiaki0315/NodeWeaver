@@ -655,7 +655,7 @@ export type CsvProblem =
   | { kind: 'modellingRuleOnType' }
   | { kind: 'invalidColumn'; column: string; value: string }
   | { kind: 'duplicateNodeId' | 'parentNotFound'; nodeId: string }
-  | { kind: 'emptyBrowseName' | 'needsParent' }
+  | { kind: 'emptyBrowseName' | 'needsParent' | 'circularParent' }
   | { kind: 'parentHasProblems'; line: number };
 
 /** CSV の 1 行から作るノード（Rust 側 `domain::CsvRow`） */
@@ -693,6 +693,8 @@ export interface NodeIdAssignment {
   assigned: AssignedNodeId[];
   /** 同じ SymbolicName・NodeClass のノードが無い行の SymbolicName */
   unmatched: string[];
+  /** 合うノードが複数あり、どれか決められない行の SymbolicName */
+  ambiguous: string[];
   conflicts: NodeIdConflict[];
   /** 読めなかった行の番号（1 始まり） */
   invalidLines: number[];

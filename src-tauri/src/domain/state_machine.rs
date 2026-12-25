@@ -166,7 +166,7 @@ fn check_owner(
     Ok(read(set, owner))
 }
 
-/// 指定した番号（使われていればエラー）、または空いている次の番号
+/// 指定した番号（使われていればエラー）、または最大の番号の次（無ければ空いている最小の番号）
 fn pick_number(
     wanted: Option<u32>,
     used: impl Iterator<Item = Option<u32>>,
@@ -175,7 +175,12 @@ fn pick_number(
     match wanted {
         Some(number) if used.contains(&number) => Err(EditError::NumberInUse(number)),
         Some(number) => Ok(number),
-        None => Ok(used.iter().max().map_or(1, |max| max + 1)),
+        None => Ok(used
+            .iter()
+            .max()
+            .map_or(Some(1), |max| max.checked_add(1))
+            .or_else(|| (1..=u32::MAX).find(|number| !used.contains(number)))
+            .expect("a type has fewer states than there are numbers")),
     }
 }
 
@@ -520,5 +525,13 @@ mod tests {
         assert_eq!(json["transitions"][0]["from"], idle.to_string());
         editor.undo().unwrap();
         assert!(self::view(editor.set(), 1).unwrap().transitions.is_empty());
+    }
+
+    #[test]
+    fn picks_the_lowest_free_number_after_the_largest() {
+        let used = [Some(1), None, Some(u32::MAX)];
+        assert_eq!(pick_number(None, used.into_iter()), Ok(2));
+        assert_eq!(pick_number(None, [Some(4)].into_iter()), Ok(5));
+        assert_eq!(pick_number(None, std::iter::empty()), Ok(1));
     }
 }

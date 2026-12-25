@@ -2164,6 +2164,7 @@ describe('App', () => {
     const plan = {
       assigned: [{ symbolicName: 'SampleDevice_Unit', from: 'ns=1;i=1003', to: 'ns=1;i=7' }],
       unmatched: [],
+      ambiguous: [],
       conflicts: [],
       invalidLines: [],
     };

@@ -27,7 +27,9 @@ use super::standard_ids::{
     ORGANIZES, PROPERTY_TYPE_ID, STRUCTURE_ID,
 };
 use super::state_machine::{add_state, add_transition};
-use super::subtree::{duplicate_node, duplicate_nodes, move_node, move_nodes, move_nodes_into};
+use super::subtree::{
+    duplicate_node, duplicate_nodes, move_node, move_nodes, move_nodes_into, NodeIdAllocator,
+};
 use super::supertype::change_supertype;
 use super::type_attributes::{
     set_modelling_rule, update_type_attributes, ModellingRule, TypeAttributes,
@@ -1104,7 +1106,7 @@ fn clear_parent_without_link(set: &mut NodeSet, child: &NodeId, parent: &NodeId)
     }
 }
 
-/// 名前空間内で最大の数値 Identifier + 1（未使用なら 1）
+/// 名前空間内で最大の数値 Identifier + 1（未使用なら 1）。最大の番号が使われていれば、空いている最小の番号
 pub(super) fn next_numeric_node_id(set: &NodeSet, namespace_index: u16) -> NodeId {
     let max = set
         .nodes
@@ -1118,7 +1120,10 @@ pub(super) fn next_numeric_node_id(set: &NodeSet, namespace_index: u16) -> NodeI
         })
         .max()
         .unwrap_or(0);
-    NodeId::numeric(namespace_index, max + 1)
+    match max.checked_add(1) {
+        Some(next) => NodeId::numeric(namespace_index, next),
+        None => NodeIdAllocator::new(set).next(namespace_index),
+    }
 }
 
 fn add_node(
